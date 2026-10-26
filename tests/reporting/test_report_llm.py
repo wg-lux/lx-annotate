@@ -434,7 +434,12 @@ def test_named_remote_server_requires_mtls_handles(configured):
 
 @pytest.mark.parametrize(
     "servers",
-    ["not json", "[]", '{"local": {"base_url": "http://127.0.0.1:1"}}', '{"Bad Name": {"base_url": "https://x"}}'],
+    [
+        "not json",
+        "[]",
+        '{"local": {"base_url": "http://127.0.0.1:1"}}',
+        '{"Bad Name": {"base_url": "https://x"}}',
+    ],
 )
 def test_invalid_server_list_fails_closed(configured, servers):
     configured["servers"] = servers
@@ -445,12 +450,20 @@ def test_invalid_server_list_fails_closed(configured, servers):
 
 def test_models_endpoint_lists_servers_and_hides_cloud_models(configured, monkeypatch):
     configured["servers"] = GC02
-    monkeypatch.setattr(service.Path, "stat", lambda self: SimpleNamespace(st_mode=0o100600))
+    monkeypatch.setattr(
+        service.Path, "stat", lambda self: SimpleNamespace(st_mode=0o100600)
+    )
 
     def fake(config, path, payload=None):
         if config.base_url.startswith("https://gc-02"):
             raise service.ReportLlmError("unavailable", "down")
-        return {"models": [{"name": "glm4:latest"}, {"name": "x:cloud"}, {"name": "b", "remote_host": "h"}]}
+        return {
+            "models": [
+                {"name": "glm4:latest"},
+                {"name": "x:cloud"},
+                {"name": "b", "remote_host": "h"},
+            ]
+        }
 
     monkeypatch.setattr(service, "request_json", fake)
     response = views.report_llm_models(request("GET"))
@@ -458,7 +471,9 @@ def test_models_endpoint_lists_servers_and_hides_cloud_models(configured, monkey
     servers = {server["id"]: server for server in response.data["servers"]}
     assert servers["local"]["models"] == ["glm4:latest"]
     assert servers["local"]["ready"] is True
-    assert servers["gc-02"]["ready"] is False and servers["gc-02"]["code"] == "unavailable"
+    assert (
+        servers["gc-02"]["ready"] is False and servers["gc-02"]["code"] == "unavailable"
+    )
     assert response.data["default"] == {"server": "local", "model": "clinical-test"}
 
 
@@ -467,7 +482,9 @@ def test_status_checks_the_selected_model(configured, monkeypatch):
         service, "request_json", lambda *_: {"models": [{"name": "glm4:latest"}]}
     )
     incoming = APIRequestFactory().get("/", {"model": "glm4"})
-    force_authenticate(incoming, user=SimpleNamespace(is_authenticated=True, is_active=True))
+    force_authenticate(
+        incoming, user=SimpleNamespace(is_authenticated=True, is_active=True)
+    )
     response = views.report_llm_status(incoming)
     assert response.status_code == 200
     assert response.data == {"ready": True, "model": "glm4"}
@@ -481,7 +498,9 @@ def chat_request(body):
     return incoming
 
 
-def test_chat_returns_text_and_uses_a_server_side_system_prompt(configured, monkeypatch):
+def test_chat_returns_text_and_uses_a_server_side_system_prompt(
+    configured, monkeypatch
+):
     sent = {}
 
     def fake(config, path, payload=None):

@@ -31,6 +31,7 @@ export type ImportErrorCode =
   | 'invalid_input'
   | 'media_integrity_failed'
   | 'processing_failed'
+  | 'import_interrupted'
   | 'source_missing'
 export type HlsMaterializationErrorCode =
   | ''

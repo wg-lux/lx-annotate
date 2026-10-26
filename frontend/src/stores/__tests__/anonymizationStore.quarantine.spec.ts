@@ -148,6 +148,45 @@ describe('anonymizationStore quarantine overview', () => {
   )
 
   it.each([
+    ['processing_anonymization', 'in_progress'],
+    ['not_started', 'not_started'],
+    ['failed', 'failed']
+  ])('loads videos alongside import-only rows in state %s', async (status, phase) => {
+    const video = {
+      id: 17,
+      filename: 'processed.mp4',
+      mediaType: 'video',
+      anonymizationStatus: 'validated',
+      anonymizationPhase: 'validated',
+      aiPredictionStatus: 'prediction_pending',
+      annotationStatus: 'not_started',
+      createdAt: '2026-05-15T07:00:00Z'
+    }
+    const importRow = {
+      ...video,
+      id: -1,
+      filename: 'import.mp4',
+      anonymizationStatus: status,
+      anonymizationPhase: phase,
+      aiPredictionStatus: null,
+      annotationStatus: '',
+      importOnly: true
+    }
+    hoisted.get.mockImplementation((url: string) =>
+      resolvedData(
+        url === 'api/anonymization/items/overview/'
+          ? [video, importRow]
+          : { count: 0, totalSize: 0, files: [] }
+      )
+    )
+
+    const store = useAnonymizationStore()
+    await expect(store.fetchOverview()).resolves.toEqual([video, importRow])
+    expect(store.error).toBeNull()
+    expect(store.overview).toEqual([video, importRow])
+  })
+
+  it.each([
     [{ anonymizationStatus: 'validated' }],
     [{ anonymizationStatus: 'validated', anonymizationPhase: 'done' }],
     [{ anonymizationStatus: 'predicting_segments', anonymizationPhase: 'in_progress' }],

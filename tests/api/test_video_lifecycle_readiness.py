@@ -237,7 +237,16 @@ def test_raw_media_does_not_hide_missing_metadata(client, operator, master_key):
 
 
 @pytest.mark.parametrize(
-    "job_status", ["pending", "processing", "retrying", "error", "lost"]
+    "job_status",
+    [
+        "pending",
+        "processing",
+        "retrying",
+        "cancel_requested",
+        "cancelled",
+        "error",
+        "lost",
+    ],
 )
 def test_unattached_import_remains_visible_through_lifecycle(
     client, operator, job_status
@@ -253,10 +262,22 @@ def test_unattached_import_remains_visible_through_lifecycle(
     assert rows[0]["upload_job"]["id"] == str(job.pk)
     assert str(hidden.pk) not in str(rows)
     assert rows[0]["import_only"] is True
+    assert rows[0]["ai_prediction_status"] is None
+    assert rows[0]["anonymization_phase"] == (
+        "failed"
+        if job_status in {"error", "lost"}
+        else "not_started"
+        if job_status == "cancelled"
+        else "in_progress"
+    )
     if job_status in {"error", "lost"}:
         assert "safe_reimport" not in rows[0]["upload_job"]["allowed_actions"]
     assert rows[0]["anonymization_status"] == (
-        "failed" if job_status in {"error", "lost"} else "processing_anonymization"
+        "failed"
+        if job_status in {"error", "lost"}
+        else "not_started"
+        if job_status == "cancelled"
+        else "processing_anonymization"
     )
 
 

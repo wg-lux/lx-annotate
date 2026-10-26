@@ -178,9 +178,7 @@ def _servers(raw: dict) -> dict[str, ServerEntry]:
 
 
 def _require_enabled(raw: dict) -> None:
-    flags = {
-        str(raw[key]).strip().lower() for key in ("drafting_enabled", "enabled")
-    }
+    flags = {str(raw[key]).strip().lower() for key in ("drafting_enabled", "enabled")}
     if not flags <= {"true", "false", "1", "0"}:
         raise ReportLlmError("configuration_error", "Ungültige LLM-Konfiguration.")
     if flags & {"false", "0"}:
