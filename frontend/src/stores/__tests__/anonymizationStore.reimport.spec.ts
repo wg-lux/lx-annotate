@@ -73,6 +73,18 @@ describe('anonymizationStore video reimport', () => {
     setActivePinia(createPinia())
   })
 
+  it('posts an explicit priority request and refreshes the server projection', async () => {
+    hoisted.post.mockResolvedValue({ status: 202 })
+    hoisted.get.mockResolvedValue({ data: [] })
+    const store = useAnonymizationStore()
+    expect(await store.retryUploadJob('checkpoint-job', true)).toBe(true)
+    expect(hoisted.post).toHaveBeenCalledWith(
+      'api/anonymization/upload-jobs/checkpoint-job/retry/',
+      { prioritize: true }
+    )
+    expect(hoisted.get).toHaveBeenCalled()
+  })
+
   it('previews a single-video reset without refreshing and refreshes after applying', async () => {
     hoisted.post.mockResolvedValue({ data: { items: [] } })
     hoisted.get.mockResolvedValue({ data: [] })

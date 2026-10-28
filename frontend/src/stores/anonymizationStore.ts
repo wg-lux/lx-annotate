@@ -134,6 +134,13 @@ export interface FileItem {
   fileSize?: number | undefined // Optional field for file size
   rawFile?: string // New field for raw file path (for videos)
   uploadJob?: UploadJobOverview | null
+  importCheckpoint?: {
+    stage: 'artifact_prepared'
+    completedAt: string
+    canResume: boolean
+    canPrioritize?: boolean
+    prioritized?: boolean
+  } | null
   hlsMaterializations?: HlsMaterializationOverview[]
   quarantined?: boolean
   quarantineId?: string
@@ -630,9 +637,12 @@ export const useAnonymizationStore = defineStore('anonymization', {
       }
     },
 
-    async retryUploadJob(jobId: string): Promise<boolean> {
+    async retryUploadJob(jobId: string, prioritize = false): Promise<boolean> {
       try {
-        await axiosInstance.post(r(endpoints.anonymization.retryUploadJob(jobId)))
+        await axiosInstance.post(
+          r(endpoints.anonymization.retryUploadJob(jobId)),
+          prioritize ? { prioritize: true } : {}
+        )
         await this.fetchOverview()
         return true
       } catch (err: unknown) {

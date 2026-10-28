@@ -159,7 +159,11 @@ export const getClinicalStatus = (file: FileItem): ClinicalStatus => {
     return { label: 'Wird importiert', tone: 'progress', hint: 'Bitte abwarten.' }
   }
   if (isImportInterrupted(file)) {
-    return { label: 'Verarbeitung unterbrochen', tone: 'neutral', hint: 'Import wurde abgebrochen.' }
+    return {
+      label: 'Verarbeitung unterbrochen',
+      tone: 'neutral',
+      hint: 'Import wurde abgebrochen.'
+    }
   }
   return clinicalPhaseStatus(file.anonymizationPhase)
 }
@@ -503,16 +507,19 @@ interface OverviewAction {
   testSelector?: string
   title?: string
   ariaLabel?: string
+  disabled?: boolean
 }
 
 const showRetryImport = (file: FileItem) =>
   Boolean(
-    file.importOnly &&
     file.uploadJob &&
-    (file.uploadJob.retryable || canUseImportAction(file, 'safe_reimport'))
+    (file.importCheckpoint?.canPrioritize ||
+      file.importCheckpoint?.prioritized ||
+      (file.importOnly && (file.uploadJob.retryable || canUseImportAction(file, 'safe_reimport'))))
   )
 
 const showRepairVideo = (file: FileItem) =>
+  !file.importCheckpoint?.canResume &&
   !file.importOnly &&
   file.mediaType === 'video' &&
   canUseImportAction(file, 'safe_reimport') &&
@@ -520,6 +527,7 @@ const showRepairVideo = (file: FileItem) =>
     ['validated', 'done_processing_anonymization'].includes(file.anonymizationStatus))
 
 const showReimportPdf = (file: FileItem) =>
+  !file.importCheckpoint?.canResume &&
   !file.importOnly &&
   file.mediaType === 'pdf' &&
   needsReimport(file) &&
@@ -546,10 +554,17 @@ export const getOverviewActions = (file: FileItem): OverviewAction[] => {
     {
       intent: 'retry-import',
       visible: showRetryImport(file),
-      label: 'Jetzt erneut versuchen',
+      label: file.importCheckpoint
+        ? file.importCheckpoint.prioritized
+          ? 'Priorisiert'
+          : 'Priorisieren'
+        : 'Jetzt erneut versuchen',
+      disabled: file.importCheckpoint?.prioritized,
       buttonClass: 'btn btn-outline-warning',
       testSelector: 'retry-upload-job-button',
-      title: 'Gespeicherte Importquelle erneut verarbeiten',
+      title: file.importCheckpoint
+        ? 'Bei der nächsten Einplanung bevorzugen; laufende Verarbeitung wird nicht unterbrochen'
+        : 'Gespeicherte Importquelle erneut verarbeiten',
       icon: 'ni ni-bold-right'
     },
     {

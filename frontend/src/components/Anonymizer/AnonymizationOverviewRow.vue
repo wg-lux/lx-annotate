@@ -55,9 +55,10 @@
           :title="action.title"
           :aria-label="action.ariaLabel"
           :disabled="
-            action.intent === 'retry-import' || action.intent === 'cancel-import'
+            action.disabled ||
+            (action.intent === 'retry-import' || action.intent === 'cancel-import'
               ? retryProcessing
-              : processing
+              : processing)
           "
           @click="emit(action.intent, file)"
         >
@@ -122,7 +123,7 @@
         </template>
 
         <!-- State 3: Processing Failed -->
-        <template v-else-if="file.anonymizationStatus === 'failed'">
+        <template v-else-if="file.anonymizationStatus === 'failed' && !file.importCheckpoint">
           <button
             class="btn btn-outline-danger btn-sm"
             title="Zur Korrektur öffnen"
@@ -141,6 +142,13 @@
     </td>
     <!-- Clinical Status -->
     <td data-test="clinical-status">
+      <div
+        v-if="file.importCheckpoint"
+        class="small text-muted mb-1"
+        data-test="import-checkpoint"
+      >
+        Verarbeitungsschritt gespeichert. Der Import ist noch nicht abgeschlossen.
+      </div>
       <span
         class="badge"
         :class="getClinicalStatusBadgeClass(clinicalStatus)"
@@ -382,7 +390,10 @@ const props = defineProps<{
 }>()
 
 // script setup
-const emit = defineEmits<(event: OverviewActionIntent | 'validate' | 'annotate' | 'correct', file: FileItem) => void>()
+const emit =
+  defineEmits<
+    (event: OverviewActionIntent | 'validate' | 'annotate' | 'correct', file: FileItem) => void
+  >()
 // State repair is an operator tool; clinical staff only see workflow actions.
 const actions = computed(() =>
   getOverviewActions(props.file).filter(

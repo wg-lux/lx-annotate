@@ -97,6 +97,41 @@ Reported by endoreg_db; the frontend stays read-only until they close.
   the state columns accept any token at the database level. Clients keep
   rejecting unknown tokens.
 
+## Interrupted import checkpoints
+
+The existing anonymization overview may include `import_checkpoint` on a video
+or report row. Axios converts this to `importCheckpoint` with `stage`,
+`completedAt`, `canResume`, `canPrioritize`, and `prioritized`. The only preparation checkpoint is currently
+`artifact_prepared`: video anonymization and storage normalization, or report
+redaction and extraction, have finished. Publication and required streaming
+derivatives still need to complete. This does not permit validation or export.
+
+The overview renders **Priorisieren** when the backend sets `canPrioritize=true`
+and supplies the associated upload job. It posts `{"prioritize": true}` to the
+existing `anonymization/upload-jobs/<uuid>/retry/` endpoint and refreshes the
+overview. Once recorded, `prioritized=true` renders a disabled **Priorisiert**
+button. Priority affects the next maintenance dispatch and does not interrupt
+running work. Celery resumes eligible retained stacks automatically after
+worker restart or periodic reconciliation; users do not need to resume imports.
+
+The server rechecks center access, retained source, cancellation, ownership,
+cleanup and the configured retry budget. Exhaustion returns HTTP 409 and never
+increases that budget. Rust owns the persisted processing stack and its stage
+order. The fixed checkpoint reference, artifact paths, content identities and
+extraction evidence remain backend-only.
+
+Checkpoints are persisted by `endoreg_db`, survive page reloads and worker
+restarts, and are authenticated before reuse under a fresh import fence.
+Missing or corrupt artifacts remain explicit errors. Explicit reprocessing
+discards preparation and runs it again; ordinary retries reuse it. Older rows
+without checkpoints continue through the existing import path. Both backend
+and frontend changes are required to expose checkpoint recovery.
+
+Readiness is tracked by `truthful_import_and_reimport` in
+`feature-tracking/VideoLifecycleFrontendReadiness.yml` and by
+`import_reconciliation_and_recovery` in endoreg-db's
+`feature-tracking/ImportPipelineRobustness.yml`.
+
 ## Ownership
 
 | Concern | Owner |

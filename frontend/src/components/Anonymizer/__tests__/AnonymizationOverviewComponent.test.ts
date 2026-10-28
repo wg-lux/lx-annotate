@@ -158,7 +158,10 @@ function normalizeFileOverrides(overrides: Record<string, unknown>) {
 }
 
 function withPhase<T extends { anonymizationStatus: string }>(row: T) {
-  return withServerPhase({ ...row, anonymizationStatus: row.anonymizationStatus as AnonymizationStatus })
+  return withServerPhase({
+    ...row,
+    anonymizationStatus: row.anonymizationStatus as AnonymizationStatus
+  })
 }
 
 function buildVideoFile(overrides: Record<string, unknown> = {}) {
@@ -228,8 +231,12 @@ describe('AnonymizationOverviewComponent', () => {
     hoisted.route.query = { video: String(VIDEO_FILE_ID), returnTo: '/hub-export?needsAction=1' }
     const wrapper = mount(AnonymizationOverviewComponent)
     await flushPromises()
-    expect(wrapper.findComponent({ name: 'VideoBackfillRepairPanel' }).props('videoId')).toBe(VIDEO_FILE_ID)
-    expect(wrapper.get('[data-test="hub-recovery-return"]').attributes('href')).toBe('/hub-export?needsAction=1')
+    expect(wrapper.findComponent({ name: 'VideoBackfillRepairPanel' }).props('videoId')).toBe(
+      VIDEO_FILE_ID
+    )
+    expect(wrapper.get('[data-test="hub-recovery-return"]').attributes('href')).toBe(
+      '/hub-export?needsAction=1'
+    )
   })
 
   beforeEach(() => {
@@ -555,9 +562,7 @@ describe('AnonymizationOverviewComponent', () => {
 
     await wrapper.get('[data-test="toggle-technical-details"]').trigger('click')
     expect(headers()).toContain('HLS-Materialisierung')
-    expect(wrapper.get('[data-test="overview-technical-error"]').text()).toContain(
-      'Request failed'
-    )
+    expect(wrapper.get('[data-test="overview-technical-error"]').text()).toContain('Request failed')
     expect(wrapper.find('[data-test="repair-all-video-states"]').exists()).toBe(true)
     expect(window.localStorage.getItem(TECHNICAL_DETAILS_KEY)).toBe('true')
   })
@@ -1127,6 +1132,65 @@ describe('AnonymizationOverviewComponent', () => {
     expect(wrapper.find('[data-test="delete-file-button"]').exists()).toBe(false)
   })
 
+  it.each(['video', 'pdf'] as const)(
+    'submits one checkpoint resume for %s and disables it during recovery',
+    async (mediaType) => {
+      const savedCheckpoint = {
+        stage: 'artifact_prepared',
+        completedAt: '2026-10-28T12:00:00Z',
+        canResume: true,
+        canPrioritize: true,
+        prioritized: false
+      }
+      const row = buildVideoFile({
+        mediaType,
+        anonymizationStatus: 'failed',
+        uploadJob: buildUploadJob({ status: 'error' }),
+        importCheckpoint: savedCheckpoint
+      })
+      hoisted.anonymizationStoreRef.current.overview = [row]
+      let finish: ((result: boolean) => void) | undefined
+      hoisted.anonymizationStoreRef.current.retryUploadJob.mockReturnValueOnce(
+        new Promise<boolean>((resolve) => {
+          finish = resolve
+        })
+      )
+      const wrapper = mount(AnonymizationOverviewComponent)
+      await flushPromises()
+      const button = wrapper.get('[data-test="retry-upload-job-button"]')
+      expect(button.text()).toContain('Priorisieren')
+      await button.trigger('click')
+      await button.trigger('click')
+      expect(button.attributes('disabled')).toBeDefined()
+      expect(hoisted.anonymizationStoreRef.current.retryUploadJob).toHaveBeenCalledTimes(1)
+      hoisted.anonymizationStoreRef.current.overview = [
+        buildVideoFile({
+          ...row,
+          anonymizationStatus: 'processing_anonymization',
+          uploadJob: buildUploadJob({ status: 'retrying' }),
+          importCheckpoint: {
+            ...savedCheckpoint,
+            canResume: false,
+            canPrioritize: false,
+            prioritized: true
+          }
+        })
+      ]
+      finish?.(true)
+      await flushPromises()
+      expect(wrapper.get('[data-test="retry-upload-job-button"]').text()).toContain('Priorisiert')
+      expect(
+        wrapper.get('[data-test="retry-upload-job-button"]').attributes('disabled')
+      ).toBeDefined()
+      expect(hoisted.anonymizationStoreRef.current.retryUploadJob).toHaveBeenCalledWith(
+        'upload-job',
+        true
+      )
+      expect(hoisted.anonymizationStoreRef.current.reimportVideo).not.toHaveBeenCalled()
+      expect(hoisted.anonymizationStoreRef.current.reimportPdf).not.toHaveBeenCalled()
+    }
+  )
+
   it('shows an unattached storage failure and retries it by upload-job id', async () => {
     vi.useFakeTimers()
     hoisted.anonymizationStoreRef.current.overview = [
@@ -1175,7 +1239,8 @@ describe('AnonymizationOverviewComponent', () => {
     await flushPromises()
 
     expect(hoisted.anonymizationStoreRef.current.retryUploadJob).toHaveBeenCalledWith(
-      'db0a99ff-0129-4c13-b5c9-f584bf21d1b2'
+      'db0a99ff-0129-4c13-b5c9-f584bf21d1b2',
+      false
     )
     const refreshes = hoisted.anonymizationStoreRef.current.fetchOverview.mock.calls.length
     await vi.advanceTimersByTimeAsync(15000)

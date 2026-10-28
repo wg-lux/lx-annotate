@@ -69,6 +69,76 @@ function renderRow(file: FileItem = video, technicalDetails = true) {
 }
 
 describe('AnonymizationOverviewRow', () => {
+  it('shows persisted priority without allowing another submission', async () => {
+    const wrapper = renderRow({
+      ...video,
+      anonymizationStatus: 'processing_anonymization',
+      anonymizationPhase: 'in_progress',
+      uploadJob: { ...failedImport, status: 'retrying' },
+      importCheckpoint: {
+        stage: 'artifact_prepared',
+        completedAt: video.createdAt,
+        canResume: false,
+        canPrioritize: false,
+        prioritized: true
+      }
+    })
+    const button = wrapper.get('[data-test="retry-upload-job-button"]')
+    expect(button.text()).toContain('Priorisiert')
+    expect(button.attributes('disabled')).toBeDefined()
+    expect(wrapper.text()).not.toContain('Import fortsetzen')
+    await button.trigger('click')
+    expect(wrapper.emitted('retry-import')).toBeUndefined()
+  })
+  it.each(['video', 'pdf'] as const)(
+    'resumes a %s checkpoint without offering a restart',
+    async (mediaType) => {
+      const file: FileItem = {
+        ...video,
+        mediaType,
+        anonymizationStatus: 'failed',
+        anonymizationPhase: 'failed',
+        uploadJob: failedImport,
+        importCheckpoint: {
+          stage: 'artifact_prepared',
+          completedAt: video.createdAt,
+          canResume: true,
+          canPrioritize: true,
+          prioritized: false
+        }
+      }
+      const wrapper = renderRow(file, false)
+      expect(wrapper.get('[data-test="import-checkpoint"]').text()).toContain(
+        'noch nicht abgeschlossen'
+      )
+      const resume = wrapper.get('[data-test="retry-upload-job-button"]')
+      expect(resume.text()).toContain('Priorisieren')
+      expect(wrapper.text()).not.toContain('Zustand reparieren')
+      expect(wrapper.text()).not.toContain('Erneut importieren')
+      expect(wrapper.text()).not.toContain('Korrektur')
+      await resume.trigger('click')
+      expect(wrapper.emitted('retry-import')).toEqual([[file]])
+    }
+  )
+
+  it('keeps a checkpoint visible when the server denies recovery', () => {
+    const wrapper = renderRow(
+      {
+        ...video,
+        uploadJob: failedImport,
+        importCheckpoint: {
+          stage: 'artifact_prepared',
+          completedAt: video.createdAt,
+          canResume: false,
+          canPrioritize: false,
+          prioritized: false
+        }
+      },
+      false
+    )
+    expect(wrapper.find('[data-test="import-checkpoint"]').exists()).toBe(true)
+    expect(wrapper.find('[data-test="retry-upload-job-button"]').exists()).toBe(false)
+  })
   it.each([
     ['prediction_pending', 'KI-Vorhersage ausstehend'],
     ['prediction_ready', 'KI-Vorhersage bereit'],
@@ -102,7 +172,10 @@ describe('AnonymizationOverviewRow', () => {
   })
 
   it.each([
-    [{ anonymizationStatus: 'failed', anonymizationPhase: 'failed' }, 'Verarbeitung fehlgeschlagen'],
+    [
+      { anonymizationStatus: 'failed', anonymizationPhase: 'failed' },
+      'Verarbeitung fehlgeschlagen'
+    ],
     [{ anonymizationStatus: 'started', anonymizationPhase: 'in_progress' }, 'Wird verarbeitet'],
     [{ anonymizationStatus: 'validated', anonymizationPhase: 'validated' }, 'Validiert'],
     [{ anonymizationStatus: 'not_started', anonymizationPhase: 'not_started' }, 'Bereit zum Start'],

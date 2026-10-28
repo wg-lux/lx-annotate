@@ -390,12 +390,17 @@ const MONITORING_REFRESH_INTERVAL_MS = 15000
 
 // Computed properties
 const overviewFiles = computed(() => anonymizationStore.overview)
-watch([() => route.query.video, overviewFiles], ([videoId, files]) => {
-  const id = Number(videoId)
-  if (Number.isSafeInteger(id) && id > 0) {
-    repairVideoTarget.value = files.find(file => file.mediaType === 'video' && file.id === id) ?? null
-  }
-}, { immediate: true })
+watch(
+  [() => route.query.video, overviewFiles],
+  ([videoId, files]) => {
+    const id = Number(videoId)
+    if (Number.isSafeInteger(id) && id > 0) {
+      repairVideoTarget.value =
+        files.find((file) => file.mediaType === 'video' && file.id === id) ?? null
+    }
+  },
+  { immediate: true }
+)
 
 const availableFiles = computed(() =>
   overviewFiles.value.filter((file) => {
@@ -714,12 +719,15 @@ const cancelImport = async (file: FileItem) => {
 }
 
 const retryUploadJob = async (file: FileItem) => {
-  if (!file.uploadJob) {
+  if (!file.uploadJob || processingFiles.value.has(getFileKey(file))) {
     return
   }
   processingFiles.value.add(getFileKey(file))
   try {
-    await anonymizationStore.retryUploadJob(file.uploadJob.id)
+    await anonymizationStore.retryUploadJob(
+      file.uploadJob.id,
+      Boolean(file.importCheckpoint?.canPrioritize)
+    )
     scheduleMonitoringRefresh()
   } finally {
     processingFiles.value.delete(getFileKey(file))

@@ -265,6 +265,17 @@ definition_of_done:
   category: requirements
   title: Import and reimport retain truthful state and visible recovery
   acceptance:
+  - Checkpoint recovery is automatic after worker restart; the overview exposes server-authorized
+    Priorisieren/Priorisiert actions, never a manual Import fortsetzen action. It disables repeated
+    priority requests and sends prioritize=true through the existing scoped upload-job endpoint.
+  - Interrupted video and report imports expose a server-owned completed-stage checkpoint and scoped resume
+    admission. The overview resumes through the existing upload-job retry endpoint, preserves checkpoints
+    across reloads and failures, and never treats a checkpoint as import completion or approval.
+  - Resuming from the overview never duplicates execution. A repeated or double-clicked resume consumes
+    one retry and does not rerun completed preparation. The overview disables resume while a request is
+    in flight or the job is retrying or processing. Phases and statuses come from the backend's Rust-derived
+    lifecycle, with no frontend copy. Backend proof is endoreg-db tests/import_files/test_import_checkpoint_duplicate_execution.py
+    (video and report).
   - Duplicate detection never substitutes for anonymization approval or segment validation.
   - Validated videos show only the anonymized master derivative in the overview HTTP Live Streaming summary.
     Historical raw-video failures remain in the audit data and never override validation; queued or failed
@@ -364,17 +375,18 @@ definition_of_done:
         identities; API anonymization and annotation statuses validated. Misleading failure was historical
         raw HLS; processed generation 173 queued, legacy generation 1 rejected as stale. No database validation
         repair warranted.
-    note: '2026-10-12: Added single-video repair-panel preview and explicit reset to import, atomic approval
-      revocation/audit, artifact and annotation preservation, and blockers for source/integrity loss,
-      active processing/media work and registered transfers. Start uses the existing-record fenced processing
-      path in endoreg-db. pytest tests/api/test_video_lifecycle_readiness.py -q --tb=short: 37 passed;
-      focused repair/transcode/hub API group previously 88 passed; five frontend repair/overview/export
-      suites 103 passed. Targeted Pyright, Ruff and ESLint passed. Vue source compilation passed; full
-      ESLint has an existing AnonymizationValidationComponent attribute-order warning. Exact commands
-      and operational findings are in docs/guides/hub-export-workflow.md. Coordinated deployment and real-media
-      backfill acceptance remain outstanding; no production reset performed.'
-    assessed_by: codex-hub-gc09-20261012
-    assessed_at: '2026-10-12T15:39:35.712201Z'
+    - kind: code
+      reference: frontend/src/stores/anonymizationStore.ts; frontend/src/components/Anonymizer/AnonymizationOverviewComponent.vue;
+        AnonymizationOverviewRow.vue; overviewPresentation.ts; docs/guides/media-workflow-frontend-contract.md
+    - kind: test
+      reference: '2026-10-28: Vitest AnonymizationOverviewComponent, AnonymizationOverviewRow and anonymizationStore.reimport:
+        112 passed. Covers video/report recovery priority, persisted priority labels, denied admission, duplicate clicks, pending requests and
+        queued recovery. Component-test type check and scoped ESLint passed; the prior application vue-tsc build passed.
+        Paired endoreg-db checkpoint/import/overview/report suites: 324 passed. Both structure validators
+        and feature trackers passed. Source-only implementation; matching backend package release and
+        deployed acceptance remain required.'
+    assessed_by: codex-import-checkpoints-20261028
+    assessed_at: '2026-10-28T16:21:12.005688Z'
 - id: scoped_lifecycle_actions
   category: security
   title: Recovery and hub export enforce operator and center authorization
