@@ -6,6 +6,7 @@ export interface AnnotationExportRequest {
   outputFormat: AnnotationExportFormat
   exportProfile: 'pts_dataset_v1'
   videoId: number
+  centerKey: string
   segmentIds: number[]
   useExportFlags: boolean
   exportVideos: boolean
@@ -51,6 +52,7 @@ interface BuildAnnotationExportRequestOptions {
   outputDir: string
   outputFormat: AnnotationExportFormat
   videoId: number
+  centerKey: string
   segmentIds: number[]
   useExportFlags: boolean
   exportVideos: boolean
@@ -69,6 +71,7 @@ export const buildAnnotationExportRequest = (
   outputFormat: options.outputFormat,
   exportProfile: 'pts_dataset_v1',
   videoId: options.videoId,
+  centerKey: options.centerKey,
   segmentIds: [...options.segmentIds],
   useExportFlags: options.useExportFlags,
   exportVideos: options.exportVideos,

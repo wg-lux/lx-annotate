@@ -316,6 +316,9 @@ const videos = computed(() => videoStore.videoList.videos)
 const annotatableVideos = computed(() => videos.value)
 
 const hasVideos = computed(() => annotatableVideos.value.length > 0)
+const selectedCenterKey = computed(
+  () => videos.value.find((video) => video.id === selectedVideoId.value)?.centerKey?.trim() ?? ''
+)
 
 const noVideosMessage = computed(() => {
   if (videos.value.length === 0) {
@@ -497,26 +500,10 @@ const isBackfilling = ref(false)
 const isRecord = (value: unknown): value is Record<string, unknown> =>
   value !== null && typeof value === 'object'
 
-const exportBaseDir = computed(() => {
-  // output_dir is interpreted on the backend filesystem. Prefer explicit config, otherwise
-  // fall back to an app-local path that is typically writable in dev (`data/...`).
-  const configuredExportDir: unknown = import.meta.env.VITE_EXPORT_OUTPUT_DIR
-  const configuredStorageDir: unknown = import.meta.env.VITE_STORAGE_DIR
-  const base =
-    typeof configuredExportDir === 'string' && configuredExportDir
-      ? configuredExportDir
-      : typeof configuredStorageDir === 'string' && configuredStorageDir
-        ? `${configuredStorageDir}/export`
-        : 'data/export'
-  return base.replace(/\/+$/, '')
-})
-
-const exportOutputDir = computed(() => {
-  if (!selectedVideoId.value) {
-    return exportBaseDir.value
-  }
-  return `${exportBaseDir.value}/video_${String(selectedVideoId.value)}_annotated`
-})
+// Browser exports name a run directory beneath the server-owned protected root.
+const exportOutputDir = computed(() =>
+  selectedVideoId.value ? `video_${String(selectedVideoId.value)}_annotated` : ''
+)
 
 const exportSegmentIds = computed(() =>
   sortedSegments.value
@@ -527,6 +514,9 @@ const exportSegmentIds = computed(() =>
 const getExportGuardError = (): string | null => {
   if (!selectedVideoId.value) {
     return 'Bitte zuerst ein Video auswählen.'
+  }
+  if (!selectedCenterKey.value) {
+    return 'Das Zentrum des Videos ist nicht verfügbar. Bitte die Videoliste neu laden.'
   }
   if (!exportOutputDir.value) {
     return 'Kein Ausgabe-Verzeichnis konfiguriert.'
@@ -600,6 +590,7 @@ const startExport = async () => {
     outputDir: exportOutputDir.value,
     outputFormat: selectedFormat.value,
     videoId,
+    centerKey: selectedCenterKey.value,
     segmentIds: exportSegmentIds.value,
     useExportFlags: useExportFlags.value,
     exportVideos: exportVideos.value,

@@ -23,6 +23,7 @@ describe('stored study exchange panel', () => {
     })
     api.sendStudyLedgerToHub.mockResolvedValue('receipt-uuid')
     api.acceptStudyHubTransfer.mockResolvedValue(undefined)
+    api.importStudyLedgerWorkbook.mockResolvedValue(3)
   })
   it('downloads the selected stored study and shows its collection count', async () => {
     const wrapper = mount(StudyLedgerExchange, { global: { stubs: { RouterLink: true } } })
@@ -50,4 +51,45 @@ describe('stored study exchange panel', () => {
     await flushPromises()
     expect(api.acceptStudyHubTransfer).toHaveBeenCalledWith('transfer-uuid')
   })
+  it('imports the selected workbook and refreshes the available studies', async () => {
+    const wrapper = mount(StudyLedgerExchange, { global: { stubs: { RouterLink: true } } })
+    await flushPromises()
+    const workbook = new File(['workbook'], 'study.xlsx')
+    const input = wrapper.get<HTMLInputElement>('input[type="file"]')
+    Object.defineProperty(input.element, 'files', { value: [workbook] })
+    await input.trigger('change')
+    await wrapper.findAll('button')[3]?.trigger('click')
+    await flushPromises()
+    expect(api.importStudyLedgerWorkbook).toHaveBeenCalledWith(workbook)
+    expect(api.fetchStoredStudyOptions).toHaveBeenCalledTimes(2)
+    expect(wrapper.get('[role="status"]').text()).toContain('3 Datensammlungen')
+    wrapper.unmount()
+  })
+
+  it.each([
+    [0, 'fetchStudyLedgerWorkbook', 'Export fehlgeschlagen'],
+    [1, 'sendStudyLedgerToHub', 'Hub-Übertragung fehlgeschlagen'],
+    [2, 'acceptStudyHubTransfer', 'Übernahme fehlgeschlagen'],
+    [3, 'importStudyLedgerWorkbook', 'Import fehlgeschlagen']
+  ] as const)(
+    'reports operation %s failure and releases the busy state',
+    async (index, operation, message) => {
+      api[operation].mockRejectedValue(new Error('operation denied'))
+      const wrapper = mount(StudyLedgerExchange, { global: { stubs: { RouterLink: true } } })
+      await flushPromises()
+      await wrapper.get('#ledger-study').setValue('study-uuid')
+      await wrapper.get('#ledger-source').setValue('source-node')
+      await wrapper.get('#ledger-transfer').setValue('transfer-uuid')
+      const input = wrapper.get<HTMLInputElement>('input[type="file"]')
+      Object.defineProperty(input.element, 'files', {
+        value: [new File(['workbook'], 'study.xlsx')]
+      })
+      await input.trigger('change')
+      await wrapper.findAll('button')[index]?.trigger('click')
+      await flushPromises()
+      expect(wrapper.get('[role="status"]').text()).toContain(message)
+      expect(wrapper.findAll('button')[index]?.attributes('disabled')).toBeUndefined()
+      wrapper.unmount()
+    }
+  )
 })

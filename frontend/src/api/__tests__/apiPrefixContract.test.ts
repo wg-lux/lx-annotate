@@ -1,6 +1,6 @@
 import { readdirSync, readFileSync } from 'node:fs'
 import { relative, resolve } from 'node:path'
-import { describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 
 const SOURCE_ROOT = resolve(process.cwd(), 'src')
 const CENTRAL_API_BOUNDARY = resolve(SOURCE_ROOT, 'api/axiosInstance.ts')
@@ -26,6 +26,27 @@ function sourceFiles(directory: string): string[] {
 }
 
 describe('API prefix contract', () => {
+  afterEach(() => vi.unstubAllEnvs())
+
+  it.each([
+    ['endoreg-api/', '/endoreg-api/media/videos/7/download/'],
+    ['/api/endoreg-api/', '/api/endoreg-api/media/videos/7/download/'],
+    ['/', '/media/videos/7/download/']
+  ])('joins export paths with the configured %s prefix', async (prefix, expected) => {
+    vi.resetModules()
+    vi.stubEnv('VITE_ENDOREG_API_PREFIX', prefix)
+    const { r } = await import('../axiosInstance')
+    expect(r('/media/videos/7/download/')).toBe(expected)
+  })
+
+  it('uses the legacy API prefix when the canonical prefix is absent', async () => {
+    vi.resetModules()
+    vi.stubEnv('VITE_ENDOREG_API_PREFIX', undefined)
+    vi.stubEnv('VITE_API_PREFIX', '/api/')
+    const { r } = await import('../axiosInstance')
+    expect(r('media/videos/7/annotations.csv')).toBe('/api/media/videos/7/annotations.csv')
+  })
+
   it('keeps compatibility prefixes inside the central API boundary', () => {
     const violations = sourceFiles(SOURCE_ROOT)
       .filter((path) => path !== CENTRAL_API_BOUNDARY)

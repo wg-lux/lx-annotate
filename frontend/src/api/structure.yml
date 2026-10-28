@@ -19,6 +19,9 @@ entrypoints:
   - name: "hub export"
     file: "hubExportService.ts"
     purpose: "Hub export API client"
+  - name: "dataset annotation export jobs"
+    file: "frameAnnotationExportJobsApi.ts"
+    purpose: "Typed endoreg dataset export job client and YAML round-trip of the export config contract"
 dependencies:
   internal: ["lx_annotate","openapi"]
   external: ["Axios","camelcase-keys","snakecase-keys"]
@@ -31,3 +34,6 @@ contracts:
 tests:
   directory: "__tests__"
   command: "npm --prefix frontend run test:unit -- --run src/api/__tests__/apiPrefixContract.test.ts"
+
+files:
+  - __tests__/frameAnnotationExportJobsApi.test.ts

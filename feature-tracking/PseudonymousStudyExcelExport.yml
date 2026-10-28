@@ -146,31 +146,77 @@ definition_of_done:
   - Grouped rows expose pseudonymous examination, report, and processed-media references without raw media.
   - The export page exposes the prepared study cohort as a separate mode from ad-hoc case-list and training-data
     exports.
+  - Direct /export links select every supported mode; same-route navigation and browser history update
+    the panel, and tab selections persist in the URL across reloads without discarding other query values.
   required: true
   verification:
     kind: command
     command:
+    - nix
+    - develop
+    - ./frontend
+    - --command
     - npm
     - --prefix
     - frontend
     - run
     - test:unit
     - --
-    - run
-    - src/api/__tests__/studyExportApi.test.ts
+    - --run
+    - src/views/__tests__/Export.test.ts
+    - src/components/Export/__tests__/DatasetAnnotationExport.test.ts
+    - src/api/__tests__/frameAnnotationExportJobsApi.test.ts
+    - src/composables/__tests__/usePolling.test.ts
+    - src/components/VideoExamination/__tests__/ExportAnnotations.paths.test.ts
+    - src/components/VideoExamination/__tests__/ExportAnnotations.pts-contract.test.ts
+    - src/components/Export/StudyLedgerExchange.test.ts
+    - src/api/__tests__/apiPrefixContract.test.ts
     - src/components/Export/__tests__/CaseStudyExcelExport.test.ts
+    - src/components/Export/__tests__/StudyCohortExcelExport.test.ts
+    - src/components/Export/__tests__/VideoExportDownloads.test.ts
+    - src/api/__tests__/studyExportApi.test.ts
+    - src/components/Menus/__tests__/SidebarComponent.routes.test.ts
+    - src/components/Menus/__tests__/SidebarComponent.workflow.test.ts
+    - src/router/__tests__/authGuard.test.ts
     timeout_seconds: 600
   assessment:
-    status: verified
+    status: in_progress
     evidence:
     - kind: command
       reference: frontend focused study export AAA suite (16 passed, 2026-08-28)
     - kind: command
       reference: backend study export suite (12 passed, 2026-08-28)
-    note: StudyCohortPage captures its normalized reviewed snapshot, routes to a separate Studienkohorte
-      export mode, displays the active filters, and downloads through a bounded JSON POST contract.
-    assessed_by: codex-export-grouping-20260828
-    assessed_at: '2026-08-28T11:12:11.092732Z'
+    - kind: test
+      reference: frontend/src/views/__tests__/Export.test.ts; frontend/src/components/VideoExamination/__tests__/ExportAnnotations.paths.test.ts;
+        frontend/src/components/Export/StudyLedgerExchange.test.ts; frontend/src/api/__tests__/apiPrefixContract.test.ts
+    - kind: command
+      reference: '2026-10-28: nix develop in frontend; vue-tsc --build --force and vue-tsc --noEmit -p
+        tsconfig.vitest.json passed; scoped ESLint passed. Export route/payload/ledger/case/cohort/download/API-prefix/sidebar/auth
+        lane: 11 files, 57 passed in 11.35 s. Structure validation, tracker validation (56 definitions),
+        and scoped diff whitespace check passed.'
+    - kind: command
+      reference: '2026-10-28: frontend source vue-tsc --build --force, component-test vue-tsc --noEmit
+        -p tsconfig.vitest.json, scoped ESLint passed; consolidated 14-suite /export regression: 84 passed
+        in 20.24 s. Includes real app router, case/cohort/ledger operations, per-video center/path, dataset
+        panel and job API, YAML import/download, slow polling/terminal/unmount, prefixes/auth/sidebar.
+        Environment-contract pytest: 4 passed in 0.71 s. Structure/tracker and diff whitespace checks
+        passed.'
+    - kind: command
+      reference: '2026-10-28: isolated checkout d66892f2 with focused export patches; source vue-tsc --build
+        --force and vue-tsc --noEmit -p tsconfig.vitest.json passed; scoped ESLint passed; 15 export,
+        polling, API-prefix, sidebar and authentication suites: 101 passed in 18.14s.'
+    - kind: command
+      reference: '2026-10-28: npm run build-only in isolated frontend: Vite6.4.3 production bundle built
+        successfully (1408 modules,33.66s); Export.js generated. Existing warning concerns unrelated chunks
+        above500kB; no host deployment performed.'
+    note: All five implemented /export modes follow the URL through direct links, same-route navigation,
+      history and tab selection. Per-video exports send relative protected-root paths and actual center
+      scope. Dataset YAML import, validation, start, status, serialized polling and terminal/unmount cleanup
+      are tested. Isolated source/test typing, scoped lint, 101 tests across 15 suites and the production
+      Vite build passed; four environment-contract tests also passed. Live proxy/browser deployment acceptance
+      remains unverified.
+    assessed_by: codex-export-review-20261028
+    assessed_at: '2026-10-28T16:50:47.664793Z'
 - id: typed_boundary
   category: testing
   title: API and UI boundaries are typed and regression tested

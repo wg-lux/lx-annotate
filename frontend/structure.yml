@@ -42,6 +42,13 @@ tests:
   command: "npm --prefix frontend run test:unit -- --run src/api/__tests__/apiPrefixContract.test.ts"
 
 files:
+  - src/views/Export.vue
+  - src/components/Export/DatasetAnnotationExport.vue
+  - src/components/Export/__tests__/DatasetAnnotationExport.test.ts
+  - src/components/VideoExamination/ExportAnnotations.vue
+  - src/components/VideoExamination/annotationExport.ts
+  - src/components/VideoExamination/__tests__/ExportAnnotations.paths.test.ts
+  - src/views/__tests__/Export.test.ts
   - src/composables/usePolling.ts
   - src/composables/useModelChat.ts
   - src/composables/__tests__/useModelChat.test.ts

@@ -168,6 +168,10 @@ export const endpoints = {
     videoHlsPlaylist: (pk: Id) => `media/videos/${pathId(pk)}/hls/playlist/`,
     videoMarkReadyForExport: (pk: Id) => `media/videos/${pathId(pk)}/mark-ready-for-export/`,
     exportAnnotated: 'media/videos/export-annotated/',
+    exportAnnotatedJobs: 'media/videos/export-annotated/jobs/',
+    exportAnnotatedJobStart: 'media/videos/export-annotated/jobs/start/',
+    exportAnnotatedJobValidate: 'media/videos/export-annotated/jobs/validate/',
+    exportAnnotatedJob: (jobId: UUID) => `media/videos/export-annotated/jobs/${pathId(jobId)}/`,
 
     videoCorrection: (pk: Id) => `media/videos/video-correction/${pathId(pk)}`,
     videoCorrectionAnonymization: (pk: Id) =>

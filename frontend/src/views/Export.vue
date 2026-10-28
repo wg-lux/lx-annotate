@@ -41,6 +41,17 @@
       <button
         type="button"
         class="btn"
+        :class="activeExport === 'dataset' ? 'btn-primary' : 'btn-outline-primary'"
+        role="tab"
+        :aria-selected="activeExport === 'dataset'"
+        data-test="dataset-export-tab"
+        @click="activeExport = 'dataset'"
+      >
+        Trainingsdatensatz
+      </button>
+      <button
+        type="button"
+        class="btn"
         :class="activeExport === 'ledger' ? 'btn-primary' : 'btn-outline-primary'"
         role="tab"
         :aria-selected="activeExport === 'ledger'"
@@ -54,27 +65,33 @@
     <StudyLedgerExchange v-if="activeExport === 'ledger'" />
     <CaseStudyExcelExport v-else-if="activeExport === 'cases'" />
     <StudyCohortExcelExport v-else-if="activeExport === 'cohort'" />
+    <DatasetAnnotationExport v-else-if="activeExport === 'dataset'" />
     <ExportAnnotations v-else />
   </main>
 </template>
 
 <script setup lang="ts">
 import StudyLedgerExchange from '@/components/Export/StudyLedgerExchange.vue'
-import { ref } from 'vue'
-import { useRoute } from 'vue-router'
+import DatasetAnnotationExport from '@/components/Export/DatasetAnnotationExport.vue'
+import { computed } from 'vue'
+import { useRoute, useRouter } from 'vue-router'
 import CaseStudyExcelExport from '@/components/Export/CaseStudyExcelExport.vue'
 import StudyCohortExcelExport from '@/components/Export/StudyCohortExcelExport.vue'
 import ExportAnnotations from '@/components/VideoExamination/ExportAnnotations.vue'
 
-type ExportMode = 'cases' | 'cohort' | 'segments' | 'ledger'
+const exportModes = ['cases', 'cohort', 'segments', 'ledger', 'dataset'] as const
+type ExportMode = (typeof exportModes)[number]
 
 const route = useRoute()
-const requestedMode = route.query.mode
-const activeExport = ref<ExportMode>(
-  requestedMode === 'ledger' || requestedMode === 'cohort' || requestedMode === 'segments'
-    ? requestedMode
-    : 'cases'
-)
+const router = useRouter()
+const activeExport = computed<ExportMode>({
+  get() {
+    return exportModes.find((mode) => mode === route.query.mode) ?? 'cases'
+  },
+  set(mode) {
+    void router.replace({ query: { ...route.query, mode }, hash: route.hash })
+  }
+})
 </script>
 
 <style scoped>
