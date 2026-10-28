@@ -327,6 +327,7 @@ const scopeSelection = ref('')
 const centerOptions = ref<FrameAnnotationExportCenterOption[]>([])
 const allCentersAllowed = ref(false)
 const jobs = ref<FrameAnnotationExportJob[]>([])
+const jobsLoaded = ref(false)
 const message = ref<ExportMessage | null>(null)
 const busy = ref(false)
 
@@ -403,13 +404,14 @@ async function refreshJobs(): Promise<void> {
   jobs.value = list.results
   centerOptions.value = list.centerOptions
   allCentersAllowed.value = list.allCentersAllowed
+  jobsLoaded.value = true
 }
 
 usePolling({
   intervalMs: POLL_INTERVAL_MS,
   initialTask: refreshJobs,
   task: async () => {
-    if (hasActiveJob.value) {
+    if (!jobsLoaded.value || hasActiveJob.value) {
       await refreshJobs()
     }
   },

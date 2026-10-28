@@ -215,6 +215,31 @@ describe('DatasetAnnotationExport AAA contract', () => {
     wrapper.unmount()
   })
 
+  it('retries an initial failure and restores center selection without remounting', async () => {
+    vi.useFakeTimers()
+    hoisted.fetchFrameAnnotationExportJobs.mockRejectedValueOnce(
+      new Error('Status nicht verfügbar')
+    )
+    const wrapper = await mountPanel()
+    expect(wrapper.get('[data-test="dataset-export-message"]').text()).toContain(
+      'Status nicht verfügbar'
+    )
+    expect(wrapper.findAll('[data-test="dataset-export-scope"] option')).toHaveLength(1)
+
+    await vi.advanceTimersByTimeAsync(5000)
+    await flushPromises()
+
+    expect(hoisted.fetchFrameAnnotationExportJobs).toHaveBeenCalledTimes(2)
+    expect(wrapper.findAll('[data-test="dataset-export-scope"] option').map((option) => option.text()))
+      .toEqual(['Bitte wählen', 'Center A'])
+    await fillForm(wrapper)
+    hoisted.startFrameAnnotationExport.mockResolvedValue(job())
+    await wrapper.get('[data-test="dataset-export-form"]').trigger('submit')
+    await flushPromises()
+    expect(wrapper.get('[data-test="dataset-export-job-job-1"]').text()).toContain('Wartet')
+    wrapper.unmount()
+  })
+
   it('imports a selected YAML file into the actual form before validation', async () => {
     const wrapper = await mountPanel()
     const content =
