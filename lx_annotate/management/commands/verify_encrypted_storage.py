@@ -53,6 +53,12 @@ class Command(BaseCommand):
             with storage.open(saved_name, "rb") as handle:
                 decrypted = handle.read()
 
+            if decrypted != plaintext:
+                raise CommandError(
+                    "Storage round-trip failed: decrypted content did not match "
+                    "the original probe payload."
+                )
+
             raw_path = Path(storage.path(saved_name))
             raw_bytes = raw_path.read_bytes()
             if plaintext in raw_bytes:

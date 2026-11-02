@@ -67,6 +67,8 @@ def _run_probe(monkeypatch, *, storage: _ProbeStorage, prefix: str = "health"):
     ("decrypted", "raw", "error"),
     [
         (b"wrong", MAGIC + b"ciphertext", "round-trip failed"),
+        (b"", MAGIC + b"ciphertext", "round-trip failed"),
+        (b"lx-annotate-encryption-probe:", MAGIC + b"ciphertext", "round-trip failed"),
         (
             b"lx-annotate-encryption-probe:fixed",
             b"lx-annotate-encryption-probe:fixed",
