@@ -69,6 +69,7 @@ tests:
   directory: "tests/system"
   command: "python scripts/lint_structure.py"
 files:
+  - .github/legacy/gitlab-ci.yml.example
   - .github/workflows/ci-cd.yml
   - .github/workflows/wheel-testpypi.yml
   - conf_template/db.yaml
