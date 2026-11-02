@@ -1,7 +1,7 @@
 import axios, { AxiosError, AxiosHeaders, CanceledError } from 'axios'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
-import axiosInstance, { silentRequestConfig } from '../axiosInstance'
+import axiosInstance, { r, silentRequestConfig } from '../axiosInstance'
 import { useAuthKcStore } from '@/stores/auth_kc'
 import { useToastStore } from '@/stores/toastStore'
 
@@ -12,6 +12,23 @@ describe('axios response error handling', () => {
 
   afterEach(() => {
     vi.useRealTimers()
+  })
+
+  it.each([
+    ['anonymization/items/overview/', 'get', undefined, 30_000],
+    ['runtime/quarantine/', 'get', undefined, 30_000],
+    ['hub-export/overview/?target_node_key=hub', 'get', undefined, 30_000],
+    ['hub-export/overview/', 'get', 5000, 5000],
+    ['hub-export/overview/', 'post', undefined, 0],
+    ['media/videos/1/download/', 'get', undefined, 0]
+  ] as const)('bounds only metadata reads (%s, %s)', async (path, method, timeout, expected) => {
+    await axiosInstance.request({
+      url: r(path), method, timeout,
+      adapter: (config) => {
+        expect(config.timeout).toBe(expected)
+        return Promise.resolve({ data: [], status: 200, statusText: 'OK', headers: {}, config })
+      }
+    })
   })
 
   it('preserves cancellation without showing a failure or requesting login', async () => {

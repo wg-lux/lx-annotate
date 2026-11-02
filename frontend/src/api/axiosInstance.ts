@@ -3,6 +3,7 @@ import Cookies from 'js-cookie'
 import camelcaseKeys from 'camelcase-keys'
 import { useToastStore } from '@/stores/toastStore'
 import { useAuthKcStore } from '@/stores/auth_kc'
+import { endpoints } from '@/types/api/endpoints'
 
 // This handles requests to the local Django APIs.
 
@@ -159,7 +160,22 @@ export function silentRequestConfig<T extends AxiosRequestConfig = AxiosRequestC
 
 import type { AxiosRequestConfig, InternalAxiosRequestConfig } from 'axios'
 
+const overviewReadPaths = new Set([
+  r(endpoints.anonymization.itemsOverview),
+  r(endpoints.runtime.quarantine),
+  r(endpoints.hubExport.overview)
+])
+
 axiosInstance.interceptors.request.use((config: InternalAxiosRequestConfig) => {
+  // Bound metadata waits so a stalled service cannot hold the overview spinner
+  // indefinitely. Transfers and mutations retain their own timeout contracts.
+  if (
+    config.method?.toLowerCase() === 'get' &&
+    overviewReadPaths.has(config.url?.split('?')[0] ?? '') &&
+    !config.timeout
+  ) {
+    config.timeout = 30_000
+  }
   const csrftoken = Cookies.get('csrftoken')
   if (config.data instanceof FormData) {
     // Let the browser automatically set 'Content-Type: multipart/form-data; boundary=…'
