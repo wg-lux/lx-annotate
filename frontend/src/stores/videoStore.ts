@@ -1905,6 +1905,13 @@ export const useVideoStore = defineStore('video', () => {
     segmentId: number,
     updates: SegmentUpdatePayload
   ): SegmentUpdatePayload | null {
+    // Export selection does not edit the timeline or require playback metadata.
+    if (
+      Object.keys(updates).every((key) => key === 'export_segment' || key === 'exportSegment') &&
+      typeof (updates.export_segment ?? updates.exportSegment) === 'boolean'
+    ) {
+      return { export_segment: updates.export_segment ?? updates.exportSegment }
+    }
     const currentSegment = findSegmentById(segmentId)
     if (!currentSegment && updates.startTime == null && updates.start_time == null) {
       logger.warn('segment-update.timestamps-missing')

@@ -87,6 +87,38 @@ describe('VideoStore segment drafts', () => {
     vi.resetAllMocks()
   })
 
+  it('updates an export flag without playback metadata or resubmitting timestamps', async () => {
+    const store = await createStoreWithVideo()
+    axiosPost.mockResolvedValueOnce(createdResponse())
+    await store.createFiveSecondSegment(DRAFT_START_SECONDS, 'polyp')
+    const currentVideo = store.currentVideo
+    if (!currentVideo) throw new Error('Expected the selected video')
+    store.setVideo({
+      ...currentVideo,
+      segments: store.allSegments.map((segment) => ({ ...segment })),
+      duration: 0
+    })
+    axiosPost.mockClear()
+    axiosPost.mockResolvedValueOnce({
+      data: {
+        created: [],
+        deleted: [],
+        updated: [{ ...createdResponse().data.created[0].segment, exportSegment: true }]
+      }
+    })
+
+    expect(await store.setSegmentExportFlag(SAVED_SEGMENT_ID, true)).toBe(true)
+    expect(axiosPost).toHaveBeenCalledWith(endpoints.media.videoSegmentsBulkMutation(VIDEO_ID), {
+      defer_annotation_sync: true,
+      updates: [{ id: SAVED_SEGMENT_ID, export_segment: true }]
+    })
+    expect(store.allSegments[0]).toMatchObject({
+      exportSegment: true,
+      startTime: DRAFT_START_SECONDS,
+      endTime: DRAFT_END_SECONDS
+    })
+  })
+
   it('starts, updates, replaces, and cancels a draft locally', async () => {
     const store = await createStoreWithVideo()
 
