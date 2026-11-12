@@ -19,6 +19,12 @@ entrypoints:
   - name: "envelope"
     file: "hub_export_envelope.py"
     purpose: "Encrypted transfer envelope integration"
+  - name: "staging"
+    file: "hub_export_staging.py"
+    purpose: "Stage videos attributed to their approver after the endoreg-db ready-for-export commit"
+  - name: "cleanup"
+    file: "hub_export_cleanup.py"
+    purpose: "Verified local processed-video reaping after hub apply, manual and policy-gated scheduled"
 dependencies:
   internal: ["lx_annotate"]
   external: ["Pydantic","endoreg-db","lx-dtypes","mTLS"]

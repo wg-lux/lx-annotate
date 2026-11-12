@@ -1,4 +1,21 @@
 title: Reporting block contracts
+language_and_saved_data:
+  labels: Prefer the selected language from canonical graph labels, then localized catalog/template labels; retain stable concept identifiers in requests and stored data.
+  descriptors: reportingValidationPresentation.descriptorLabelsForSections centralizes localized template descriptor labels.
+  examination_revision_title: Optional in the creation form; an empty or whitespace-only title uses the explicit name Untersuchungsfassung.
+  creation_boundaries: A selected examination in an authorized open case is still required; media and final report documents remain optional. Errors stay visible and creation can be retried.
+concept_presentation:
+  source_of_truth: frontend/src/assets/custom-overrides.css
+  tokens: --lx-concept-*
+  application: Shared concept-panel, concept-label and concept-input classes with data-concept-kind.
+  hierarchy: [examination, finding, classification, classification_choice, descriptor]
+  appearance: Blue-teal parents become progressively lighter towards child values; medications use light pink.
+  branches: [indication, intervention, medication, lab_value, report_template, terminology, study]
+  semantics:
+    - Numbered labels describe selection and loading context, not a forced sequence of HTTP requests.
+    - Indication and intervention branches are not extra levels in the examination-finding hierarchy.
+    - Status colors for validation, errors, warnings and final-save success remain independent.
+    - Components must not define local concept color values or infer kinds from translated labels.
 status: Incremental frontend standardization; multiple entry points are deferred
 review:
   assessor: codex-report-objects-20261001

@@ -107,6 +107,7 @@ describe('case medication and laboratory entry', () => {
 
   it('shows only case-linked records and saves a period with explicit case identity', async () => {
     const wrapper = await form()
+    expect(wrapper.get('fieldset').attributes('data-concept-kind')).toBe('medication')
     expect(wrapper.text()).not.toContain('unrelated_med')
     expect(wrapper.text()).toContain('example_lab: 0')
     await wrapper.get('#clinical-end').setValue('2026-01-02T10:00')
@@ -135,6 +136,7 @@ describe('case medication and laboratory entry', () => {
 
   it('retains zero numeric measurements and retries with the same idempotency key', async () => {
     const wrapper = await form('lab_value')
+    expect(wrapper.get('fieldset').attributes('data-concept-kind')).toBe('lab_value')
     mocks.save.mockRejectedValueOnce(new Error('Connection lost'))
     await wrapper.get('form').trigger('submit')
     await flushPromises()

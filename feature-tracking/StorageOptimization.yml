@@ -57,6 +57,17 @@ definition_of_done:
       reference: tests/api/test_storage_monitor.py
     - kind: test
       reference: frontend/src/views/__tests__/StorageMonitor.test.ts
+    - kind: code
+      reference: lx_annotate/services/storage_monitor.py (reaper_entries, delete_reaper_observation);
+        frontend/src/views/StorageMonitor.vue
+    - kind: test
+      reference: tests/api/test_storage_monitor.py; frontend/src/views/__tests__/StorageMonitor.test.ts
+    - kind: command
+      reference: 'With endoreg-db source overlay: storage monitor, storage orchestration, hub cleanup
+        and staging, celery routing 87 passed; vitest StorageMonitor 5 passed; vue-tsc build and ESLint
+        clean; Pyright has no new errors (13 older errors in test_storage_monitor.py, down from 14).'
+    - kind: runbook
+      reference: docs/guides/storage-monitor.md
     note: 'Local implementation complete and undeployed. Final storage-monitor API suite: 23 passed, including
       encrypted report deletion, shared ownership preservation, active media, changed files, expired signatures,
       provenance aliases and terminal upload source cleanup with hash checks. Earlier integration with
@@ -65,9 +76,13 @@ definition_of_done:
       and diff --check passed. Full project Pyright has one unrelated unresolved import in lx_annotate/file_watcher.py:
       endoreg_db.services.video_temporal_inference. Unassigned artifacts outside import roots remain visible
       but require ownership reconciliation before deletion. Inventory is bounded to 100000 entries. No
-      production data modified.'
-    assessed_by: codex-cleanup-20261005
-    assessed_at: '2026-10-06T09:30:48.485335Z'
+      production data modified. 2026-11-03: Added a ''Bereinigung'' filter and column listing the records
+      of all five cleanup lanes with lane, decision, reason and reclaimable bytes. Manual deletion runs
+      only the lane''s verified single-record deletion. The monitor''s separate upload-source deletion,
+      which ignored the retention policy, was removed in favour of the upload-source reaper. Hub-transfer
+      local copies are never offered on a central hub.'
+    assessed_by: claude-hub-staging-cleanup
+    assessed_at: '2026-11-03T13:03:43.394908Z'
 - id: frontend_request_priority
   category: functionality
   title: API requests reserve foreground resource priority

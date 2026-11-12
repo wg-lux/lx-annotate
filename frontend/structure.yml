@@ -4,9 +4,12 @@ path: "frontend"
 parent: "../structure.yml"
 summary: "Vue clinical annotation, reporting, administration, and study interfaces."
 responsibilities:
+  - "Own semantic concept colors centrally in assets/custom-overrides.css; components declare concept kinds."
   - "Render workflows through router, views, components, and Pinia stores."
   - "Keep anonymization acceptance separate from segment review validation."
   - "Own component polling lifecycles through the shared usePolling composable."
+  - "Keep segment timelines in annotation, with one selected-video loader; anonymization review loads no segment timeline."
+  - "Centralize presentation-timestamp validation and ordinal frame-offset selection in segmentTimeline."
 boundaries:
   - "Do not reproduce backend clinical persistence or encryption logic."
   - "Generated API types are maintained through typegen; request case conversion belongs to axiosInstance."
@@ -42,12 +45,44 @@ tests:
   command: "npm --prefix frontend run test:unit -- --run src/api/__tests__/apiPrefixContract.test.ts"
 
 files:
+  - src/components/Reporting/ReportingTemplatePicker.vue
+  - src/components/Reporting/__tests__/ReportingTemplatePicker.test.ts
+  - src/components/Anonymizer/AnonymizationValidationComponent.vue
+  - src/components/Anonymizer/__tests__/AnonymizationValidationComponent.test.ts
+  - src/components/VideoExamination/VideoExaminationAnnotation.vue
+  - src/components/VideoExamination/__tests__/VideoExaminationAnnotation.dropdown.test.ts
+  - src/components/StudyCategoricalEditor.vue
+  - src/components/StudyCategoricalResults.vue
+  - src/components/StudyCategorical.test.ts
+  - src/components/StudyDatasetPlots.vue
+  - src/components/StudyForestPlot.vue
+  - src/components/studyPlots.ts
+  - src/components/StudyDatasetPlots.test.ts
+  - src/components/StudyInferenceEditor.vue
+  - src/components/StudyInferenceResults.vue
+  - src/components/StudyInference.test.ts
+  - src/components/Anonymizer/BrowserUploadPanel.vue
+  - src/components/Anonymizer/__tests__/BrowserUploadPanel.test.ts
   - src/views/Export.vue
+  - src/components/StudyTextExtraction.vue
+  - src/components/__tests__/StudyTextExtraction.test.ts
+  - src/components/StudySetupGuide.vue
+  - src/components/StudyTableImport.vue
+  - src/components/StudyTableMappingAssistant.vue
+  - src/components/studyTableMapping.ts
+  - src/components/__tests__/studyTableMapping.test.ts
+  - src/components/__tests__/StudyTableMappingAssistant.test.ts
+  - src/components/StudySourcePicker.vue
+  - src/components/SourceDeselectedNotice.vue
+  - src/views/studies/studySetupGuide.ts
+  - src/views/studies/__tests__/studySetupGuide.test.ts
   - src/components/Export/DatasetAnnotationExport.vue
   - src/components/Export/__tests__/DatasetAnnotationExport.test.ts
   - src/components/VideoExamination/ExportAnnotations.vue
   - src/components/VideoExamination/annotationExport.ts
+  - src/components/VideoExamination/annotationExportSave.ts
   - src/components/VideoExamination/__tests__/ExportAnnotations.paths.test.ts
+  - src/components/VideoExamination/__tests__/ExportAnnotations.save.test.ts
   - src/views/__tests__/Export.test.ts
   - src/composables/usePolling.ts
   - src/composables/useModelChat.ts
@@ -66,8 +101,13 @@ files:
   - src/components/VideoExamination/VideoProvenanceRepairPanel.vue
   - src/components/Export/HubRecoveryReturnLink.vue
   - src/utils/timeHelpers.ts
+  - src/utils/segmentTimeline.ts
+  - src/utils/__tests__/segmentTimeline.test.ts
+  - src/stores/videoStore.ts
   - src/utils/timeUtils.ts
   - src/utils/__tests__/timeHelpers.test.ts
+  - src/components/StudyTerminologySelect.vue
+  - src/components/StudyTerminologySelect.test.ts
   - src/components/StudyRuleEditor.vue
   - src/components/StudyAnalysisEditor.vue
   - src/components/StudyAnalysisEditor.test.ts

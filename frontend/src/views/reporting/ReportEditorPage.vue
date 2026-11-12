@@ -9,10 +9,16 @@
         <h5 class="mb-2">Bericht schreiben</h5>
         <div class="report-editor-facts">
           <span class="report-editor-fact">{{ reportPatientLabel }}</span>
-          <span class="report-editor-fact">{{
-            selectedExaminationDisplayName || 'Untersuchung fehlt'
-          }}</span>
-          <span class="report-editor-fact">{{ selectedTemplateDisplayName }}</span>
+          <span
+            class="report-editor-fact concept-label"
+            data-concept-kind="examination"
+            >{{ selectedExaminationDisplayName || 'Untersuchung fehlt' }}</span
+          >
+          <span
+            class="report-editor-fact concept-label"
+            data-concept-kind="report_template"
+            >{{ selectedTemplateDisplayName }}</span
+          >
         </div>
       </div>
       <div class="report-workspace-actions">
@@ -40,7 +46,7 @@
           {{ errorMessage }}
         </div>
         <div
-          v-if="successMessage"
+          v-if="successMessage && !documentationCompleted"
           class="alert alert-success py-2"
         >
           {{ successMessage }}
@@ -81,6 +87,8 @@
         <div class="report-editor-layout">
           <div class="report-editor-main">
             <MedicalBlock
+              class="concept-panel"
+              data-concept-kind="report_template"
               title="Vorlage"
               :subtitle="selectedExaminationDisplayName || 'Untersuchung fehlt'"
               icon="ni ni-single-copy-04"
@@ -92,7 +100,10 @@
             >
               <template #default>
                 <div class="row g-3 mb-3">
-                  <div class="col-md-4">
+                  <div
+                    class="col-md-4 concept-panel"
+                    data-concept-kind="terminology"
+                  >
                     <label class="form-label">Modul</label>
                     <input
                       class="form-control"
@@ -100,7 +111,10 @@
                       readonly
                     />
                   </div>
-                  <div class="col-md-4">
+                  <div
+                    class="col-md-4 concept-panel"
+                    data-concept-kind="examination"
+                  >
                     <label class="form-label">Untersuchung</label>
                     <input
                       class="form-control"
@@ -199,11 +213,17 @@
             >
               <template #default>
                 <div class="section-status-row mb-3">
-                  <span class="section-status-badge">{{ section.findings.length }} Befunde</span>
+                  <span
+                    class="section-status-badge concept-label"
+                    data-concept-kind="finding"
+                    >{{ section.findings.length }} Befunde</span
+                  >
                   <span class="section-status-badge"
                     >{{ section.requiredFindingsCount }} erforderlich</span
                   >
-                  <span class="section-status-badge"
+                  <span
+                    class="section-status-badge concept-label"
+                    data-concept-kind="classification"
                     >{{ section.requiredClassificationsCount }} Pflicht-Klassifikationen</span
                   >
                 </div>
@@ -279,7 +299,8 @@
             </MedicalBlock>
 
             <IndicationsEditor
-              class="mb-4"
+              data-concept-kind="indication"
+              class="mb-4 concept-panel"
               :rows="flow.indications"
               :indication-options="indicationOptionsForEditor"
               :disabled="loading"
@@ -440,6 +461,18 @@
                   Final speichern
                 </button>
               </div>
+              <div
+                v-if="documentationCompleted"
+                class="alert alert-success mt-3 mb-0"
+                data-testid="documentation-created"
+                role="status"
+                aria-live="polite"
+              >
+                <p class="mb-2">{{ successMessage }}</p>
+                <RouterLink :to="`/reporting/${String(flow.patientExaminationId)}/finalized`">
+                  Abgeschlossenen Bericht öffnen
+                </RouterLink>
+              </div>
             </div>
           </aside>
         </div>
@@ -579,12 +612,10 @@ import type {
   ReportVerbosity,
   ReportTemplateSectionDraft
 } from '@/types/reportTemplate'
-import {
-  getCoreConceptLocalizedName,
-  type CoreConceptBase,
-  type CoreConceptCollection
-} from '@/types/coreConcepts'
+import { type CoreConceptBase, type CoreConceptCollection } from '@/types/coreConcepts'
 import { reportingApiError, reportingApiErrorMessage } from './reportingError'
+import { descriptorLabelsForSections } from './reportingValidationPresentation'
+import { normalizeKnowledgeKey } from './reportingShellPresentation'
 import {
   readReportingKnowledgeBaseIdentity,
   type ReportingKnowledgeBaseIdentity
@@ -631,6 +662,7 @@ const { isDebug } = useDebug()
 const loading = ref(false)
 const errorMessage = ref<string | null>(null)
 const successMessage = ref<string | null>(null)
+const documentationCompleted = ref(false)
 const saveWarnings = ref<string[]>([])
 const lastSaveStatus = ref<ReportSubmissionStatus | null>(null)
 const pendingSaveStatus = ref<ReportSubmissionStatus | null>(null)
@@ -1407,6 +1439,7 @@ async function loadIndicationCatalog(context?: EditorContext) {
 function clearMessages() {
   errorMessage.value = null
   successMessage.value = null
+  documentationCompleted.value = false
 }
 
 function confirmDiscardConflictedDraft() {
@@ -1507,7 +1540,7 @@ function localizedConceptLabel(
   if (!concept) {
     return null
   }
-  return getCoreConceptLocalizedName(concept, flow.selectedReportLanguage, concept.name)
+  return (flow.selectedReportLanguage === 'de' ? concept.nameDe : concept.nameEn) || null
 }
 
 function getFindingDefinition(findingName: string): Finding | null {
@@ -1630,7 +1663,12 @@ function getDescriptorLabel(descriptorName: string): string {
   if (localized) {
     return localized
   }
-  return descriptorName.replace(/_/g, ' ')
+  return (
+    descriptorLabelsForSections(
+      selectedTemplate.value?.reportSections ?? [],
+      flow.selectedReportLanguage
+    ).get(normalizeKnowledgeKey(descriptorName)) || descriptorName.replace(/_/g, ' ')
+  )
 }
 
 function formatDescriptorValue(descriptorName: string, value: unknown): string {
@@ -2099,9 +2137,12 @@ function applySaveResponse(data: SaveReportSubmissionResponse) {
   saveWarnings.value = data.warnings
   historyContext.value = data.historyContext || null
   persistedArtifacts.value = data.persistedArtifacts || null
-  successMessage.value = data.created
-    ? `Der Bericht wurde erstellt (Version ${String(data.report.version)}).`
-    : `Der Bericht wurde aktualisiert (Version ${String(data.report.version)}).`
+  documentationCompleted.value = data.report.status === 'final'
+  successMessage.value = documentationCompleted.value
+    ? `Die Dokumentation wurde erfolgreich abgeschlossen und der Bericht final gespeichert (Version ${String(data.report.version)}).`
+    : data.created
+      ? `Der Bericht wurde erstellt (Version ${String(data.report.version)}).`
+      : `Der Bericht wurde aktualisiert (Version ${String(data.report.version)}).`
 }
 
 function applySaveError(error: unknown) {

@@ -1236,6 +1236,27 @@ describe('VideoExaminationAnnotation dropdown status display', () => {
     wrapper.unmount()
   })
 
+  it('loads one timeline for a direct video link and for the next selection', async () => {
+    routerMocks.query = { video: '8' }
+    const wrapper = mountComponent()
+    await flushPromises()
+
+    const urls = apiMocks.get.mock.calls.map(([url]) => String(url))
+    expect(urls.filter((url) => url === 'media/videos/8/metadata/')).toHaveLength(1)
+    expect(urls.filter((url) => url === 'media/videos/8/segments/')).toHaveLength(1)
+    expect(urls.filter((url) => url === 'media/videos/8/segments/normalize-fps/')).toHaveLength(1)
+    expect(wrapper.findAllComponents({ name: 'Timeline' })).toHaveLength(1)
+    expect(wrapper.find('.simple-timeline-track').exists()).toBe(false)
+
+    apiMocks.get.mockClear()
+    await selectVideoFromDropdown(wrapper, 'already-segment-validated.mp4')
+    const nextUrls = apiMocks.get.mock.calls.map(([url]) => String(url))
+    expect(nextUrls.filter((url) => url === 'media/videos/10/metadata/')).toHaveLength(1)
+    expect(nextUrls.filter((url) => url === 'media/videos/10/segments/')).toHaveLength(1)
+    expect(wrapper.findAllComponents({ name: 'Timeline' })).toHaveLength(1)
+    wrapper.unmount()
+  })
+
   it('shares one cancellable cleanup poll across pending videos', async () => {
     vi.useFakeTimers()
     try {

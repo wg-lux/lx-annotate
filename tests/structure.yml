@@ -32,4 +32,6 @@ tests:
   command: "python -m pytest tests/system/test_structure_manifests.py -q"
 
 files:
+  - system/test_video_timeline_tasks.py
+  - api/test_study_cohorts.py
   - system/test_identity_response_boundary.py

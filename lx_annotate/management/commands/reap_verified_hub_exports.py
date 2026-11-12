@@ -6,7 +6,7 @@ from argparse import ArgumentParser
 from django.core.management.base import BaseCommand, CommandError
 
 from lx_annotate.hub.hub_export_cleanup import (
-    HubExportCleanupBlocked,
+    HubExportCleanupForbiddenOnHub,
     reap_verified_local_processed_videos,
 )
 
@@ -28,13 +28,14 @@ class Command(BaseCommand):
 
     def handle(self, *args: object, **options: object) -> None:
         try:
-            results = reap_verified_local_processed_videos(
+            summary = reap_verified_local_processed_videos(
                 source_node_key=str(options["source_node_key"]),
                 limit=int(str(options["limit"])),
                 apply=bool(options["apply"]),
             )
-        except (HubExportCleanupBlocked, ValueError) as exc:
+        except (HubExportCleanupForbiddenOnHub, ValueError) as exc:
             raise CommandError(str(exc)) from exc
+        results = summary.results
         payload = {
             "apply": bool(options["apply"]),
             "candidate_count": len(results),
@@ -43,5 +44,11 @@ class Command(BaseCommand):
                 1 for result in results if result.storage_object_deleted
             ),
             "jobs": [result.outbound_job_id for result in results],
+            "blocked_jobs": list(summary.blocked_job_ids),
         }
         self.stdout.write(json.dumps(payload, sort_keys=True, separators=(",", ":")))
+        if summary.blocked_job_ids:
+            raise CommandError(
+                "Cleanup preconditions failed for "
+                f"{len(summary.blocked_job_ids)} job(s); see blocked_jobs."
+            )

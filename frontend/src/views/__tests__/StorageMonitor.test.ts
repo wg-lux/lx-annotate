@@ -20,7 +20,11 @@ const entry = {
   owners: [],
   details: {},
   token: 'signed',
-  blocker: ''
+  blocker: '',
+  reaper: '',
+  decision: '',
+  reason: '',
+  reclaimable: null
 }
 beforeEach(() => {
   vi.resetAllMocks()
@@ -87,6 +91,53 @@ describe('storage monitor', () => {
     await flushPromises()
     expect(wrapper.text()).not.toContain('report.txt')
     expect(wrapper.get('[role="alert"]').text()).toContain('nicht vollständig')
+    wrapper.unmount()
+  })
+  it('shows reaper records and deletes them through the reaper scope', async () => {
+    const orphan = {
+      ...entry,
+      id: 'cleanup:upload_staging_orphan:storage/upload_jobs/api/ab/ab12',
+      kind: 'cleanup',
+      name: 'ab12',
+      status: 'delete',
+      path: 'storage/upload_jobs/api/ab/ab12',
+      token: 'orphan-signed',
+      reaper: 'upload_staging_orphan',
+      decision: 'delete',
+      reason: 'delete',
+      reclaimable: 2048
+    }
+    const blocked = {
+      ...orphan,
+      id: 'cleanup:transient_artifact:storage/temp/scratch',
+      name: 'scratch',
+      status: 'unproven_owner',
+      token: '',
+      blocker: 'Reaper: unproven_owner',
+      reaper: 'transient_artifact',
+      decision: 'unproven_owner',
+      reason: 'unproven_owner',
+      reclaimable: 0
+    }
+    fetch_inventory.mockResolvedValue({
+      items: [orphan, blocked],
+      total: 2,
+      bytes: 0,
+      states: [],
+      administrator: true
+    })
+    const wrapper = mount(StorageMonitor)
+    await flushPromises()
+    expect(wrapper.text()).toContain('Verwaistes Importverzeichnis')
+    expect(wrapper.text()).toContain('Freigebbar: 2 KiB')
+    expect(wrapper.text()).toContain('Reaper: unproven_owner')
+    expect(wrapper.findAll('tbody input[type="checkbox"]')).toHaveLength(1)
+    await wrapper.get('tbody input[type="checkbox"]').setValue(true)
+    await button(wrapper, 'Auswahl löschen').trigger('click')
+    expect(wrapper.get('[role="dialog"]').text()).toContain('über seinen Reaper')
+    await button(wrapper, 'Endgültig löschen').trigger('click')
+    await flushPromises()
+    expect(delete_entry).toHaveBeenCalledWith('orphan-signed')
     wrapper.unmount()
   })
 })

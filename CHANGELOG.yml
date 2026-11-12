@@ -1,6 +1,36 @@
-# Historical summary derived from Git; update from committed history only.
+# Historical sections are derived from committed Git history only.
+# Unreleased integration notices below describe reviewed dependency changes.
 title: LX-Annotate detailed changelog
 language: en
+unreleased_operator_notices:
+- date: '2026-11-02'
+  title: LXENC v2 reader rollout and interrupted media migration
+  status: Unreleased dependency changes; not proof of packaging, deployment or production approval.
+  owner: endoreg-db owns the format and migration; LuxNix owns disk preparation and boot recovery.
+  changes:
+  - New LXENC files authenticate their end and bind wrapped data keys to file_id; key_id selects the wrapping generation. V1 remains readable.
+  - Python and native early-range reads authenticate the terminal record; storage responses retain one open file generation.
+  - Explicit media rotation upgrades v1 even with an unchanged active key and skips already-current v2 files on rerun.
+  v1_machine_actions:
+  - Treat v1 as a file-format label, not an application version or LUKS version; the LXENC01 prefix is shared by v1 and v2.
+  - Keep tested encrypted database/media backups and existing keys. Check v1 files against independent expected hashes or inventory.
+  - Deploy matching v2-capable Python and native backend artifacts to every web, worker and maintenance reader before permitting v2 writes. Pause writers if a coordinated rollout cannot ensure that order.
+  - Verify the installed artifacts include these fixes; these notes do not name a published minimum version or update dependency pins.
+  - Configure the private LX_ANNOTATE_MASTER_KEYRING_FILE with the intended existing active key and required retiring keys. A format-only upgrade needs no new key.
+  mid_migration_actions:
+  - Finish or stop the existing rotation job cleanly before changing its runtime. Retain published files, intended keyring, recovery copies and staging evidence.
+  - Preview in the installed production service environment, review counts, then explicitly apply. Resolve failures, missing or unmanaged files and staging artifacts; let active leases finish before retrying.
+  - Do not delete staging blindly, generate replacement keys, start from empty storage or downgrade to v1-only readers after v2 writes.
+  commands:
+    preview: python -m django rotate_storage_secrets --include-hls
+    apply_after_review: python -m django rotate_storage_secrets --include-hls --apply
+  completion:
+  - Repeat preview and exercise old/new media reads, streaming and HLS. Preview authenticates; it does not rewrite files or prove all files are v2.
+  - Account for replicas and backups before retiring any key. Preserve every retained backup's recovery keys.
+  - For host migration, resume the existing LuxNix private state and recovery workflow; do not reformat or change encryption mode to repair an application read failure.
+  runbooks:
+  - https://github.com/wg-lux/endoreg-db/blob/main/docs/secret_rotation.md#v1-machines-and-interrupted-media-migrations
+  - https://github.com/wg-lux/luxnix/blob/main/docs/changelog.md
 scope:
   through_commit: 0b450b3479a6cba32693597207e51d5c0d6012d9
   first_commit: e720ff8fe89a89caad3d40597142e2fbeec07b4e

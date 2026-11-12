@@ -59,7 +59,7 @@ const walk = (value, prefix = []) => {
   for (const [key, child] of Object.entries(value)) {
     const name = [...prefix, key]
     if (typeof child === 'function') {
-      rows.push({ name: name.join('.'), path: child(1, 2, 3) })
+      rows.push({ name: name.join('.'), path: child('1', '2', '3') })
     } else if (child && typeof child === 'object') {
       walk(child, name)
     } else {

@@ -265,9 +265,9 @@ definition_of_done:
   category: requirements
   title: Import and reimport retain truthful state and visible recovery
   acceptance:
-  - Checkpoint recovery is automatic after worker restart; the overview exposes server-authorized
-    Priorisieren/Priorisiert actions, never a manual Import fortsetzen action. It disables repeated
-    priority requests and sends prioritize=true through the existing scoped upload-job endpoint.
+  - Checkpoint recovery is automatic after worker restart; the overview exposes server-authorized Priorisieren/Priorisiert
+    actions, never a manual Import fortsetzen action. It disables repeated priority requests and sends
+    prioritize=true through the existing scoped upload-job endpoint.
   - Interrupted video and report imports expose a server-owned completed-stage checkpoint and scoped resume
     admission. The overview resumes through the existing upload-job retry endpoint, preserves checkpoints
     across reloads and failures, and never treats a checkpoint as import completion or approval.
@@ -380,11 +380,11 @@ definition_of_done:
         AnonymizationOverviewRow.vue; overviewPresentation.ts; docs/guides/media-workflow-frontend-contract.md
     - kind: test
       reference: '2026-10-28: Vitest AnonymizationOverviewComponent, AnonymizationOverviewRow and anonymizationStore.reimport:
-        112 passed. Covers video/report recovery priority, persisted priority labels, denied admission, duplicate clicks, pending requests and
-        queued recovery. Component-test type check and scoped ESLint passed; the prior application vue-tsc build passed.
-        Paired endoreg-db checkpoint/import/overview/report suites: 324 passed. Both structure validators
-        and feature trackers passed. Source-only implementation; matching backend package release and
-        deployed acceptance remain required.'
+        112 passed. Covers video/report recovery priority, persisted priority labels, denied admission,
+        duplicate clicks, pending requests and queued recovery. Component-test type check and scoped ESLint
+        passed; the prior application vue-tsc build passed. Paired endoreg-db checkpoint/import/overview/report
+        suites: 324 passed. Both structure validators and feature trackers passed. Source-only implementation;
+        matching backend package release and deployed acceptance remain required.'
     assessed_by: codex-import-checkpoints-20261028
     assessed_at: '2026-10-28T16:21:12.005688Z'
 - id: scoped_lifecycle_actions
@@ -421,9 +421,11 @@ definition_of_done:
   - HLS HTTP202 with Retry-After displays preparation and retries with bounded cancellation-aware waiting.
   - Approval completion and navigation remain bound to the item submitted when the selection changes.
   - 'Release artifact lookup is advisory: pending, unavailable, failed or review-not-required responses
-    do not disable approval or prevent submission. Patient field validation and outside-segment review
-    remain required; backend validation and export checks remain authoritative. Lookup feedback stays
-    visible.'
+    do not disable approval or prevent submission. Patient field validation remains required; outside-segment
+    review belongs to annotation. Backend validation and export checks remain authoritative. Lookup feedback
+    stays visible.'
+  - Anonymization review renders no segment timeline, starts no segment-list requests and does not mount
+    an additional segment-review player. Raw and processed privacy review remain available.
   required: true
   verification:
     kind: manual
@@ -456,12 +458,24 @@ definition_of_done:
     - kind: test
       reference: '2026-09-23 disclosure follow-up: validation component Vitest 15/15 passed; focused ESLint
         passed.'
-    assessed_by: codex-video-import-20260923-a
-    assessed_at: '2026-09-23T08:48:11.372011Z'
+    - kind: test
+      reference: '2026-11-04: AnonymizationValidationComponent.test.ts: 41 Tests bestanden; keine Segmentlisten-Aufrufe,
+        keine Segment-Timeline, genau zwei authentifizierte Datenschutz-Prüfplayer. vue-tsc (Build und
+        Vitest-Projekt), ESLint und Strukturprüfung bestanden. Browser-Ladezeit nicht gemessen.'
+    assessed_by: codex-video-delete-20261104
+    assessed_at: '2026-11-04T10:39:48.636811Z'
 - id: segment_navigation_and_timeline_zoom
   category: functionality
   title: Label-filtered segment navigation and timeline zoom
   acceptance:
+  - Frame stepping and signed frame-offset selection use the central segmentTimeline helper and backend
+    presentation timestamps; repeated requests never reuse an unverified same-video generation cache.
+    A pending step for a previously selected video cannot seek or disable the newly selected video.
+  - Timestamp adapters reject absent, non-finite and unsafe frame coordinates; frame selection preserves
+    irregular timestamps without conversion through nominal frames per second.
+  - Annotation renders one timeline and loads metadata and segments once per video selection, including
+    direct video links. Initial mount and selection watchers share one loading path; explicit edits and
+    source changes can refresh the timeline.
   - The navigation queue sorts segments by start time, end time and ID without changing stored order.
   - Forward and backward traverse each queued segment's start, midpoint and end without wrapping.
   - Selecting one or more labels restricts the navigation queue; no selection includes all labels.
@@ -530,12 +544,26 @@ definition_of_done:
         — 46 tests passed. Component-test vue-tsc passed. Tests cover viewport height, retained overflow
         rows, pointer limits and cancellation, keyboard controls, and listener cleanup on unmount. Browser
         acceptance remains pending.'
-    note: Tests cover sorted bidirectional navigation, multi-label filtering, empty queues, validated
-      tracks, zoom limits, seeking with expanded scrolled bounds, fullscreen DOM relocation and restoration,
-      popup visibility controls and playback centering with edge clamping. Deployed browser acceptance
-      remains pending.
-    assessed_by: codex-segment-jump-20260909
-    assessed_at: '2026-09-09T12:34:00Z'
+    - kind: test
+      reference: '2026-11-04: VideoExaminationAnnotation.dropdown.test.ts: 42 Tests bestanden; Direktlink
+        und Folgeauswahl laden Metadaten/Segmente jeweils einmal und rendern genau eine Timeline. Timeline.pts-navigation,
+        videoStore.segmentDraft, videoStore.segmentAnnotationStatus und segmentTimeline: weitere 36 Tests
+        bestanden. vue-tsc und ESLint bestanden; Browser-Abnahme weiterhin ausstehend.'
+    - kind: test
+      reference: '2026-11-11: central segmentTimeline timestamp validation and signed ordinal offsets;
+        videoStore delegates +/-1 and -50..50 offsets without cross-request cache. vue-tsc app and Vitest
+        projects passed; focused ESLint passed; segmentTimeline, Timeline.pts-navigation, ExportAnnotations.pts-contract
+        and videoStore.segmentDraft: 37 passed. Same-video changed timeline, null/string/nonfinite timestamps,
+        unsafe frame indices and irregular 13-frame jump covered. Structure and git diff --check passed.
+        Browser clock mapping and visual acceptance not assessed.'
+    - kind: test
+      reference: '2026-11-11: Timeline discards pending frame-step success and failure after the selected
+        video changes; old results cannot seek or disable the new video. Application and Vitest vue-tsc
+        projects passed; focused ESLint passed; Timeline.pts-navigation and segmentTimeline: 15 passed,
+        including both pending-response outcomes and subsequent new-video navigation. Structure and git
+        diff --check passed.'
+    assessed_by: codex-pts-frontend-20261111
+    assessed_at: '2026-11-11T12:44:12.882697Z'
 - id: segment_annotation_continuity
   category: functionality
   title: Segment operations preserve target and pending-operation boundaries

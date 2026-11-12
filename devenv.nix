@@ -201,6 +201,7 @@ let
 
   runtimeLibraries = with pkgs; [
     stdenv.cc.cc.lib
+    file # libmagic is required for content-based upload validation.
     libglvnd
     glib
     zlib
@@ -313,7 +314,6 @@ in
     mkdir -p "${baseEnv.HOME_DIR}"
     mkdir -p "${baseEnv.WORKING_DIR}"
     mkdir -p "${baseEnv.DJANGO_STATIC_ROOT}"
-
 
     echo "Exporting environment variables from .env.systemd file..."
     echo "Note: In dev mode you can set defaults in secretspec.toml or source them from local env by enabling the env source in your config.yaml for secretspec."

@@ -1,10 +1,9 @@
 from __future__ import annotations
 
-import base64
 import hashlib
-import os
 from datetime import timedelta
 
+import pytest
 from django.core.files.base import ContentFile
 from django.test import TestCase, override_settings
 from django.utils import timezone
@@ -17,13 +16,15 @@ from lx_dtypes.models.contracts.hub_media_envelope import HubMediaEnvelopeReceip
 
 from lx_annotate.hub.hub_export_cleanup import (
     HubExportCleanupBlocked,
+    HubExportCleanupForbiddenOnHub,
     cleanup_verified_local_processed_video,
     configured_local_cleanup_policy,
+    reap_verified_local_processed_videos,
 )
 from lx_annotate.models import OutboundHubTransferJob
+from lx_annotate.tasks import reap_verified_local_processed_videos_task
 
-TEST_MASTER_KEY = base64.urlsafe_b64encode(b"0" * 32).decode("ascii")
-os.environ.setdefault("LX_ANNOTATE_MASTER_KEY", TEST_MASTER_KEY)
+pytestmark = pytest.mark.usefixtures("master_key")
 
 
 class HubExportCleanupTests(TestCase):
@@ -237,4 +238,111 @@ class HubExportCleanupTests(TestCase):
         self.assertEqual(
             self.job.local_cleanup_status,
             OutboundHubTransferJob.LocalCleanupStatus.CLEANED,
+        )
+
+    def test_scheduled_task_requires_active_site_node(self) -> None:
+        with self.assertRaisesMessage(RuntimeError, "site node"):
+            reap_verified_local_processed_videos_task()
+
+        self.video.refresh_from_db()
+        self.assertTrue(self.video.processed_file.name)
+
+    def test_reaper_isolates_blocked_job_and_cleans_verified_one(
+        self,
+    ) -> None:
+        blocked_payload = b"blocked-processed-video"
+        blocked_digest = hashlib.sha256(blocked_payload).hexdigest()
+        blocked_video = VideoFile.objects.create(
+            center=self.center,
+            state=VideoState.objects.create(processed_file_sha256=blocked_digest),
+            raw_video_hash="blocked-video-hash",
+            processed_video_hash=blocked_digest,
+            processed_file=ContentFile(blocked_payload, name="blocked-processed.mp4"),
+        )
+        # Only the sender identity disagrees; the receipt is otherwise bound
+        # to this job's transfer, resource and processed media.
+        blocked_receipt = HubMediaEnvelopeReceipt(
+            transfer_key="site-node__video__blocked-video-hash__processed_v1",
+            source_node_key="another-site",
+            source_center_key="site-center",
+            target_node_key="hub-node",
+            resource_kind="video",
+            resource_hash="blocked-video-hash",
+            processed_media_hash=blocked_digest,
+            plaintext_sha256=blocked_digest,
+            plaintext_size=len(blocked_payload),
+            recipient_key_id="a" * 64,
+            ciphertext_sha256="b" * 64,
+            ciphertext_size=len(blocked_payload),
+            envelope_fingerprint_sha256="d" * 64,
+            receiver_transfer_id="blocked-remote-transfer-id",
+            processing_decision="skip_processing_preserved_state",
+        )
+        blocked_job = OutboundHubTransferJob.objects.create(
+            resource_kind=OutboundHubTransferJob.ResourceKind.VIDEO,
+            video_file=blocked_video,
+            source_center=self.center,
+            target_node=self.hub,
+            transfer_key="site-node__video__blocked-video-hash__processed_v1",
+            local_status=OutboundHubTransferJob.LocalStatus.COMPLETED,
+            remote_transfer_id="blocked-remote-transfer-id",
+            remote_transfer_status="applied",
+            local_cleanup_policy=(
+                OutboundHubTransferJob.LocalCleanupPolicy.ELIGIBLE_AFTER_VERIFIED_APPLY
+            ),
+            local_cleanup_status=OutboundHubTransferJob.LocalCleanupStatus.ELIGIBLE,
+            # Earlier eligibility puts the blocked job first in the batch.
+            local_cleanup_eligible_at=timezone.now() - timedelta(hours=1),
+            completed_at=timezone.now(),
+            envelope_receipt=blocked_receipt.model_dump(mode="json"),
+        )
+
+        summary = reap_verified_local_processed_videos(
+            source_node_key="site-node", apply=True
+        )
+
+        self.assertEqual(summary.blocked_job_ids, (str(blocked_job.pk),))
+        self.assertEqual(
+            [result.outbound_job_id for result in summary.results], [str(self.job.pk)]
+        )
+        self.assertTrue(summary.results[0].storage_object_deleted)
+        self.video.refresh_from_db()
+        self.job.refresh_from_db()
+        blocked_video.refresh_from_db()
+        blocked_job.refresh_from_db()
+        self.assertFalse(self.video.processed_file.name)
+        self.assertEqual(
+            self.job.local_cleanup_status,
+            OutboundHubTransferJob.LocalCleanupStatus.CLEANED,
+        )
+        self.assertTrue(blocked_video.processed_file.name)
+        self.assertEqual(
+            blocked_job.local_cleanup_status,
+            OutboundHubTransferJob.LocalCleanupStatus.ELIGIBLE,
+        )
+
+    @override_settings(ENDOREG_DEPLOYMENT_ROLE="central_hub")
+    def test_central_hub_never_reaps_its_processed_master(self) -> None:
+        with self.assertRaises(HubExportCleanupForbiddenOnHub):
+            reap_verified_local_processed_videos(
+                source_node_key="site-node", apply=True
+            )
+        with self.assertRaises(HubExportCleanupForbiddenOnHub):
+            cleanup_verified_local_processed_video(
+                outbound_job_id=str(self.job.pk),
+                source_node_key="site-node",
+                apply=True,
+            )
+
+        self.video.refresh_from_db()
+        self.job.refresh_from_db()
+        self.assertTrue(self.video.processed_file.name)
+        self.assertTrue(
+            self.video.processed_file.storage.exists(
+                str(self.video.processed_file.name)
+            )
+        )
+        self.assertEqual(
+            self.job.local_cleanup_status,
+            OutboundHubTransferJob.LocalCleanupStatus.ELIGIBLE,
         )

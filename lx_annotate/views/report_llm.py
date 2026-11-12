@@ -23,9 +23,9 @@ from lx_annotate.services.report_llm import (
     GenerateReportRequest,
     ReportLlmError,
     build_chat_messages,
-    build_messages,
     check_model,
     generate_report,
+    generate_report_from_context,
     list_server_models,
     llm_config,
     resolve_graph,
@@ -130,7 +130,7 @@ def report_llm_generate(request: Request) -> Response:
         # Recheck on POST as well: availability can change after the frontend preflight.
         check_model(config)
         graph = resolve_graph(data.graph)
-        text = generate_report(config, build_messages(data, graph))
+        text = generate_report_from_context(config, data, graph)
     except ReportLlmError as error:
         return error_response(error)
     except (HttpError, ValueError, KeyError):

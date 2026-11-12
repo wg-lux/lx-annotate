@@ -53,19 +53,23 @@
           wieder.
         </p>
         <form @submit.prevent="save">
-          <fieldset :disabled="saving || loading || currentCase.isClosed">
+          <fieldset
+            class="concept-panel"
+            :data-concept-kind="kind"
+            :disabled="saving || loading || currentCase.isClosed"
+          >
             <legend class="h6">Eintrag hinzufügen</legend>
             <div class="row g-3">
               <div class="col-md-4">
                 <label
                   for="clinical-kind"
-                  class="form-label"
+                  class="form-label concept-label"
                   >Eintrag</label
                 >
                 <select
                   id="clinical-kind"
                   v-model="kind"
-                  class="form-select"
+                  class="form-select concept-input"
                   @change="resetForm"
                 >
                   <option value="medication">Medikationszeitraum</option>
@@ -75,13 +79,13 @@
               <div class="col-md-4">
                 <label
                   for="clinical-reference"
-                  class="form-label"
+                  class="form-label concept-label"
                   >{{ kind === 'medication' ? 'Medikament' : 'Laborwert' }}</label
                 >
                 <select
                   id="clinical-reference"
                   v-model="name"
-                  class="form-select"
+                  class="form-select concept-input"
                   required
                   @change="selectDefaultUnit"
                 >
@@ -103,13 +107,13 @@
               <div class="col-md-4">
                 <label
                   for="clinical-unit"
-                  class="form-label"
+                  class="form-label concept-label"
                   >Einheit</label
                 >
                 <select
                   id="clinical-unit"
                   v-model="unit"
-                  class="form-select"
+                  class="form-select concept-input"
                   :required="kind === 'medication' || valueKind === 'numeric'"
                 >
                   <option value="">Keine Einheit</option>
@@ -125,14 +129,14 @@
               <div class="col-md-4">
                 <label
                   for="clinical-start"
-                  class="form-label"
+                  class="form-label concept-label"
                   >{{ kind === 'medication' ? 'Beginn' : 'Messzeitpunkt' }}</label
                 >
                 <input
                   id="clinical-start"
                   v-model="start"
                   type="datetime-local"
-                  class="form-control"
+                  class="form-control concept-input"
                   required
                 />
               </div>
@@ -142,14 +146,14 @@
               >
                 <label
                   for="clinical-end"
-                  class="form-label"
+                  class="form-label concept-label"
                   >Ende (optional)</label
                 >
                 <input
                   id="clinical-end"
                   v-model="end"
                   type="datetime-local"
-                  class="form-control"
+                  class="form-control concept-input"
                   :min="start"
                 />
               </div>
@@ -159,13 +163,13 @@
               >
                 <label
                   for="clinical-value-kind"
-                  class="form-label"
+                  class="form-label concept-label"
                   >Werttyp</label
                 >
                 <select
                   id="clinical-value-kind"
                   v-model="valueKind"
-                  class="form-select"
+                  class="form-select concept-input"
                 >
                   <option value="numeric">Zahl</option>
                   <option value="text">Text</option>
@@ -174,7 +178,7 @@
               <div class="col-md-4">
                 <label
                   for="clinical-value"
-                  class="form-label"
+                  class="form-label concept-label"
                   >{{ kind === 'medication' ? 'Dosis' : 'Messwert' }}</label
                 >
                 <input
@@ -183,7 +187,7 @@
                   :type="kind === 'medication' || valueKind === 'numeric' ? 'number' : 'text'"
                   step="any"
                   :min="kind === 'medication' ? 0 : undefined"
-                  class="form-control"
+                  class="form-control concept-input"
                   required
                 />
               </div>
@@ -191,7 +195,7 @@
                 v-if="kind === 'medication'"
                 class="col-12"
               >
-                <label
+                <label class="concept-label"
                   ><input
                     v-model="active"
                     type="checkbox"
@@ -208,14 +212,22 @@
             </button>
           </fieldset>
         </form>
-        <h6 class="mt-4">Medikationszeiträume im Fall</h6>
+        <h6
+          class="mt-4 concept-label"
+          data-concept-kind="medication"
+        >
+          Medikationszeiträume im Fall
+        </h6>
         <p
           v-if="!medications.length"
           class="text-muted"
         >
           Keine Medikation zugeordnet.
         </p>
-        <ul>
+        <ul
+          class="concept-panel"
+          data-concept-kind="medication"
+        >
           <li
             v-for="item in medications"
             :key="item.uuid"
@@ -225,14 +237,22 @@
             {{ item.active ? 'Aktiv' : 'Inaktiv' }}
           </li>
         </ul>
-        <h6 class="mt-4">Laborwertmessungen im Fall</h6>
+        <h6
+          class="mt-4 concept-label"
+          data-concept-kind="lab_value"
+        >
+          Laborwertmessungen im Fall
+        </h6>
         <p
           v-if="!measurements.length"
           class="text-muted"
         >
           Keine Messungen zugeordnet.
         </p>
-        <ul>
+        <ul
+          class="concept-panel"
+          data-concept-kind="lab_value"
+        >
           <li
             v-for="item in measurements"
             :key="item.uuid"

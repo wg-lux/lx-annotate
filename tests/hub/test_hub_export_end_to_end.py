@@ -4,13 +4,13 @@ from __future__ import annotations
 import base64
 import hashlib
 import json
-import os
 import tempfile
 from pathlib import Path
 from typing import Any, cast
 from unittest.mock import MagicMock, patch
 from urllib.parse import urlparse
 
+import pytest
 import requests
 from cryptography.hazmat.primitives import serialization
 from cryptography.hazmat.primitives.asymmetric.x25519 import X25519PrivateKey
@@ -53,12 +53,15 @@ from tests.hub_payload_helpers import (
 )
 
 User = cast(Any, get_user_model())
-TEST_MASTER_KEY = base64.urlsafe_b64encode(b"0" * 32).decode("ascii")
 
 
 @override_settings(LX_ANNOTATE_HUB_EXPORT_REQUIRE_MTLS=False)
 class HubExportEndToEndTests(TestCase):
     """Exercise sender/receiver contracts without pretending one DB is two nodes."""
+
+    @pytest.fixture(autouse=True)
+    def _private_master_key(self, master_key: bytes) -> None:
+        self.master_key = master_key
 
     def setUp(self) -> None:
         from endoreg_db.utils.paths import get_runtime_paths
@@ -339,7 +342,6 @@ class HubExportEndToEndTests(TestCase):
             "envelope_receipt": receipt.model_dump(mode="json"),
         }
 
-    @patch.dict(os.environ, {"LX_ANNOTATE_MASTER_KEY": TEST_MASTER_KEY})
     @patch("lx_annotate.hub.hub_export_worker.requests.post")
     def test_report_mark_then_mocked_transfer_completes(
         self,
@@ -417,7 +419,6 @@ class HubExportEndToEndTests(TestCase):
         ENDOREG_HUB_TRANSFER_MTLS_META_KEY="HTTP_X_CLIENT_CERT_VERIFIED",
         ENDOREG_HUB_TRANSFER_MTLS_META_VALUE="SUCCESS",
     )
-    @patch.dict(os.environ, {"LX_ANNOTATE_MASTER_KEY": TEST_MASTER_KEY})
     @patch("lx_annotate.hub.hub_export_worker.requests.post")
     def test_receiver_mtls_denial_fails_sender_before_transfer_registration(
         self,
@@ -466,7 +467,8 @@ class HubExportEndToEndTests(TestCase):
                 forbidden_wire_values=(
                     raw_plaintext,
                     processed_plaintext,
-                    TEST_MASTER_KEY.encode("ascii"),
+                    self.master_key,
+                    base64.urlsafe_b64encode(self.master_key),
                 ),
                 attest_mtls=False,
             )
@@ -499,7 +501,6 @@ class HubExportEndToEndTests(TestCase):
         ENDOREG_HUB_TRANSFER_MTLS_META_KEY="HTTP_X_CLIENT_CERT_VERIFIED",
         ENDOREG_HUB_TRANSFER_MTLS_META_VALUE="SUCCESS",
     )
-    @patch.dict(os.environ, {"LX_ANNOTATE_MASTER_KEY": TEST_MASTER_KEY})
     @patch("lx_annotate.hub.hub_export_worker.requests.post")
     def test_report_worker_recovers_lost_ack_and_rejects_changed_replay(
         self,
@@ -542,7 +543,8 @@ class HubExportEndToEndTests(TestCase):
         forbidden_wire_values = (
             hub_report_pdf_bytes("raw"),
             processed_plaintext,
-            TEST_MASTER_KEY.encode("ascii"),
+            self.master_key,
+            base64.urlsafe_b64encode(self.master_key),
             b"super-secret",
         )
 
@@ -596,7 +598,8 @@ class HubExportEndToEndTests(TestCase):
             receiver_job,
             hub_report_pdf_bytes("raw"),
             processed_plaintext,
-            TEST_MASTER_KEY.encode("ascii"),
+            self.master_key,
+            base64.urlsafe_b64encode(self.master_key),
             b"super-secret",
         )
         self.assertEqual(lost_ack_result.retry_count, 1)
@@ -773,7 +776,6 @@ class HubExportEndToEndTests(TestCase):
         ENDOREG_HUB_TRANSFER_MTLS_META_KEY="HTTP_X_CLIENT_CERT_VERIFIED",
         ENDOREG_HUB_TRANSFER_MTLS_META_VALUE="SUCCESS",
     )
-    @patch.dict(os.environ, {"LX_ANNOTATE_MASTER_KEY": TEST_MASTER_KEY})
     @patch("lx_annotate.hub.hub_export_worker.requests.post")
     def test_video_in_process_lifecycle_uses_raw_ciphertext_contract(
         self,
@@ -820,7 +822,8 @@ class HubExportEndToEndTests(TestCase):
         transmitted_wire_uploads: list[bytes] = []
         forbidden_wire_values = (
             plaintext_media,
-            TEST_MASTER_KEY.encode("ascii"),
+            self.master_key,
+            base64.urlsafe_b64encode(self.master_key),
             b"super-secret",
         )
 
@@ -904,7 +907,8 @@ class HubExportEndToEndTests(TestCase):
         self._assert_transfer_ledger_excludes(
             receiver_job,
             plaintext_media,
-            TEST_MASTER_KEY.encode("ascii"),
+            self.master_key,
+            base64.urlsafe_b64encode(self.master_key),
             b"super-secret",
         )
         self.assertIsNotNone(result.envelope_receipt)

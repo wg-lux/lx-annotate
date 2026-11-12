@@ -2,13 +2,14 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from datetime import datetime
+from itertools import batched
 from pathlib import Path
 from typing import Any
 
 from django.utils import timezone
 from endoreg_db.authz.permissions import PolicyPermission
 from endoreg_db.models.hub.quarantine_item import QuarantineItem
-from endoreg_db.services.hub import resolve_allowed_center_id
+from endoreg_db.services.centers.access import resolve_allowed_center_ids
 from endoreg_db.utils.paths import get_runtime_paths
 from endoreg_db.utils.permissions import EnvironmentAwarePermission
 from rest_framework import status
@@ -104,28 +105,34 @@ def _read_quarantine_file(
     }
 
 
-def _quarantine_item_for_entry(entry: Path) -> QuarantineItem | None:
-    return (
-        QuarantineItem.objects.select_related("source_upload_job__source_center")
-        .filter(relative_path=entry.name)
-        .order_by("-updated_at")
-        .first()
+def _quarantine_items_for_entries(
+    entries: tuple[Path, ...],
+) -> dict[str, QuarantineItem]:
+    # Preserve the latest ledger entry per name without loading job payloads or
+    # issuing one database round trip for every file in the directory.
+    items = (
+        QuarantineItem.objects.select_related("source_upload_job")
+        .filter(relative_path__in=[entry.name for entry in entries])
+        .only("relative_path", "status", "source_upload_job__source_center_id")
+        .order_by("relative_path", "-updated_at", "-pk")
+        .distinct("relative_path")
     )
+    return {item.relative_path: item for item in items}
 
 
 def _visible_in_center_scope(
     quarantine_item: QuarantineItem | None,
     *,
-    allowed_center_id: int | None,
+    allowed_center_ids: frozenset[int] | None,
 ) -> bool:
-    if allowed_center_id is None:
+    if allowed_center_ids is None:
         return True
-    if allowed_center_id == -1 or quarantine_item is None:
+    if not allowed_center_ids or quarantine_item is None:
         return False
     source_upload_job = quarantine_item.source_upload_job
     return (
         source_upload_job is not None
-        and source_upload_job.source_center_id == allowed_center_id
+        and source_upload_job.source_center_id in allowed_center_ids
     )
 
 
@@ -144,7 +151,7 @@ def quarantine_overview(request):
     limit = _limit_from_request(request)
     files: list[dict[str, Any]] = []
     directories: list[dict[str, Any]] = []
-    allowed_center_id = resolve_allowed_center_id(getattr(request, "user", None))
+    allowed_center_ids = resolve_allowed_center_ids(getattr(request, "user", None))
 
     for directory in _quarantine_directories():
         directory_summary: dict[str, Any] = {
@@ -179,23 +186,25 @@ def quarantine_overview(request):
             directories.append(directory_summary)
             continue
 
-        for entry in entries:
-            quarantine_item = _quarantine_item_for_entry(entry)
-            if not _visible_in_center_scope(
-                quarantine_item,
-                allowed_center_id=allowed_center_id,
-            ):
-                continue
-            file_payload = _read_quarantine_file(
-                directory,
-                entry,
-                quarantine_item=quarantine_item,
-            )
-            if file_payload is None:
-                continue
-            directory_summary["file_count"] += 1
-            if len(files) < limit:
-                files.append(file_payload)
+        for batch in batched(entries, 200):
+            quarantine_items = _quarantine_items_for_entries(batch)
+            for entry in batch:
+                quarantine_item = quarantine_items.get(entry.name)
+                if not _visible_in_center_scope(
+                    quarantine_item,
+                    allowed_center_ids=allowed_center_ids,
+                ):
+                    continue
+                file_payload = _read_quarantine_file(
+                    directory,
+                    entry,
+                    quarantine_item=quarantine_item,
+                )
+                if file_payload is None:
+                    continue
+                directory_summary["file_count"] += 1
+                if len(files) < limit:
+                    files.append(file_payload)
 
         directories.append(directory_summary)
 

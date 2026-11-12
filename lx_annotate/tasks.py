@@ -1,11 +1,67 @@
 from __future__ import annotations
 
+import json
+import logging
 from typing import TYPE_CHECKING
 
 from celery import shared_task
 
 if TYPE_CHECKING:
+    from endoreg_db.services.video_files.timeline_backfill import (
+        VideoTimelineBackfillResult,
+    )
+
     from .hub.hub_export_reconciliation import HubExportReconciliationSummary
+
+
+def _log_timeline_backfill(result: VideoTimelineBackfillResult) -> None:
+    # Backend reports contain video IDs and sanitized reasons, never media paths.
+    logging.getLogger(__name__).log(
+        logging.ERROR if result.failed else logging.INFO,
+        json.dumps({"event": "video_timeline_backfill_report", **result.to_dict()}),
+    )
+
+
+@shared_task(
+    name="lx_annotate.dispatch_video_timeline_backfills",
+    acks_late=True,
+    reject_on_worker_lost=True,
+    track_started=True,
+)
+def dispatch_video_timeline_backfills_task() -> int:
+    """Report blockers and queue each recoverable video without decoding media."""
+    from endoreg_db.services.video_files.timeline_backfill import (
+        VideoTimelineBackfillStatus,
+        backfill_video_timelines,
+    )
+
+    report = backfill_video_timelines(apply=False)
+    _log_timeline_backfill(report)
+    dispatched = 0
+    for entry in report.entries:
+        if entry.status == VideoTimelineBackfillStatus.CANDIDATE:
+            backfill_video_timeline_task.delay(entry.video_id)
+            dispatched += 1
+    return dispatched
+
+
+@shared_task(
+    name="lx_annotate.backfill_video_timeline",
+    acks_late=True,
+    reject_on_worker_lost=True,
+    track_started=True,
+)
+def backfill_video_timeline_task(video_id: int) -> dict[str, object]:
+    """Reclassify at execution; backend owns all verification, locking and writes."""
+    from endoreg_db.services.video_files.timeline_backfill import (
+        backfill_video_timelines,
+    )
+
+    report = backfill_video_timelines(apply=True, video_ids=[video_id])
+    _log_timeline_backfill(report)
+    if report.failed:
+        raise RuntimeError(f"Timeline backfill failed for video {video_id}; see report")
+    return report.to_dict()
 
 
 def _storage_balancing_enabled() -> bool:
@@ -165,6 +221,60 @@ def run_outbound_hub_transfer_job_task(
             max_retries=hub_export_max_retries(),
         )
     return True
+
+
+@shared_task(
+    name="lx_annotate.stage_ready_video_for_hub_transfer",
+    bind=True,
+    acks_late=True,
+    reject_on_worker_lost=True,
+    track_started=True,
+)
+def stage_ready_video_for_hub_transfer_task(
+    _task,
+    video_id: int,
+    processed_file_sha256: str,
+    approved_by_user_id: int,
+) -> str:
+    from .hub.hub_export_staging import stage_ready_video_for_hub_transfer
+
+    return stage_ready_video_for_hub_transfer(
+        video_id=int(video_id),
+        processed_file_sha256=str(processed_file_sha256),
+        approved_by_user_id=int(approved_by_user_id),
+    ).value
+
+
+@shared_task(
+    name="lx_annotate.reap_verified_local_processed_videos",
+    bind=True,
+    acks_late=True,
+    reject_on_worker_lost=True,
+    track_started=True,
+)
+def reap_verified_local_processed_videos_task(_task) -> dict[str, int]:
+    from .hub.hub_export_cleanup import reap_verified_local_processed_videos
+    from .hub.hub_export_jobs import get_default_source_node
+
+    source_node = get_default_source_node()
+    if source_node is None:
+        raise RuntimeError("No active site node is configured for outbound hub export.")
+    summary = reap_verified_local_processed_videos(
+        source_node_key=str(source_node.node_key),
+        limit=25,
+        apply=True,
+    )
+    return {
+        "cleaned_count": sum(
+            1 for result in summary.results if result.storage_object_deleted
+        ),
+        "reclaimed_bytes": sum(
+            result.candidate_bytes
+            for result in summary.results
+            if result.storage_object_deleted
+        ),
+        "blocked_count": len(summary.blocked_job_ids),
+    }
 
 
 @shared_task(

@@ -1,0 +1,122 @@
+schema_version: 1
+assessor: codex-gc10-unlock-20261028
+date: '2026-10-28'
+host: gc-10
+profile: site-client
+operator_trigger: Files copied into the import directory; video overview became unusable.
+source_revision: d66892f2c016d65f3fc40b8ce1b81e8b9c5a3043
+report: docs/guides/gc-10-import-io-diagnostics.md
+production_changed: false
+observations:
+  measured_at: '2026-10-28T11:29:19+01:00'
+  web:
+    pid: 10235
+    active_since: '2026-10-27T08:27:50+01:00'
+    restarts: 0
+    memory_current_bytes: 5593948160
+    memory_high_bytes: 5368709120
+    memory_max_bytes: 6442450944
+    memory_swap_bytes: 3949756416
+    main_thread_wait: mem_cgroup_handle_over_high
+    http_status: '000'
+    http_timeout_seconds: 5
+    listen_backlog: 13
+    oom_kills: 0
+  host:
+    available_memory_mib: 19092
+    swap_used_mib: 6374
+    swap_total_mib: 6374
+    root_used_percent: 98
+    application_filesystem_used_percent: 96
+  background:
+    cpu_quota_per_second_ms: 500
+    memory_current_bytes: 10027053056
+    watcher_memory_current_bytes: 10874880
+  five_second_sample:
+    web_high_events_before: 472795
+    web_high_events_after: 473475
+    web_full_memory_stall_delta_microseconds: 3194183
+    web_block_io_byte_delta: 0
+    interpretation: Persistent cgroup memory reclaim stall; sample does not establish disk bandwidth saturation.
+versions:
+  lx_annotate: 1.6.4
+  endoreg_db: 1.6.5
+  Django: 6.0.3
+  asgiref: 3.12.1
+  production_daphne: 4.2.1
+  local_daphne: 4.2.2
+  lx_dtypes: 0.5.8
+reproductions:
+  sync_stream_under_asgi:
+    environment: Local Django 6.0.3; synthetic bytes; no database, media or credentials.
+    mechanism: StreamingHttpResponse.__aiter__ consumes a synchronous iterator with sync_to_async(list).
+    offered_mib: 64
+    consumed_before_first_chunk_mib: 64
+    first_chunk_mib: 1
+    causal_attribution: Not established for this incident; nginx-offloaded HLS segments use a different path.
+  browser_upload_buffer:
+    environment: Local Daphne 4.2.2; loopback HTTP; synthetic bytes; server terminated after probe.
+    offered_mib: [1, 32, 64]
+    queued_body_bytes_before_receive: [1048576, 33554432, 67108864]
+    causal_attribution: Excluded as the reported trigger because the operator used folder intake.
+implemented:
+  quarantine_query_batching:
+    source: lx_annotate/views/quarantine.py
+    before: One ledger query per directory entry, including complete related job/center data.
+    after: One query per 200 entries, selecting only overview fields and scope identifiers.
+    regression_entries: 201
+    expected_ledger_queries: 2
+    retained: Latest record, center scoping, unindexed rows, exact visible file count and response limit.
+    limitation: Filesystem enumeration, stat and sorting still scale with directory size.
+  bounded_asgi_streaming:
+    repository: /home/admin/endoreg-db
+    source: endoreg_db/utils/storage_streaming.py
+    before: Django consumes the complete synchronous response before sending its first chunk under ASGI.
+    after: One awaited reader operation at a time, with cancellation and error cleanup.
+    consumed_before_first_chunk_mib: 1
+    regression_offered_mib: 64
+    integration: Local source only; release backend package and update app pin before deployment.
+  overview_request_timeout:
+    source: frontend/src/api/axiosInstance.ts
+    timeout_seconds: 30
+    scope: Annotation, quarantine and hub-export metadata GET requests without an explicit timeout.
+    limitation: Surfaces existing error handling; does not recover a stalled server or stop imports.
+verification:
+  - command: .devenv/state/venv/bin/pytest tests/views/report/test_report_stream.py -q --tb=short
+    repository: /home/admin/endoreg-db
+    result: 12 passed in 85.33 seconds, including async report lifetime; existing plugin and temporary-cleanup warnings.
+  - command: RUN_VIDEO_TESTS=true SKIP_EXPENSIVE_TESTS=false .devenv/state/venv/bin/pytest tests/utils/test_storage_streaming.py tests/utils/test_encryption_range.py tests/views/report/test_report_stream.py tests/views/media/test_video_export_downloads.py -q --tb=short
+    repository: /home/admin/endoreg-db
+    result: 60 passed in 55.75 seconds before adding the additional async report-lifetime case.
+  - command: npm --prefix frontend run test:unit -- --run src/api/__tests__/axiosInstance.errors.test.ts src/api/__tests__/axiosInstance.binary.test.ts src/stores/__tests__/anonymizationStore.quarantine.spec.ts src/stores/__tests__/hubExportStore.aaa.test.ts
+    result: 49 passed
+  - command: frontend vue-tsc --build --force and ESLint on both changed API files
+    result: passed
+  - command: .devenv/state/venv/bin/pytest tests/api/test_quarantine_api.py tests/api/test_quarantine_unit.py -q
+    result: 27 passed in 100.99 seconds; pytest warned about pre-existing temporary cleanup directories.
+  - command: .devenv/state/venv/bin/ruff check lx_annotate/views/quarantine.py tests/api/test_quarantine_api.py tests/api/test_quarantine_unit.py
+    result: passed
+  - command: npm --prefix frontend run test:unit -- --run src/stores/__tests__/anonymizationStore.quarantine.spec.ts
+    result: 13 passed
+  - command: python scripts/lint_structure.py
+    result: passed in lx-annotate and LuxNix
+  - command: .devenv/state/venv/bin/python feature-tracking/tracker.py validate
+    result: 56 feature definitions valid
+  - command: .devenv/state/venv/bin/python feature-tracking/tracker.py check storage_optimization
+    result: exit 1; not production ready, 2 of 15 criteria verified; readiness was not changed
+unknowns:
+  - Python allocations or live call stacks responsible for the web heap growth.
+  - Exact start and peak resource usage of the reported import.
+  - Authenticated browser recovery and simultaneous import/annotation/export acceptance.
+  - Physical I/O throughput during the onset; later cgroup sample is not an onset trace.
+read_only_commands:
+  - systemctl show lx-annotate.service lx-annotate-filewatcher.service lx-annotate-background.slice
+  - cat /proc/pressure/io /proc/pressure/memory
+  - cat /sys/fs/cgroup/system.slice/lx-annotate.service/memory.events
+  - cat /sys/fs/cgroup/system.slice/lx-annotate.service/memory.pressure
+  - cat /sys/fs/cgroup/system.slice/lx-annotate.service/io.stat
+  - ss -ltn '( sport = :8117 )'
+  - curl --max-time 5 -sS -o /dev/null http://127.0.0.1:8117/
+  - journalctl --namespace=lx-annotate -u lx-annotate.service --since '48 hours ago' -o json --no-pager
+  - journalctl -k --since '90 minutes ago' --no-pager -g 'oom|Out of memory|Killed process|segfault|I/O error'
+privacy: Journal messages were filtered to aggregate counts, code locations and normalized routes; no raw clinical logs or credentials retained.

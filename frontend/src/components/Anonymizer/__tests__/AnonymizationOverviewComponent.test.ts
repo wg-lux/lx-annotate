@@ -77,6 +77,7 @@ vi.mock('@/api/anonymizationOperations', () => ({
 }))
 
 vi.mock('vue-router', () => ({
+  RouterLink: { template: '<a><slot /></a>' },
   useRoute: () => hoisted.route,
   useRouter: () => ({
     push: hoisted.routerPush

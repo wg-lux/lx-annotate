@@ -1,11 +1,10 @@
 from __future__ import annotations
 
-import base64
 import hashlib
-import os
 from datetime import timedelta
 from unittest.mock import patch
 
+import pytest
 from django.core.files.base import ContentFile
 from django.test import TestCase, override_settings
 from django.utils import timezone
@@ -31,9 +30,7 @@ from tests.hub_payload_helpers import (
     verify_hub_report_artifact,
 )
 
-TEST_MASTER_KEY = base64.urlsafe_b64encode(b"0" * 32).decode("ascii")
-
-os.environ.setdefault("LX_ANNOTATE_MASTER_KEY", TEST_MASTER_KEY)
+pytestmark = pytest.mark.usefixtures("master_key")
 
 
 class HubExportHookTests(TestCase):

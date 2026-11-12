@@ -34,6 +34,10 @@ vi.mock('@/api/datasetLifecycleApi', async (importOriginal) => ({
   delete_study: hoisted.deleteStudy
 }))
 vi.mock('@/api/aiDatasetApi', () => ({ fetchAiDatasetOptions: hoisted.fetchAiDatasetOptions }))
+vi.mock('@/api/terminologyApi', async (original) => ({
+  ...await original<typeof import('@/api/terminologyApi')>(),
+  fetchTerminologyBundles: vi.fn().mockResolvedValue({ revision: 'test-revision', active: null, bundles: [] })
+}))
 vi.mock('vue-router', () => ({
   useRouter: () => ({ push: hoisted.routerPush })
 }))
@@ -252,6 +256,9 @@ describe('StudyCohortPage', () => {
     await wrapper.get('[data-test="date-from"]').setValue('2026-01-01')
     await wrapper.get('[data-test="date-to"]').setValue('2026-06-30')
     await wrapper.get('[data-test="center-key"]').setValue('center-a')
+    for (const source of ['findings', 'reports', 'videos']) {
+      await wrapper.get(`[data-test="study-source-${source}"]`).setValue(true)
+    }
     await wrapper.get('[data-test="finding"]').setValue('polyp')
     await wrapper.get('[data-test="has-report"]').setValue('true')
     await wrapper.get('[data-test="has-video"]').setValue('false')
@@ -398,6 +405,7 @@ describe('StudyCohortPage', () => {
     const wrapper = mount(StudyCohortPage)
     await wrapper.get('[data-test="study-name"]').setValue('Study')
     await wrapper.get('[data-test="study-hypothesis"]').setValue('Hypothesis')
+    await wrapper.get('[data-test="study-source-findings"]').setValue(true)
     await wrapper.get('form').trigger('submit')
     await wrapper.get('[data-test="finding"]').setValue('new filter')
     resolvePreview(response)
@@ -518,5 +526,27 @@ describe('StudyCohortPage', () => {
       click.mockRestore()
       vi.unstubAllGlobals()
     }
+  })
+
+  it('guides from hypothesis to sources and keeps active filters of deselected sources visible', async () => {
+    const wrapper = mount(StudyCohortPage)
+    await flushPromises()
+    expect(wrapper.get('[data-test="study-step-hypothesis"]').attributes('aria-current')).toBe('step')
+    expect(wrapper.get('[data-test="study-next-action"]').text()).toContain('Hypothese')
+    expect(wrapper.find('[data-test="source-panel-reports"]').exists()).toBe(false)
+    expect(wrapper.get('[data-test="hypothesis-coverage"]').text()).toContain('Keine Quelle gewählt')
+
+    await wrapper.get('[data-test="study-source-reports"]').setValue(true)
+    await wrapper.get('[data-test="document-type"]').setValue('Koloskopiebericht')
+    expect(wrapper.get('[data-test="coverage-reports"]').text()).toContain('Offen')
+    await wrapper.get('[data-test="study-source-reports"]').setValue(false)
+    const notice = wrapper.get('[data-test="source-deselected-notice"]')
+    expect(notice.text()).toContain('Koloskopiebericht')
+    await notice.get('[data-test="source-reset"]').trigger('click')
+    expect(wrapper.find('[data-test="source-panel-reports"]').exists()).toBe(false)
+
+    await wrapper.get('[data-test="study-name"]').setValue('Studie')
+    await wrapper.get('[data-test="study-hypothesis"]').setValue('Hypothese')
+    expect(wrapper.get('[data-test="study-next-action"]').text()).toContain('speichern')
   })
 })

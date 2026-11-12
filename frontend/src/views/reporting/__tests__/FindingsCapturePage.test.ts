@@ -221,7 +221,7 @@ function buildFlowStore() {
     }>,
     selectedExaminationId: initialSelectedExaminationId(),
     selectedKbModule: 'report_template_examples',
-    selectedReportLanguage: 'de' as const,
+    selectedReportLanguage: 'de',
     selectedTemplateName: initialSelectedTemplateName(),
     findingsRevision: 0,
     lastFindingsEvent: null as FindingsEvent | null,
@@ -470,6 +470,56 @@ describe('FindingsCapturePage runtime draft flow', () => {
     )
     expect(hoisted.flowRef.current.persistCurrentRuntimeDraft).not.toHaveBeenCalled()
   })
+
+  it.each([
+    ['de', 'Ösophaguspolyp', 'Größe', 'Gemessen', 'Länge'],
+    ['en', 'Esophageal polyp', 'Size', 'Measured', 'Length']
+  ] as const)(
+    'prefers canonical %s template concept labels while retaining stable identifiers',
+    async (language, finding, classification, choice, descriptor) => {
+      hoisted.flowRef.current.selectedReportLanguage = language
+      hoisted.fetchExaminationReportingContext.mockResolvedValue({
+        reportTemplates: [],
+        concepts: {
+          finding: [
+            { name: 'esophagus_polyp', nameDe: 'Ösophaguspolyp', nameEn: 'Esophageal polyp' }
+          ],
+          classification: [{ name: 'size_mm', nameDe: 'Größe', nameEn: 'Size' }],
+          classificationChoice: [{ name: 'size_mm', nameDe: 'Gemessen', nameEn: 'Measured' }],
+          classificationChoiceDescriptor: [
+            { name: 'length_mm_descriptor', nameDe: 'Länge', nameEn: 'Length' }
+          ],
+          intervention: []
+        }
+      })
+      hoisted.flowRef.current.currentRuntimeDraft.payload.patientFindings = [
+        {
+          localId: 'finding_1',
+          finding: 'esophagus_polyp',
+          classificationChoices: [
+            {
+              classification: 'size_mm',
+              classificationChoice: 'size_mm',
+              descriptors: [
+                {
+                  classificationChoiceDescriptor: 'length_mm_descriptor',
+                  descriptorValue: 0
+                }
+              ]
+            }
+          ]
+        }
+      ]
+      const wrapper = mountPage()
+      await flushPromises()
+      for (const label of [finding, classification, choice, descriptor])
+        expect(wrapper.text()).toContain(label)
+      expect(wrapper.get('option[value="size_mm"]').text()).toBe(choice)
+      expect(hoisted.flowRef.current.currentRuntimeDraft.payload.patientFindings[0]?.finding).toBe(
+        'esophagus_polyp'
+      )
+    }
+  )
 
   it('loads localized interventions from the reporting context and keeps restored selections removable', async () => {
     hoisted.fetchExaminationReportingContext.mockResolvedValue({
@@ -745,6 +795,17 @@ describe('FindingsCapturePage runtime draft flow', () => {
     await flushPromises()
 
     const descriptorInput = wrapper.get('input[type="number"]')
+    const finding = wrapper.get('#finding-esophagus_polyp[data-concept-kind="finding"]')
+    const classification = finding.get('[data-concept-kind="classification"]')
+    expect(classification.get('select').attributes('data-concept-kind')).toBe(
+      'classification_choice'
+    )
+    expect(
+      classification.get('[data-concept-kind="descriptor"]').find('input[type="number"]').exists()
+    ).toBe(true)
+    expect(wrapper.get('input[data-concept-kind="examination"]').attributes()).toHaveProperty(
+      'readonly'
+    )
     await descriptorInput.setValue('12')
     await flushPromises()
 

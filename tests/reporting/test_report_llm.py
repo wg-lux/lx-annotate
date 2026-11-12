@@ -293,6 +293,284 @@ def test_unsupported_template_verbosity_is_rejected(graph):
     assert error.value.code == "invalid_verbosity"
 
 
+def test_large_graph_uses_one_prompt_per_occurrence_and_note(
+    configured, graph, monkeypatch
+):
+    graph = graph.model_copy(
+        update={
+            "concepts": graph.concepts.model_copy(
+                update={
+                    "finding": [
+                        graph.concepts.finding[0].model_copy(
+                            update={"description": "reference " * 2000}
+                        )
+                    ]
+                }
+            )
+        }
+    )
+    body = payload(graph)
+    body["documented_findings"] *= 2
+    data = service.GenerateReportRequest.model_validate(body)
+    monkeypatch.setattr(service, "MAX_INPUT_BYTES", 3000)
+    prompts = []
+
+    def generate(config, messages):
+        evidence = json.loads(messages[1]["content"])
+        prompts.append(evidence)
+        return f"Teil {len(prompts)}"
+
+    monkeypatch.setattr(service, "generate_report", generate)
+    text = service.generate_report_from_context(service.llm_config(), data, graph)
+    assert text == "Teil 1\n\nTeil 2\n\nTeil 3"
+    assert [part["documented_findings"] for part in prompts[:2]] == [
+        [body["documented_findings"][0]],
+        [body["documented_findings"][1]],
+    ]
+    assert prompts[2]["section_notes"] == body["section_notes"]
+    assert all(not part["terminology_graph"]["concepts"]["finding"] for part in prompts)
+    assert all(part["language"] == "German" for part in prompts)
+
+
+def test_context_retry_recursively_preserves_occurrence_and_descriptor_values(
+    configured, graph, monkeypatch
+):
+    finding = {
+        "finding": "observed_erosion",
+        "local_id": "lesion_1",
+        "uncertain": True,
+        "classification_choices": [
+            {
+                "classification": "size",
+                "classification_choice": "measured",
+                "descriptors": [
+                    {"name": "width", "value": 0},
+                    {"name": "length", "value": 4.2},
+                ],
+            }
+        ],
+    }
+    data = service.GenerateReportRequest.model_validate(
+        payload(graph) | {"documented_findings": [finding], "section_notes": []}
+    )
+    leaves = []
+
+    def generate(config, messages):
+        evidence = json.loads(messages[1]["content"])
+        current = evidence["documented_findings"][0]
+        if (
+            "report_templates" in evidence["terminology_graph"]
+            or len(current["classification_choices"][0]["descriptors"]) > 1
+        ):
+            raise service.ReportLlmError("context_too_large", "too large", 413)
+        leaves.append(current)
+        return "Konzept beschrieben."
+
+    monkeypatch.setattr(service, "generate_report", generate)
+    service.generate_report_from_context(service.llm_config(), data, graph)
+    assert len(leaves) == 2
+    assert all(
+        part["local_id"] == "lesion_1" and part["uncertain"] is True for part in leaves
+    )
+    assert [
+        part["classification_choices"][0]["descriptors"][0] for part in leaves
+    ] == finding["classification_choices"][0]["descriptors"]
+
+
+@pytest.mark.parametrize(
+    "code", ["unavailable", "authentication_required", "incomplete_report"]
+)
+def test_concept_strategy_never_retries_non_size_failures(
+    configured, graph, monkeypatch, code
+):
+    generate = Mock(side_effect=service.ReportLlmError(code, "failed"))
+    monkeypatch.setattr(service, "generate_report", generate)
+    with pytest.raises(service.ReportLlmError) as error:
+        service.generate_report_from_context(
+            service.llm_config(),
+            service.GenerateReportRequest.model_validate(payload(graph)),
+            graph,
+        )
+    assert error.value.code == code
+    generate.assert_called_once()
+
+
+def test_concept_strategy_rejects_irreducible_input(configured, graph, monkeypatch):
+    monkeypatch.setattr(
+        service,
+        "generate_report",
+        Mock(side_effect=service.ReportLlmError("context_too_large", "failed", 413)),
+    )
+    with pytest.raises(service.ReportLlmError) as error:
+        service.generate_report_from_context(
+            service.llm_config(),
+            service.GenerateReportRequest.model_validate(payload(graph)),
+            graph,
+        )
+    assert error.value.code == "context_too_large"
+    assert "einzelnes Konzept" in error.value.detail
+
+
+def test_concept_strategy_does_not_return_partial_text(configured, graph, monkeypatch):
+    generate = Mock(
+        side_effect=[
+            service.ReportLlmError("context_too_large", "large", 413),
+            "First concept",
+            service.ReportLlmError("unavailable", "failed"),
+        ]
+    )
+    monkeypatch.setattr(service, "generate_report", generate)
+    with pytest.raises(service.ReportLlmError) as error:
+        service.generate_report_from_context(
+            service.llm_config(),
+            service.GenerateReportRequest.model_validate(payload(graph)),
+            graph,
+        )
+    assert error.value.code == "unavailable"
+
+
+def test_concept_strategy_shares_one_request_deadline(configured, graph, monkeypatch):
+    monkeypatch.setattr(service, "monotonic", Mock(side_effect=[0, 0, 121]))
+    generate = Mock(
+        side_effect=service.ReportLlmError("context_too_large", "large", 413)
+    )
+    monkeypatch.setattr(service, "generate_report", generate)
+    with pytest.raises(service.ReportLlmError) as error:
+        service.generate_report_from_context(
+            service.llm_config(),
+            service.GenerateReportRequest.model_validate(payload(graph)),
+            graph,
+        )
+    assert error.value.code == "timeout"
+    generate.assert_called_once()
+
+
+def test_llm_cannot_silently_truncate_clinical_context(configured, monkeypatch):
+    transport = Mock(
+        return_value={
+            "done": True,
+            "done_reason": "stop",
+            "message": {"content": "Bericht"},
+        }
+    )
+    monkeypatch.setattr(service, "request_json", transport)
+    assert service.generate_report(service.llm_config(), []) == "Bericht"
+    assert transport.call_args.args[2]["truncate"] is False
+    assert transport.call_args.args[2]["shift"] is False
+
+
+@pytest.mark.parametrize("status", [200, 400, 413, 500])
+def test_provider_context_errors_are_typed_without_exposing_upstream_text(
+    configured, monkeypatch, status
+):
+    response = Mock(status_code=status)
+    response.__enter__ = Mock(return_value=response)
+    response.__exit__ = Mock(return_value=False)
+    response.iter_content.return_value = [
+        json.dumps(
+            {"error": "the input length exceeds the context length: sensitive text"}
+        ).encode()
+    ]
+    session = Mock()
+    session.__enter__ = Mock(return_value=session)
+    session.__exit__ = Mock(return_value=False)
+    session.request.return_value = response
+    monkeypatch.setattr(service.requests, "Session", lambda: session)
+    with pytest.raises(service.ReportLlmError) as error:
+        service.request_json(service.llm_config(), "/api/chat", {})
+    assert error.value.code == "context_too_large"
+    assert "sensitive" not in str(error.value)
+
+
+def test_concept_parts_use_localized_template_section_order(
+    configured, graph, monkeypatch
+):
+    template = graph.report_templates[0].model_copy(
+        update={
+            "report_sections": [
+                {
+                    "name": "notes",
+                    "title_de": "Beurteilung",
+                    "position": 2,
+                    "findings": [],
+                },
+                {
+                    "name": "findings",
+                    "title_de": "Befunde",
+                    "position": 1,
+                    "findings": ["observed_erosion"],
+                },
+            ]
+        }
+    )
+    graph = graph.model_copy(update={"report_templates": [template]})
+    data = service.GenerateReportRequest.model_validate(
+        payload(graph)
+        | {"section_notes": [{"name": "notes", "note": "Unklarer Befund."}]}
+    )
+    generate = Mock(
+        side_effect=[
+            service.ReportLlmError("context_too_large", "large", 413),
+            "Erosion.",
+            "Unklar.",
+        ]
+    )
+    monkeypatch.setattr(service, "generate_report", generate)
+    assert (
+        service.generate_report_from_context(service.llm_config(), data, graph)
+        == "Befunde\n\nErosion.\n\nBeurteilung\n\nUnklar."
+    )
+
+
+def test_concept_strategy_accepts_real_packaged_template_sections(
+    configured, packaged_registry, monkeypatch
+):
+    from lx_dtypes.packages import load_registered_package
+
+    kb = load_registered_package("star_upper_gi", version="0.1.2")
+    snapshot = build_knowledge_base_graph_snapshot(
+        kb,
+        identity=KnowledgeBaseIdentity(
+            knowledge_base_module="star_upper_gi", knowledge_base_version="0.1.2"
+        ),
+    )
+    template = next(
+        item
+        for item in snapshot.report_templates
+        if item.lifecycle_status == "published"
+    )
+    graph = build_examination_reporting_context(
+        snapshot, examination_name=template.examination
+    )
+    note_section = template.report_sections[0]["name"]
+    data = service.GenerateReportRequest.model_validate(
+        {
+            "patient_examination_id": 42,
+            "template_name": template.name,
+            "language": "de",
+            "graph": graph.model_dump(mode="json"),
+            "documented_findings": [],
+            "section_notes": [
+                {"name": note_section, "note": "Gespeicherte Anmerkung."}
+            ],
+        }
+    )
+
+    def generate(config, messages):
+        evidence = json.loads(messages[1]["content"])
+        if "report_templates" in evidence["terminology_graph"]:
+            raise service.ReportLlmError("context_too_large", "large", 413)
+        assert evidence["section_notes"] == [
+            {"name": note_section, "note": "Gespeicherte Anmerkung."}
+        ]
+        return "Gespeicherte Anmerkung."
+
+    monkeypatch.setattr(service, "generate_report", generate)
+    assert "Gespeicherte Anmerkung." in service.generate_report_from_context(
+        service.llm_config(), data, graph
+    )
+
+
 def test_older_template_contract_returns_actionable_error(graph, monkeypatch):
     monkeypatch.setattr(
         type(graph.report_templates[0]), "model_dump", lambda *args, **kwargs: {}
@@ -359,7 +637,7 @@ def test_generation_checks_scope_and_readiness_before_clinical_post(
 ):
     queryset = scope_examination(monkeypatch)
     generate = Mock()
-    monkeypatch.setattr(views, "generate_report", generate)
+    monkeypatch.setattr(views, "generate_report_from_context", generate)
     monkeypatch.setattr(service, "request_json", lambda *_: {"models": []})
     response = views.report_llm_generate(request("POST", payload(graph)))
     queryset.filter.assert_called_once_with(patient__center_id__in={7})
@@ -397,18 +675,25 @@ def test_missing_examination_type_never_contacts_llm(configured, graph, monkeypa
 
 
 @pytest.mark.parametrize("session", [False, True])
+@pytest.mark.parametrize("reference_only", [False, True])
 def test_generation_returns_editable_text_and_graph_provenance(
-    configured, graph, monkeypatch, session
+    configured, graph, monkeypatch, session, reference_only
 ):
     scope_examination(monkeypatch)
     monkeypatch.setattr(views, "check_model", lambda _: None)
     monkeypatch.setattr(views, "resolve_graph", lambda _: graph)
     monkeypatch.setattr(
-        views, "generate_report", lambda *_: "Befund: dokumentierte Erosion."
+        views,
+        "generate_report_from_context",
+        lambda *_: "Befund: dokumentierte Erosion.",
     )
-    response = views.report_llm_generate(
-        request("POST", payload(graph), session=session)
-    )
+    body = payload(graph)
+    if reference_only:
+        body["graph"] = {
+            key: body["graph"][key]
+            for key in ("identity", "context_id", "examination_name")
+        }
+    response = views.report_llm_generate(request("POST", body, session=session))
     assert response.status_code == 200, response.data
     assert response.data["text"] == "Befund: dokumentierte Erosion."
     assert response.data["graph_context_id"] == graph.context_id

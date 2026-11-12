@@ -72,3 +72,37 @@ review_and_export:
   selected_revisions: Case research exports use explicitly selected finalized examination revisions. Canonical SelectedCaseExport contracts validate workbook input; conflicting revision identities and duplicate case identities are rejected.
   xlsx_limits: Values exceeding the Excel text-cell limit or containing unsupported control characters fail with a JSON-export suggestion rather than being silently truncated. Long numeric identifiers remain exact decimal text.
   caching: Clinical workbook responses use private, no-store caching.
+
+text_extraction:
+  purpose: A saved study can suggest findings and classification choices from anonymized report text. The study defines what may be suggested; people decide what becomes a finding.
+  contract: lx_dtypes.models.contracts.study_metadata.StudyMetadata text_extraction and classification_text_extraction; evidence and suggestions in lx_dtypes.models.contracts.study_text_extraction.
+  rules:
+    - Each rule names module, version and finding; the finding must be an inclusion-criterion finding concept or an analysis unit_finding of the same cohort, at a declared exact terminology version.
+    - Finding rules carry presence (present, absent or uncertain) and a spaCy Matcher pattern. Classification rules carry classification and choice; save validates both against the finding in the registered package.
+    - Pattern keys are stored in upper case so the browser's camelCase/snake_case conversion cannot change a saved rule. Custom extension attributes ("_") are not supported.
+    - Rules are authored in the study YAML (setup import or download/edit/import). The study page shows rule counts and keeps the rules when the cohort is saved; it does not edit patterns.
+    - Empty rule lists are omitted from setup digests and package snapshots, so existing definitions keep their identity.
+  yaml_example: |
+    text_extraction:
+      - {module: coloreg, version: 0.2.0, finding: colon_polyp, presence: present, pattern: [{LOWER: polyp}]}
+      - {module: coloreg, version: 0.2.0, finding: colon_polyp, presence: absent, pattern: [{LOWER: kein}, {LOWER: polyp}]}
+    classification_text_extraction:
+      - {module: coloreg, version: 0.2.0, finding: colon_polyp, classification: <classification>, choice: <choice>, pattern: [{LOWER: gestielt}]}
+  example_note: The example shows structure only. Clinical patterns must be written and reviewed by a clinician for each study.
+  extraction:
+    api: POST /endoreg-api/media/studies/cohorts/<id>/text-extraction/ (owner, patient-write; empty body).
+    definition: Uses the saved definition snapshot; unsaved page edits or a snapshot that differs from the stored metadata are refused.
+    scope: Pseudonymous examinations of the cohort's linked datasets and imported examinations, after participating centers and age groups but before finding criteria, because extraction is what supplies those findings. Only examinations at a rule's exact terminology version are read.
+    reports: Reports linked to a scoped examination directly or through their full examination report, as in the cohort preview, with validated anonymization and non-empty anonymized_text. The original text is never read.
+    limit: The cohort filter limit bounds reports per run; reports above it are counted and reported, not silently dropped.
+    evidence: StudyReportTextExtraction rows in endoreg-db are immutable and unique per cohort, definition digest and report. A changed definition creates new evidence; reports already processed for the current digest are skipped.
+    classifications: A classification match counts only in the same sentence as a present mention of its finding.
+  review:
+    api: GET /endoreg-api/media/studies/cohorts/<id>/text-extraction/suggestions/ returns per-report suggestions for the current definition with snippets, presence, suggested choices and whether each was already approved.
+    instance: Stable per cohort, report and finding, independent of the definition digest, so refined rules re-confirm one finding instead of duplicating it.
+    limitation: Several mentions of the same finding in one report collapse into one suggestion. Negative findings ("kein Polyp") are shown but cannot be approved, because downstream code treats every active PatientFinding as present.
+  approval:
+    api: POST /endoreg-api/media/studies/cohorts/<id>/text-extraction/approve/ with {report, instance, classifications:[{classification, choice}]}.
+    checks: The server recomputes the suggestion and rejects unknown instances, non-present suggestions and classifications that were not suggested.
+    effect: Creates or re-confirms one PatientFinding through endoreg-db's shared finding validation with source=report_text and source_report, then refreshes the structured ledger.
+    export: Approved findings make cases eligible under finding criteria and reach study Excel and hub exports through ledger capture. Ledger findings from report text carry the tag source:report_text; no report text or PDF hash is added.

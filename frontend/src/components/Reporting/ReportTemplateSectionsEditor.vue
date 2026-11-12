@@ -42,7 +42,8 @@
   <div
     v-for="(section, sectionIndex) in sections"
     :key="section.id"
-    class="border rounded p-3 mt-3"
+    class="border rounded p-3 mt-3 concept-panel"
+    data-concept-kind="report_template"
   >
     <div class="d-flex justify-content-between align-items-center flex-wrap gap-2 mb-3">
       <div>

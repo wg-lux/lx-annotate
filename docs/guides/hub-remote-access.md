@@ -6,13 +6,16 @@ machine in remote mode.
 
 ## Scope And Threat Model
 
-- The hub holds anonymized processed media and reports only. Browser and API
-  access from VPN laptops is therefore protected by TLS plus the Keycloak
-  session; client certificates are not required for browser traffic.
+- Authorized users may upload raw videos and PDF reports directly through the
+  browser for local hub processing and subsequent annotation. Browser and API
+  access uses TLS plus the Keycloak session; client certificates are not
+  required for browser traffic. Raw intake stays inside protected hub storage.
 - Node-to-node hub transfer is unchanged: it still requires mTLS, envelope
   encryption and the `NetworkNode` request authentication described in
   [hub-export-workflow.md](hub-export-workflow.md).
-- Raw media never leaves a site node through this path. Remote mode does not
+- Outbound hub transfers remain limited to eligible anonymized processed media
+  by endoreg-db. Browser intake does not grant transfer eligibility or approval.
+  Remote mode does not
   proxy, mirror or forward API requests between machines.
 
 ## Who May Use The Hub
@@ -85,3 +88,45 @@ services.luxnix.lxAnnotateLocal.remoteAccess = {
 
 Enabling these options on a host is a fleet deployment change governed by
 `feature-tracking/DeploymentSourceHygiene.yml`.
+
+## Browser Intake
+
+Open **Anonymisierung → Übersicht**, enter the source center's `center_key`,
+and select videos (MP4, M4V, AVI, MOV, QT, WMV) or PDF reports. Each file may
+contain up to 1 GiB. Multiple files are submitted sequentially through the
+existing authenticated upload API. The server checks center membership, file
+type and size; knowing a center key does not grant access.
+
+“Angenommen” means the server accepted the import job, not that processing or
+manual anonymization validation finished. Follow the job in the overview.
+Failed submissions remain selected for retry; accepted submissions are removed
+from the retry queue. A lost response can leave a server-side job running, so
+check the overview before retrying. Video annotation and reporting continue
+through their existing user-scoped editors and validation workflow.
+
+The hub must have working import workers, protected temporary upload storage,
+and sufficient capacity. Verify two distinct authorized user sessions, upload,
+processing, playback and annotation save/reload on the deployed release before
+claiming multi-user acceptance.
+
+## Excel Tables and Finding Extraction
+
+Use **Registerstudien → Studientabelle importieren** for `.xlsx`, `.xls`, or
+CSV files. Select or save a cohort, select the source center and a saved YAML
+column mapping, then choose **Tabelle prüfen** followed by **In Kohorte
+importieren**. Validation does not commit imported records. Changing the
+cohort, mapping, center or file requires validation again. The mapping must
+provide the required patient and examination identities; Excel files do not
+go through the video/PDF upload endpoint.
+
+After report import, **Anonymisierung → Validierung → Erkannte Befunde prüfen**
+shows extraction suggestions. Link the report to an examination before
+confirming a finding. For cohort-specific rules, save the study and its
+text-extraction rules, then choose **Berichte nach Studienkriterien auswerten →
+Berichte auswerten** in Registerstudien. Review and explicitly confirm the
+suggestions. Anonymization approval and finding confirmation are separate.
+
+Extraction requires the configured terminology package/version and its rules
+to be installed; study extraction also needs its spaCy model. Missing rules
+do not imply absence of findings. These workflows retain their existing
+user/center scope and server-side transfer eligibility checks.

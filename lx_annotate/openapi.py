@@ -122,6 +122,14 @@ class ApplicationAutoSchema(AutoSchema):
             "/media/videos/ensure-segment-annotations/",
             "POST",
         ): "media_videos_ensure_segment_annotations_bulk_create",
+        (
+            "/media/videos/export-annotated/jobs/",
+            "GET",
+        ): "media_videos_export_annotated_jobs_list",
+        (
+            "/media/videos/export-annotated/jobs/{job_id}/files/",
+            "GET",
+        ): "media_videos_export_annotated_jobs_files_list",
         ("/media/videos/{id}/segments/", "GET"): "media_videos_segments_list",
         (
             "/settings/application/model_training/runs/",

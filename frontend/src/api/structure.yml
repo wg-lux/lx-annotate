@@ -21,7 +21,7 @@ entrypoints:
     purpose: "Hub export API client"
   - name: "dataset annotation export jobs"
     file: "frameAnnotationExportJobsApi.ts"
-    purpose: "Typed endoreg dataset export job client and YAML round-trip of the export config contract"
+    purpose: "Typed endoreg dataset export job client, run file listing/download URLs, and YAML round-trip of the export config contract"
 dependencies:
   internal: ["lx_annotate","openapi"]
   external: ["Axios","camelcase-keys","snakecase-keys"]
@@ -36,4 +36,7 @@ tests:
   command: "npm --prefix frontend run test:unit -- --run src/api/__tests__/apiPrefixContract.test.ts"
 
 files:
+  - studyCohortApi.ts
   - __tests__/frameAnnotationExportJobsApi.test.ts
+  - studyTextExtractionApi.ts
+  - __tests__/studyTextExtractionApi.test.ts

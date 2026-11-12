@@ -1,0 +1,143 @@
+schema_version: '1.0'
+id: report_template_discovery
+name: Report Template Discovery
+description: Discover published report templates across exact terminology versions and select a template
+  with its package during examination setup.
+owners:
+- lx-annotate frontend maintainers
+- lx-dtypes maintainers
+production_critical: true
+tracking:
+  state: active
+  history: []
+source_documents:
+- path: docs/guides/reporting-template-requirements-page.md
+  disposition: reference
+  note: Clinical selection and immutable template identity.
+definition_of_done:
+- id: selection_contract
+  category: requirements
+  title: Templates are discoverable without manually opening every package
+  acceptance:
+  - Discovery lists published production-ready templates alongside exact package versions and examination
+    names.
+  required: true
+  verification:
+    kind: manual
+    instructions: Review the cross-package API and clinical selection flow.
+    timeout_seconds: 300
+  assessment:
+    status: verified
+    evidence:
+    - kind: test
+      reference: 'lx-dtypes terminology and template slice: 85 passed; LX-Annotate host mount: 2 passed'
+    note: Read-only catalog exposes usable published templates, exact versions, empty packages and explicit
+      per-bundle errors.
+    assessed_by: codex-report-template-20261112
+    assessed_at: '2026-11-12T12:56:14.534958Z'
+- id: examination_selection
+  category: functionality
+  title: Examination setup selects a template and terminology version together
+  acceptance:
+  - Template selection retains exact module, knowledge-base version, template name and template version.
+  - Existing examinations retain their pinned context.
+  required: true
+  verification:
+    kind: manual
+    instructions: Run focused frontend selection tests.
+    timeout_seconds: 300
+  assessment:
+    status: verified
+    evidence:
+    - kind: test
+      reference: 'Frontend focused discovery tests: 89 passed (70 shell, 3 picker, 6 store, 10 API)'
+    note: Template-first creation persists exact module/version and retains selected template. Registered
+      pinned examination context restores locally without admin activation; unavailable versions fail
+      visibly.
+    assessed_by: codex-report-template-20261112
+    assessed_at: '2026-11-12T13:00:44.794856Z'
+- id: failure_boundaries
+  category: security
+  title: Discovery preserves publication and identity validation
+  acceptance:
+  - Draft and blocked templates are unavailable and package load errors are visible.
+  - Discovery does not change the active registry or clinical records.
+  required: true
+  verification:
+    kind: manual
+    instructions: Run negative API and selection tests.
+    timeout_seconds: 300
+  assessment:
+    status: verified
+    evidence:
+    - kind: test
+      reference: 'lx-dtypes terminology and template slice: 85 passed'
+    note: Draft and readiness-blocked templates excluded; invalid versions isolated; discovery preserves
+      registry revision and active identity.
+    assessed_by: codex-report-template-20261112
+    assessed_at: '2026-11-12T12:56:16.277516Z'
+- id: regression_coverage
+  category: testing
+  title: Cross-repository discovery has focused regression coverage
+  acceptance:
+  - API and frontend tests cover multiple packages and versions, empty results and failed loads.
+  required: true
+  verification:
+    kind: manual
+    instructions: Run focused tests and both repository structure validators.
+    timeout_seconds: 300
+  assessment:
+    status: verified
+    evidence:
+    - kind: test
+      reference: 'lx-dtypes API/template slice: 85 passed; data layout: 15 passed; application host mount:
+        2 passed; frontend discovery: 89 passed; builder: 10 passed; Settings/study defaults: 14 passed'
+    - kind: command
+      reference: Both repository structure linters, tracker validate and diff checks passed; targeted
+        Ruff, ESLint, Python and Vue source typing passed
+    note: Focused coverage verifies cross-version discovery, lifecycle/readiness exclusion, exact clinical
+      selection and restore, registry isolation and separate study resources. Installed-artifact delivery
+      remains separately blocked.
+    assessed_by: codex-report-template-20261112
+    assessed_at: '2026-11-12T13:00:48.538743Z'
+- id: resource_ownership
+  category: documentation
+  title: Terminology, reporting and study definitions have explicit roles
+  acceptance:
+  - Resource roles and separate study document contracts are documented and validated without modifying
+    historical release bytes.
+  required: true
+  verification:
+    kind: manual
+    instructions: Review lx-data-models resource definitions and run package boundary tests.
+    timeout_seconds: 300
+  assessment:
+    status: verified
+    evidence:
+    - kind: test
+      reference: 'lx-data-models test_data_definition_layout.py: 15 passed; Ruff and structure lint passed'
+    note: Definitions YAML documents separate purpose/parser/selection contracts. Tests exclude standalone
+      study documents from current resolved KB inputs. Historical release bytes preserved.
+    assessed_by: codex-report-template-20261112
+    assessed_at: '2026-11-12T12:56:17.746863Z'
+- id: runtime_delivery
+  category: operations
+  title: Compatible backend and frontend artifacts are delivered together
+  acceptance:
+  - The consumer uses a released lx-dtypes artifact containing the discovery endpoint.
+  - Clinical examination setup is verified against the installed artifact.
+  required: true
+  verification:
+    kind: manual
+    instructions: Verify the released dependency and clinical setup flow before production readiness.
+    timeout_seconds: 300
+  assessment:
+    status: blocked
+    evidence:
+    - kind: code
+      reference: pyproject.toml pins lx-dtypes==0.6.4; new endpoint currently exists in sibling lx-data-models
+        source
+    note: Requires a released lx-dtypes artifact containing discovery and coordinated consumer dependency
+      update. No package publication or deployment performed.
+    assessed_by: codex-report-template-20261112
+    assessed_at: '2026-11-12T12:56:19.135484Z'

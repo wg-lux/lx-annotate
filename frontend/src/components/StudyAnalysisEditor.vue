@@ -17,18 +17,7 @@
             class="form-control"
             required
         /></label>
-        <label class="col-md-4"
-          >Modul<input
-            v-model="analysis.module"
-            class="form-control"
-            required
-        /></label>
-        <label class="col-md-4"
-          >Version<input
-            v-model="analysis.version"
-            class="form-control"
-            required
-        /></label>
+        <StudyTerminologySelect v-model="model[index]" class="col-md-8" />
         <label class="col-md-6"
           >Befund als Auswertungseinheit<input
             v-model="analysis.unitFinding"
@@ -155,6 +144,8 @@
           Analyse entfernen
         </button>
       </div>
+      <StudyInferenceEditor v-model="model[index]" />
+      <StudyCategoricalEditor v-model="model[index]" />
     </article>
     <button
       type="button"
@@ -168,7 +159,10 @@
 </template>
 <script setup lang="ts">
 import type { StudyAnalysisDefinition, StudyRule } from '@/api/studyCohortApi'
+import StudyTerminologySelect from '@/components/StudyTerminologySelect.vue'
 import StudyRuleEditor from '@/components/StudyRuleEditor.vue'
+import StudyInferenceEditor from '@/components/StudyInferenceEditor.vue'
+import StudyCategoricalEditor from '@/components/StudyCategoricalEditor.vue'
 const model = defineModel<StudyAnalysisDefinition[]>({ required: true })
 function emptyRule(): StudyRule {
   return {

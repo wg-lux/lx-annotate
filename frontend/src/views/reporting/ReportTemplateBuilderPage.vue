@@ -298,14 +298,15 @@
             <div
               v-for="(finding, findingIndex) in runtimeFindings"
               :key="finding.id"
-              class="border rounded p-3 mt-3"
+              class="border rounded p-3 mt-3 concept-panel"
+              data-concept-kind="finding"
             >
               <div class="row g-3">
                 <div class="col-md-8">
                   <label class="form-label form-label-sm">Befund</label>
                   <select
                     v-model="finding.finding"
-                    class="form-select form-select-sm"
+                    class="form-select form-select-sm concept-input"
                   >
                     <option
                       value=""
@@ -346,13 +347,14 @@
                 <div
                   v-for="(choice, choiceIndex) in finding.classificationChoices"
                   :key="choice.id"
-                  class="row g-2 align-items-end border rounded p-2 mb-2 bg-light-subtle"
+                  class="row g-2 align-items-end border rounded p-2 mb-2 concept-panel"
+                  data-concept-kind="classification"
                 >
                   <div class="col-md-4">
                     <label class="form-label form-label-sm">Klassifikation</label>
                     <select
                       v-model="choice.classification"
-                      class="form-select form-select-sm"
+                      class="form-select form-select-sm concept-input"
                     >
                       <option
                         value=""
@@ -373,7 +375,8 @@
                     <label class="form-label form-label-sm">Wertname</label>
                     <input
                       v-model="choice.classificationChoice"
-                      class="form-control form-control-sm"
+                      class="form-control form-control-sm concept-input"
+                      data-concept-kind="classification_choice"
                       placeholder="z. B. Größe_mm"
                     />
                   </div>
@@ -381,7 +384,8 @@
                     <label class="form-label form-label-sm">Zusatzfeld</label>
                     <input
                       v-model="choice.descriptorName"
-                      class="form-control form-control-sm"
+                      class="form-control form-control-sm concept-input"
+                      data-concept-kind="descriptor"
                       placeholder="optional"
                     />
                   </div>
@@ -389,7 +393,8 @@
                     <label class="form-label form-label-sm">Wert</label>
                     <input
                       v-model="choice.descriptorValue"
-                      class="form-control form-control-sm"
+                      class="form-control form-control-sm concept-input"
+                      data-concept-kind="descriptor"
                       placeholder="optional"
                     />
                   </div>
@@ -676,7 +681,7 @@
           id="study-package-title"
           class="mb-0"
         >
-          Studienpaket und config.yaml
+          Berichtsvorlagenpaket und config.yaml
         </h6>
       </div>
       <div class="card-body">
@@ -740,7 +745,7 @@
             :disabled="!packagePreview"
             @click="downloadPackage"
           >
-            Studienpaket herunterladen
+            Berichtsvorlagenpaket herunterladen
           </button>
         </div>
         <p class="small text-muted mt-2">
@@ -1561,7 +1566,7 @@ async function previewPackage(): Promise<void> {
       packagePreview.value = result
   } catch (error: unknown) {
     if (generation === packageDraftGeneration && isBuilderRequestIdentityCurrent(identity)) {
-      setError(reportingApiErrorMessage(error, 'Studienpaket konnte nicht erzeugt werden.'))
+      setError(reportingApiErrorMessage(error, 'Berichtsvorlagenpaket konnte nicht erzeugt werden.'))
     }
   } finally {
     packageLoading.value = false

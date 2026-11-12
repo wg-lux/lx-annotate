@@ -290,7 +290,7 @@
               class="settings-summary__value"
               data-test="summary-terminology"
             >
-              {{ terminology.activeBundleLabel }}
+              {{ registryActiveBundleLabel }}
             </dd>
           </div>
         </dl>
@@ -423,7 +423,7 @@
         <div class="backup-summary terminology-summary">
           <div class="backup-stat">
             <span class="backup-stat__label">Aktiv</span>
-            <strong class="backup-stat__value">{{ terminology.activeBundleLabel }}</strong>
+            <strong class="backup-stat__value">{{ registryActiveBundleLabel }}</strong>
           </div>
           <div class="backup-stat">
             <span class="backup-stat__label">Governance</span>
@@ -814,8 +814,16 @@ const terminologyOptionLabel = computed(() =>
       : 'Keine Pakete im Register'
 )
 const terminologyRegistryLabel = computed(() =>
-  terminology.activeBundle ? 'Verifiziertes Register' : 'Nicht bereit'
+  terminology.registryActiveBundle ? 'Verifiziertes Register' : 'Nicht bereit'
 )
+const registryActiveBundleLabel = computed(() => {
+  const bundle = terminology.registryActiveBundle
+  return bundle ? `${bundle.moduleName} · ${bundle.version}` : 'Keine aktive Terminologie'
+})
+const registryActiveBundleKey = computed(() => {
+  const bundle = terminology.registryActiveBundle
+  return bundle ? terminology.bundleKey(bundle) : ''
+})
 const terminologyLoadLabel = computed(() =>
   terminology.selecting ? 'Terminologie wird geladen…' : 'Terminologie laden'
 )
@@ -972,7 +980,7 @@ const terminologyStatusMessage = computed(() => {
     )
     return `Terminologie aktiviert: ${String(total)} Einträge geladen.`
   }
-  if (!terminology.activeBundle) {
+  if (!terminology.registryActiveBundle) {
     return 'Noch kein Terminologiepaket aktiv. Annotationen können unabhängig davon fortgesetzt werden.'
   }
   return ''
@@ -1069,7 +1077,7 @@ async function loadTerminologyBundles() {
   try {
     await terminology.loadBundles()
     selectedTerminologyKey.value =
-      terminology.activeBundleKey ||
+      registryActiveBundleKey.value ||
       (terminology.filteredBundles[0] ? terminology.bundleKey(terminology.filteredBundles[0]) : '')
   } catch (error) {
     logger.error('terminology-load-failed', error)
@@ -1092,7 +1100,7 @@ async function activateTerminologyBundle() {
 
   try {
     await terminology.selectBundle(bundle)
-    selectedTerminologyKey.value = terminology.activeBundleKey
+    selectedTerminologyKey.value = registryActiveBundleKey.value
     toast.success({ text: 'Terminologiepaket geladen.' })
   } catch (error) {
     logger.error('terminology-activation-failed', error)
@@ -1108,7 +1116,7 @@ async function importTerminologyFolder(event: Event) {
 
   try {
     const result = await terminology.importBundleFolders(files)
-    selectedTerminologyKey.value = terminology.activeBundleKey
+    selectedTerminologyKey.value = registryActiveBundleKey.value
     const message = { text: terminologyBatchImportMessage(result) }
     if (result.failures.length) {
       toast.warning(message)
@@ -1131,7 +1139,7 @@ async function importTerminologyZip(event: Event) {
 
   try {
     const result = await terminology.importBundles(files)
-    selectedTerminologyKey.value = terminology.activeBundleKey
+    selectedTerminologyKey.value = registryActiveBundleKey.value
     const message = { text: terminologyBatchImportMessage(result) }
     if (result.failures.length) {
       toast.warning(message)

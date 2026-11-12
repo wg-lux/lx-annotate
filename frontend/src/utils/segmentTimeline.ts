@@ -26,6 +26,21 @@ export interface SegmentTimestampPayload {
   end_time: number
 }
 
+/** Validate a presentation timestamp without coercing absent values to zero. */
+export function requirePresentationTimestamp(value: unknown): number {
+  if (typeof value !== 'number' || !Number.isFinite(value) || value < 0) {
+    throw new RangeError('Presentation timestamp must be finite and non-negative')
+  }
+  return value
+}
+
+export function requireFrameOffset(offset: number): number {
+  if (!Number.isSafeInteger(offset)) {
+    throw new RangeError('Frame offset must be a safe integer')
+  }
+  return offset
+}
+
 /**
  * Validate media timestamps without deriving or snapping them through FPS.
  * The backend owns the PTS-to-frame mapping and returns canonical boundaries.
@@ -70,13 +85,10 @@ function requireFrameBoundary(value: unknown, field: string): VideoFrameBoundary
     throw new TypeError(`${field} frame boundary is missing`)
   }
   const record = value as Record<string, unknown>
-  const frameNumber = Number(record.frameNumber)
-  const timestamp = Number(record.timestamp)
-  if (!Number.isInteger(frameNumber) || frameNumber < 0) {
+  const frameNumber = record.frameNumber
+  const timestamp = requirePresentationTimestamp(record.timestamp)
+  if (typeof frameNumber !== 'number' || !Number.isSafeInteger(frameNumber) || frameNumber < 0) {
     throw new TypeError(`${field} frame number is invalid`)
-  }
-  if (!Number.isFinite(timestamp) || timestamp < 0) {
-    throw new TypeError(`${field} frame timestamp is invalid`)
   }
   return { frameNumber, timestamp }
 }
@@ -122,18 +134,14 @@ function requireCurrentInWindow(current: VideoFrameBoundary, frames: VideoFrameB
 
 function requireAdjacentBoundary(
   adjacent: VideoFrameBoundary | null,
-  current: VideoFrameBoundary,
+  neighborhood: Pick<VideoFrameNeighborhood, 'current' | 'frames'>,
   direction: FrameStepDirection
 ): void {
-  if (!adjacent) {
-    return
-  }
-  const expectedFrameNumber = current.frameNumber + direction
-  const hasInvalidTimestamp =
-    direction === -1
-      ? adjacent.timestamp >= current.timestamp
-      : adjacent.timestamp <= current.timestamp
-  if (adjacent.frameNumber !== expectedFrameNumber || hasInvalidTimestamp) {
+  const expected = getFrameOffsetBoundary(neighborhood, direction)
+  if (
+    adjacent?.frameNumber !== expected?.frameNumber ||
+    adjacent?.timestamp !== expected?.timestamp
+  ) {
     const label = direction === -1 ? 'Previous' : 'Next'
     throw new TypeError(`${label} frame boundary is inconsistent`)
   }
@@ -145,15 +153,11 @@ export function parseVideoFrameNeighborhood(value: unknown): VideoFrameNeighborh
     throw new TypeError('Frame neighborhood response is invalid')
   }
   const record = value as Record<string, unknown>
-  const videoId = Number(record.videoId)
-  const requestedTimestamp = Number(record.requestedTimestamp)
-  if (!Number.isInteger(videoId) || videoId <= 0) {
+  const videoId = record.videoId
+  const requestedTimestamp = requirePresentationTimestamp(record.requestedTimestamp)
+  if (typeof videoId !== 'number' || !Number.isSafeInteger(videoId) || videoId <= 0) {
     throw new TypeError('Frame neighborhood video ID is invalid')
   }
-  if (!Number.isFinite(requestedTimestamp) || requestedTimestamp < 0) {
-    throw new TypeError('Requested frame timestamp is invalid')
-  }
-
   const timelineVersion = requireTimelineVersion(record.timelineVersion)
   const timestampMapping = requireTimestampMapping(record.timestampMapping)
   const current = requireFrameBoundary(record.current, 'Current')
@@ -162,8 +166,8 @@ export function parseVideoFrameNeighborhood(value: unknown): VideoFrameNeighborh
   const next = record.next == null ? null : requireFrameBoundary(record.next, 'Next')
   const frames = requireFrameWindow(record.frames)
   requireCurrentInWindow(current, frames)
-  requireAdjacentBoundary(previous, current, -1)
-  requireAdjacentBoundary(next, current, 1)
+  requireAdjacentBoundary(previous, { current, frames }, -1)
+  requireAdjacentBoundary(next, { current, frames }, 1)
 
   return {
     videoId,
@@ -177,11 +181,23 @@ export function parseVideoFrameNeighborhood(value: unknown): VideoFrameNeighborh
   }
 }
 
+/** Select by ordinal offset, then return the backend's unchanged timestamp. */
+export function getFrameOffsetBoundary(
+  neighborhood: Pick<VideoFrameNeighborhood, 'current' | 'frames'>,
+  offset: number
+): VideoFrameBoundary | null {
+  const targetFrameNumber = neighborhood.current.frameNumber + requireFrameOffset(offset)
+  if (!Number.isSafeInteger(targetFrameNumber)) {
+    throw new RangeError('Destination frame number exceeds the safe integer range')
+  }
+  return neighborhood.frames.find((frame) => frame.frameNumber === targetFrameNumber) ?? null
+}
+
 export function getAdjacentFrameBoundary(
   neighborhood: VideoFrameNeighborhood,
   direction: FrameStepDirection
 ): VideoFrameBoundary | null {
-  return direction === -1 ? neighborhood.previous : neighborhood.next
+  return getFrameOffsetBoundary(neighborhood, direction)
 }
 
 export function getAdjacentFrameTimestamp(

@@ -20,11 +20,13 @@ The goal of this page is simple:
 
 ## Where This Page Is Used
 
-`TemplateRequirementsPage` is a page inside the reporting workflow shell:
+Template selection is part of the reporting workflow shell:
 
 - Shell component: `frontend/src/views/reporting/ReportingShell.vue`
-- Page component: `frontend/src/views/reporting/TemplateRequirementsPage.vue`
-- Route: `/reporting/:patient_examination_id/template-requirements`
+- Setup component: `frontend/src/components/Reporting/ReportingTemplatePicker.vue`
+- Setup route: `/reporting/case-setup`
+- Legacy route `/reporting/:patient_examination_id/template-requirements` redirects
+  to the examination's findings page.
 
 This means it is part of the guided multi-step reporting process, not a standalone page.
 
@@ -46,8 +48,42 @@ records alongside findings through the existing examination-revision API.
 This is an explicit snapshot: later medication changes do not alter completed
 revisions. The shell also exposes this page as **Untersuchungsfassungen**.
 
+**Entwurf aus gespeicherten Angaben erstellen** needs no manually entered title:
+an empty title uses **Untersuchungsfassung**. Reports, video and annotation tracks
+remain optional. The examination must belong to the selected authorized open case;
+errors remain visible and the action can be retried.
+
 The canonical persistence contracts are EndoReg's `docs/medical_ledger_contract.md`
 and `docs/case_graph_persistence.md`.
+
+## Template Discovery And Terminology Versions
+
+Owner: lx-annotate reporting frontend maintainers.
+
+During examination setup, the reporting shell discovers usable report templates
+across registered packages, filtered by the selected examination. Choose the
+template first, then the exact package/version providing it. Packages without
+usable templates and versions that fail to load are shown separately, so staff
+do not need to activate every terminology package to inspect its contents.
+
+A concept-only terminology package does not necessarily ship a report template.
+A template's own version and its containing knowledge-base version are separate
+identities; choosing an arbitrary terminology version cannot make a template
+compatible with it. Only published templates passing the production readiness
+compiler appear as clinical choices. An empty result or load error requires an
+explicitly provisioned usable package, rather than a substituted template.
+
+Existing examinations retain their knowledge-base identity. Their template
+selector loads templates within that pinned context; selecting another package
+requires a new examination. Discovery does not change the active terminology
+registry. The read contract is `GET /dtypes-api/terminology/report-templates`;
+template loading continues to use exact module/version routes.
+
+Standalone study setup documents describe datasets, cohorts and analyses. They
+are distinct from both report templates and clinical terminology. Their resource
+contracts are recorded in `lx-data-models/lx_dtypes/data/definitions.yml`; current
+study documents live under `data/study_metadata`, reporting records under
+`data/report_templates`, and concepts under `data/terminology`.
 
 ## Publication And Runtime Visibility
 
@@ -70,7 +106,7 @@ writing into `site-packages` at runtime. To author or change lifecycle state,
 first import an editable terminology bundle so the API can resolve one explicit,
 writable module root and version.
 
-## Authoring A Portable Study Draft
+## Authoring A Portable Report-Template Package
 
 In `ReportTemplateBuilderPage`, construct sections and findings in the draft editor.
 Enable a finding rule to require its presence, forbid it, or make classifications
@@ -78,7 +114,7 @@ conditional. For `in` and `not_in`, enter one canonical choice identifier per li
 Requirement chips can be removed. Keep conditionally required classifications optional
 in the finding's unconditional classification list.
 
-The **Studienpaket und config.yaml** panel accepts a new package name, its version,
+The **Berichtsvorlagenpaket und config.yaml** panel accepts a new package name, its version,
 and additional dependencies. The source terminology module is always included.
 **Paketdateien erzeugen** renders `config.yaml`, `report_templates.yml`, and
 `validators.yml` using the backend's shared record builder. Inspect those previews,
@@ -135,16 +171,17 @@ The page has two main blocks.
 
 This block lets you:
 
-- Choose the knowledge-base module (`KB module`)
+- Choose a published template and its providing package/version during setup
 - See the current examination
 - Load templates for that examination
 - Select one template from the dropdown
 - See a summary of sections and validator counts
 
-For clinical onboarding, a default training example is available:
-
-- Module: `report_template_examples`
-- Example template for colonoscopy: `colonoscopy_training_basic`
+The installed catalog includes reporting packages such as `dgvs_reporting`,
+`mst_3_0`, `star_upper_gi`, and retained `coloreg` versions. Actual choices depend
+on registration, examination, publication and readiness. The source-only
+`report_template_examples` resources are not automatically registered by current
+catalog hydration.
 
 ### 2. Template & Requirement Sets
 
@@ -179,9 +216,9 @@ Use this sequence for training sessions.
 1. Open a reporting case via deep link, for example:
    `/reporting/<patient_examination_id>/template-requirements`
 2. Confirm the displayed `PatientExamination-ID` is correct.
-3. In **Template Selection**, keep module `report_template_examples` (for training) or switch to your production module.
-4. Click **Templates for examination load**.
-5. Select a template from the dropdown.
+3. For a new examination, choose the intended template in **Case Setup**.
+4. Choose its exact providing package/version before creating the examination.
+5. For an existing examination, select a template within its pinned context.
 6. In **Template & Requirement Sets**, verify that requirement sets are shown.
 7. Select relevant sets (switches on the right side).
 8. Click recompute if needed.
@@ -211,7 +248,8 @@ The reporting process is designed as a sequence inside `ReportingShell`.
 
 1. Select patient.
 2. Select examination.
-3. Start patient examination and lookup session.
+3. Choose a report template and its providing package/version, then start the
+   patient examination and lookup session.
 4. Confirm that both fields are populated:
    `PatientExamination-ID` and `Lookup-Token`.
 
@@ -357,7 +395,7 @@ This reduces manual setup and makes training demos reliable.
 
 ### Template Block
 
-- `KB module`: Source module for templates.
+- `Terminology package and version`: Exact source identity providing the template.
 - `Examination`: Current case examination (read-only).
 - `Template`: Select template for this case.
 - `Templates for examination load`: Refreshes available templates.
@@ -452,9 +490,10 @@ Possible causes:
 
 What to do:
 
-1. Set module to `report_template_examples`.
-2. Reload templates.
-3. Verify template `colonoscopy_training_basic` appears.
+1. In examination setup, inspect the template catalog for the examination.
+2. Choose a package/version that lists the intended published template.
+3. Review any package load error. If none provides a usable template, ask the
+   terminology administrator to provision an approved reporting package.
 
 ### Problem: "0 set(s)" and "No requirement sets found"
 
@@ -540,4 +579,4 @@ patient, case, examination, and terminology context before they are rendered.
 - `frontend/src/composables/reporting/useReportTemplates.ts`
 - `frontend/src/composables/reporting/useLookupActions.ts`
 - `frontend/src/stores/reportingFlowStore.ts`
-- `lx-data-models/lx_dtypes/data/report_template_examples/report_templates.yaml`
+- `lx-data-models/lx_dtypes/data/definitions.yml`

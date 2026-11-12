@@ -33,6 +33,21 @@ def _random_key() -> str:
     return base64.urlsafe_b64encode(os.urandom(32)).decode("ascii")
 
 
+def test_master_key_fixture_isolates_inherited_credentials(monkeypatch, request):
+    monkeypatch.setenv("LX_ANNOTATE_MASTER_KEY", "invalid-inherited-key")
+    monkeypatch.setenv("LX_ANNOTATE_MASTER_KEY_FILE", "/unavailable/host.key")
+    monkeypatch.setenv("LX_ANNOTATE_MASTER_KEYRING_FILE", "/unavailable/keyring.yml")
+
+    key = request.getfixturevalue("master_key")
+
+    assert load_master_key() == key
+    assert "LX_ANNOTATE_MASTER_KEY" not in os.environ
+    assert "LX_ANNOTATE_MASTER_KEYRING_FILE" not in os.environ
+    assert (
+        Path(os.environ["LX_ANNOTATE_MASTER_KEY_FILE"]).stat().st_mode & 0o777 == 0o600
+    )
+
+
 def test_encrypted_storage_round_trips_large_payload(tmp_path, master_key):  # noqa: ARG001
     storage = EncryptedStorage(
         location=str(tmp_path),

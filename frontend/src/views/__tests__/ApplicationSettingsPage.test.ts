@@ -25,6 +25,12 @@ const hoisted = vi.hoisted(() => ({
         isActive: true
       }
     ],
+    registryActiveBundle: {
+      moduleName: 'editor_bundle',
+      version: '2026.04.30',
+      medicalField: 'gastroenterology',
+      isActive: true
+    },
     activeBundle: {
       moduleName: 'editor_bundle',
       version: '2026.04.30',
@@ -101,6 +107,8 @@ vi.mock('@/stores/terminologyStore', () => ({
 describe('ApplicationSettingsPage', () => {
   beforeEach(() => {
     vi.clearAllMocks()
+    hoisted.terminologyStore.activeBundle = hoisted.terminologyStore.registryActiveBundle
+    hoisted.terminologyStore.activeBundleLabel = 'editor_bundle · 2026.04.30'
     hoisted.terminologyStore.loadBundles.mockResolvedValue(undefined)
     hoisted.terminologyStore.selectBundle.mockResolvedValue({
       ok: true,
@@ -279,6 +287,19 @@ describe('ApplicationSettingsPage', () => {
       error: null,
       stdout: ''
     })
+  })
+
+  it('shows the registry identity when reporting uses another package', async () => {
+    hoisted.terminologyStore.activeBundle = {
+      ...hoisted.terminologyStore.registryActiveBundle,
+      moduleName: 'reporting_only'
+    }
+    hoisted.terminologyStore.activeBundleLabel = 'reporting_only · 2026.04.30'
+    const wrapper = mount(ApplicationSettingsPage)
+    await flushPromises()
+    expect(wrapper.text()).toContain('editor_bundle · 2026.04.30')
+    expect(wrapper.text()).not.toContain('reporting_only')
+    expect(hoisted.terminologyStore.selectBundle).not.toHaveBeenCalled()
   })
 
   it('loads the current defaults and saves updated selections', async () => {

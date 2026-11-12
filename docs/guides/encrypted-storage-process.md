@@ -6,7 +6,8 @@ repair the managed storage tree.
 
 ## Scope
 
-This guide is about local managed storage implemented by:
+Local managed storage is owned by `endoreg_db.utils.encryption`. LX-Annotate
+retains these compatibility import paths:
 
 - `lx_annotate.storage.encrypted.EncryptedStorage`
 - `lx_annotate.storage.encryption`
@@ -34,13 +35,49 @@ or transmitted over the network.
 
 `EncryptedStorage` resolves its master key at initialization time.
 
-- `LX_ANNOTATE_MASTER_KEY` may contain the key directly.
-- `LX_ANNOTATE_MASTER_KEY_FILE` may point to a file containing the key.
+- `LX_ANNOTATE_MASTER_KEY_FILE` points to a private file containing the key.
+- `LX_ANNOTATE_MASTER_KEYRING_FILE` selects a private active/retiring key manifest
+  and takes precedence over the single-file handle. Retiring keys support reads;
+  new writes use the active key.
+- Secret files must have absolute paths, be regular non-symlink files, have no
+  group/world permissions, and belong to root or the service user.
+- Inline `LX_ANNOTATE_MASTER_KEY` is restricted to explicit test profiles
+  recognized by the backend. An unauthorized inline value is rejected even if
+  a file or keyring is also configured. `TESTING=True` does not grant permission.
 - The key material must be urlsafe-base64 encoded.
 - After decoding, the raw key length must be 16, 24, or 32 bytes for AES-GCM.
 
-If neither variable is set, storage initialization fails closed with a runtime
-error. The application does not generate a fallback key.
+If no valid key is configured, storage initialization fails closed. The
+application does not generate a fallback key. Identity hashing uses a separate
+`DJANGO_SALT`/identity keyring; center identifiers and network authentication
+secrets are not media encryption keys. See [secret rotation](secret-rotation.md)
+for the managed keyring contract.
+
+## Test Environment Contract
+
+Run backend tests through `devenv shell -- python -m pytest` (or `make test`) so
+native dependencies are available. Upload integration tests require both
+`python-magic` and native `libmagic`; content detection precedes center validation.
+A MIME detection failure does not establish whether center authorization works.
+
+Tests that need encrypted storage use the shared `master_key` fixture. It creates
+a disposable private key file, isolates inherited media key handles, and removes
+the file after the test. Do not set inline keys at module import time: this leaks
+configuration across test collection and relies on backend profile naming.
+The test settings isolate host identity and media credentials before importing
+base settings. Production credentials must never be used by test fixtures.
+
+General test settings use `FileSystemStorage`; tests of protected artifacts must
+explicitly select `EncryptedStorage`. Verify ciphertext at rest, authenticated
+reads, wrong/missing-key and tamper rejection, and scoped plaintext cleanup on
+success and consumer failure. Plaintext consumers must use storage reads or
+`materialized_plaintext_field_file`, never a raw `FileField.path`.
+
+Center-scoped upload tests must create persisted centers with stable keys and
+real user-to-center assignments. Hub uploads require authentication and an
+explicit `center_key`; `center_name` alone is insufficient. Cover authorized
+uploads, unknown keys, missing declarations, cross-center denial and status
+visibility without replacing the authorization resolver with a mock.
 
 ## On-Disk Format
 

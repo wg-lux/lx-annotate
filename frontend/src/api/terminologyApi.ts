@@ -18,6 +18,35 @@ export type TerminologyBundleListResponse = {
   bundles: TerminologyBundleVersion[]
 }
 
+export type TerminologyReportTemplate = {
+  name: string
+  version: string | null
+  examination: string
+  nameDe: string | null
+  nameEn: string | null
+}
+
+export type TerminologyReportTemplateBundle = TerminologyBundleVersion & {
+  templates: TerminologyReportTemplate[]
+  error: string | null
+}
+
+export type TerminologyReportTemplateChoice = {
+  moduleName: string
+  version: string
+  template: TerminologyReportTemplate
+}
+
+export async function fetchTerminologyReportTemplates(
+  examination: string
+): Promise<{ revision: string; bundles: TerminologyReportTemplateBundle[] }> {
+  const response = await axiosInstance.get<{
+    revision: string
+    bundles: TerminologyReportTemplateBundle[]
+  }>(`${TERMINOLOGY_BASE}/report-templates`, { params: { examination } })
+  return response.data
+}
+
 export type SelectTerminologyBundlePayload = {
   moduleName: string
   version: string

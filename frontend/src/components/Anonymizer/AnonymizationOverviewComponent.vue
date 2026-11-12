@@ -39,6 +39,7 @@
         </div>
       </div>
       <div class="card-body">
+        <BrowserUploadPanel @accepted="refreshOverview" />
         <!-- Error State -->
         <div
           v-if="anonymizationStore.error"
@@ -79,8 +80,7 @@
           </div>
           <h5 class="text-muted">Keine Dateien vorhanden</h5>
           <p class="text-muted mb-4">
-            Laden Sie Videos oder PDFs in den <code>data</code>-Ordner oder den
-            <code>import</code>-Ordner, um mit der Anonymisierung zu beginnen.
+            Laden Sie Videos oder PDF-Berichte über das Upload-Formular hoch, um mit der Anonymisierung zu beginnen.
           </p>
         </div>
 
@@ -308,6 +308,7 @@
 </template>
 
 <script setup lang="ts">
+import BrowserUploadPanel from './BrowserUploadPanel.vue'
 import HubRecoveryReturnLink from '@/components/Export/HubRecoveryReturnLink.vue'
 import { ref, computed, nextTick, onMounted, onUnmounted, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'

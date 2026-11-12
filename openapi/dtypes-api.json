@@ -2,6 +2,7 @@
   "components": {
     "schemas": {
       "BuildReportTemplatePackageRequest": {
+        "additionalProperties": false,
         "properties": {
           "depends_on": {
             "items": {
@@ -75,6 +76,7 @@
         "type": "object"
       },
       "ImportTerminologyBundleResponse": {
+        "additionalProperties": false,
         "properties": {
           "counts": {
             "additionalProperties": {
@@ -1073,6 +1075,7 @@
         "type": "object"
       },
       "ReportTemplateBuilderClassification": {
+        "additionalProperties": false,
         "properties": {
           "classification": {
             "minLength": 1,
@@ -1092,6 +1095,7 @@
         "type": "object"
       },
       "ReportTemplateBuilderField": {
+        "additionalProperties": false,
         "properties": {
           "key": {
             "minLength": 1,
@@ -1126,6 +1130,7 @@
         "type": "object"
       },
       "ReportTemplateBuilderFinding": {
+        "additionalProperties": false,
         "properties": {
           "classifications": {
             "items": {
@@ -1164,6 +1169,7 @@
         "type": "object"
       },
       "ReportTemplateBuilderFindingValidator": {
+        "additionalProperties": false,
         "properties": {
           "condition": {
             "allOf": [
@@ -1252,6 +1258,7 @@
         "type": "object"
       },
       "ReportTemplateBuilderValidatorCondition": {
+        "additionalProperties": false,
         "properties": {
           "classification": {
             "default": "",
@@ -1301,7 +1308,137 @@
         "title": "ReportTemplateBuilderValidatorCondition",
         "type": "object"
       },
+      "ReportTemplateCatalogBundle": {
+        "additionalProperties": false,
+        "properties": {
+          "error": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Error"
+          },
+          "is_active": {
+            "default": false,
+            "title": "Is Active",
+            "type": "boolean"
+          },
+          "medical_field": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Medical Field"
+          },
+          "module_name": {
+            "title": "Module Name",
+            "type": "string"
+          },
+          "templates": {
+            "items": {
+              "$ref": "#/components/schemas/ReportTemplateCatalogTemplate"
+            },
+            "title": "Templates",
+            "type": "array"
+          },
+          "version": {
+            "title": "Version",
+            "type": "string"
+          }
+        },
+        "required": [
+          "module_name",
+          "version",
+          "templates"
+        ],
+        "title": "ReportTemplateCatalogBundle",
+        "type": "object"
+      },
+      "ReportTemplateCatalogResponse": {
+        "additionalProperties": false,
+        "properties": {
+          "bundles": {
+            "items": {
+              "$ref": "#/components/schemas/ReportTemplateCatalogBundle"
+            },
+            "title": "Bundles",
+            "type": "array"
+          },
+          "revision": {
+            "title": "Revision",
+            "type": "string"
+          }
+        },
+        "required": [
+          "revision",
+          "bundles"
+        ],
+        "title": "ReportTemplateCatalogResponse",
+        "type": "object"
+      },
+      "ReportTemplateCatalogTemplate": {
+        "additionalProperties": false,
+        "properties": {
+          "examination": {
+            "title": "Examination",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "name_de": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Name De"
+          },
+          "name_en": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Name En"
+          },
+          "version": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Version"
+          }
+        },
+        "required": [
+          "name",
+          "version",
+          "examination"
+        ],
+        "title": "ReportTemplateCatalogTemplate",
+        "type": "object"
+      },
       "SaveReportTemplateRequest": {
+        "additionalProperties": false,
         "properties": {
           "description": {
             "default": "",
@@ -1352,6 +1489,7 @@
         "type": "object"
       },
       "SelectTerminologyBundleRequest": {
+        "additionalProperties": false,
         "properties": {
           "expected_revision": {
             "pattern": "^sha256:[0-9a-f]{64}$",
@@ -1376,6 +1514,7 @@
         "type": "object"
       },
       "SelectTerminologyBundleResponse": {
+        "additionalProperties": false,
         "properties": {
           "active": {
             "$ref": "#/components/schemas/TerminologyBundleVersion"
@@ -1406,6 +1545,7 @@
         "type": "object"
       },
       "TerminologyBundleListResponse": {
+        "additionalProperties": false,
         "properties": {
           "active": {
             "anyOf": [
@@ -1438,6 +1578,7 @@
         "type": "object"
       },
       "TerminologyBundleVersion": {
+        "additionalProperties": false,
         "properties": {
           "is_active": {
             "default": false,
@@ -2784,6 +2925,42 @@
           }
         },
         "summary": "Export Terminology Bundle Fhir"
+      }
+    },
+    "/dtypes-api/terminology/report-templates": {
+      "get": {
+        "operationId": "lx_dtypes_django_api_terminology_routes_list_report_template_catalog",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "examination",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Examination"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReportTemplateCatalogResponse"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "summary": "List Report Template Catalog"
       }
     },
     "/dtypes-api/validators/{module_name}/{validator_kind}/{validator_name}/validate": {

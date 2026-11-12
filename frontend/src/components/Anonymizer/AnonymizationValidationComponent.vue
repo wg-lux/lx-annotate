@@ -689,22 +689,6 @@
                       <i class="ni ni-button-play me-1"></i>
                       Alle pausieren
                     </button>
-                    <button
-                      class="btn btn-outline-info btn-sm ms-2"
-                      :disabled="isValidatingVideo"
-                      @click="validateVideoForSegmentAnnotation"
-                    >
-                      <span
-                        v-if="isValidatingVideo"
-                        class="spinner-border spinner-border-sm me-1"
-                        role="status"
-                      ></span>
-                      <i
-                        v-else
-                        class="ni ni-check-bold me-1"
-                      ></i>
-                      Segment-Annotation prüfen
-                    </button>
                     <RouterLink
                       class="btn btn-outline-danger btn-sm ms-2"
                       :to="phiRegionFrameAnnotationRoute"
@@ -712,75 +696,6 @@
                     >
                       Patienteninformationen-Boxen annotieren
                     </RouterLink>
-                  </div>
-
-                  <!-- Outside Timeline Component for Segment Validation -->
-                  <div
-                    v-if="shouldShowOutsideTimeline && currentItem"
-                    class="outside-timeline-container mt-4"
-                  >
-                    <div class="card border-warning">
-                      <div class="card-header bg-warning bg-opacity-10">
-                        <div class="d-flex justify-content-between align-items-center">
-                          <div>
-                            <h6 class="mb-0 text-warning">
-                              <i class="ni ni-user-run me-2"></i>
-                              Segmente zur Entfernung - Video ID: {{ currentItem.id }}
-                            </h6>
-                            <small class="text-muted">
-                              Diese Segmente wurden als "outside" klassifiziert und sollten aus dem
-                              Video entfernt werden.
-                            </small>
-                          </div>
-                          <!-- Phase 3.1: Validation Progress Indicator -->
-                          <div class="text-end">
-                            <div class="badge bg-warning text-dark fs-6">
-                              {{ outsideSegmentsValidated }} / {{ totalOutsideSegments }}
-                            </div>
-                            <div class="progress validation-progress mt-2">
-                              <div
-                                class="progress-bar bg-success"
-                                role="progressbar"
-                                :style="{ width: validationProgressPercent + '%' }"
-                                :aria-valuenow="outsideSegmentsValidated"
-                                :aria-valuemin="0"
-                                :aria-valuemax="totalOutsideSegments"
-                              ></div>
-                            </div>
-                            <small class="text-muted"
-                              >{{ validationProgressPercent }}% validiert</small
-                            >
-                          </div>
-                        </div>
-                      </div>
-                      <div class="card-body">
-                        <OutsideTimelineComponent
-                          :video-id="currentItem.id"
-                          @segment-validated="onSegmentValidated"
-                          @validation-complete="onOutsideValidationComplete"
-                        />
-                      </div>
-                    </div>
-                  </div>
-
-                  <!-- Video Validation Status -->
-                  <div
-                    v-if="videoValidationStatus"
-                    class="alert mt-3"
-                    :class="videoValidationStatus.class"
-                  >
-                    <i
-                      :class="videoValidationStatus.icon"
-                      class="me-2"
-                    ></i>
-                    <strong>{{ videoValidationStatus.title }}:</strong>
-                    {{ videoValidationStatus.message }}
-                    <div
-                      v-if="videoValidationStatus.details"
-                      class="mt-2"
-                    >
-                      <small>{{ videoValidationStatus.details }}</small>
-                    </div>
                   </div>
                 </div>
 
@@ -971,11 +886,9 @@ import FindingSuggestionReview from './FindingSuggestionReview.vue'
 import { ref, computed, watch, onMounted, onBeforeUnmount } from 'vue'
 import { useRouter } from 'vue-router'
 import { useAnonymizationStore, type SensitiveMeta } from '@/stores/anonymizationStore'
-import { useVideoStore } from '@/stores/videoStore'
 import { useToastStore } from '@/stores/toastStore'
 import { useMediaTypeStore, type MediaScope } from '@/stores/mediaTypeStore'
 import { useAuthKcStore } from '@/stores/auth_kc'
-import OutsideTimelineComponent from '@/components/Anonymizer/OutsideSegmentComponent.vue'
 import { DateConverter, DateValidator } from '@/utils/dateHelpers'
 import { useAuthenticatedVideoStream } from '@/composables/useAuthenticatedVideoStream'
 import { buildPdfStreamUrl, buildVideoHlsPlaylistUrl } from '@/utils/mediaUrls'
@@ -1015,7 +928,6 @@ const PHI_REGION_LABEL_NAME = 'sensitive_region'
 
 // Store references
 const anonymizationStore = useAnonymizationStore()
-const videoStore = useVideoStore()
 const authStore = useAuthKcStore()
 const validation_drafts = useAnonymizationValidationDraftStore()
 // const pdfStore = usePdfStore();
@@ -1285,19 +1197,6 @@ const examDateErrorMessage = ref<string>('')
 const dobDisplayFormat = ref<string>('')
 const examDateDisplayFormat = ref<string>('')
 
-// ✅ NEW: Video validation state for segment annotation
-const isValidatingVideo = ref(false)
-const shouldShowOutsideTimeline = ref(false)
-const videoValidationStatus = ref<{
-  class: string
-  icon: string
-  title: string
-  message: string
-  details?: string
-} | null>(null)
-const outsideSegmentsValidated = ref(0)
-const totalOutsideSegments = ref(0)
-
 // Upload-related state
 const originalUrl = ref('')
 const processedUrl = ref('')
@@ -1455,20 +1354,8 @@ const hasValidPatientExaminationSelection = computed(
     selectedPatientExaminationIdForRouting.value !== null
 )
 
-// ============================================================================
-// Phase 3.1: Segment Validation Enforcement
-// ============================================================================
-
-/**
- * Determines if approval is allowed based on validation state.
- * Blocks approval if video has unvalidated outside segments.
- */
 const canApprove = computed(
-  () =>
-    dataOk.value &&
-    hasValidDocumentType.value &&
-    hasValidPatientExaminationSelection.value &&
-    (!isVideo.value || !shouldShowOutsideTimeline.value)
+  () => dataOk.value && hasValidDocumentType.value && hasValidPatientExaminationSelection.value
 )
 
 /**
@@ -1485,15 +1372,6 @@ function invalidPatientFieldLabels(): string[] {
     .map(([, label]) => String(label))
 }
 
-function videoApprovalBlockReason(): string {
-  if (shouldShowOutsideTimeline.value) {
-    const remaining = totalOutsideSegments.value - outsideSegmentsValidated.value
-    return `Bitte validieren Sie zuerst alle Outside-Segmente (${String(remaining)} verbleibend)`
-  }
-
-  return ''
-}
-
 const approvalBlockReason = computed(() => {
   const invalidFields = invalidPatientFieldLabels()
   if (invalidFields.length > 0) {
@@ -1508,21 +1386,8 @@ const approvalBlockReason = computed(() => {
     return 'Bitte geben Sie eine gültige PatientExamination-ID ein oder wählen Sie "Automatisch bestimmen".'
   }
 
-  return isVideo.value ? videoApprovalBlockReason() : ''
+  return ''
 })
-
-/**
- * Calculates validation progress percentage for progress bar.
- */
-const validationProgressPercent = computed(() =>
-  totalOutsideSegments.value === 0
-    ? 0
-    : Math.round((outsideSegmentsValidated.value / totalOutsideSegments.value) * 100)
-)
-
-// ============================================================================
-// End Phase 3.1
-// ============================================================================
 
 // Computed
 const currentItem = computed(() => anonymizationStore.current)
@@ -1730,8 +1595,7 @@ const {
 const rawVideoStreamReleased = computed(
   () =>
     anonymizedVideoPlaybackMode.value === 'error' ||
-    (validationVideoId.value !== null &&
-      processedPlayableVideoId.value === validationVideoId.value)
+    (validationVideoId.value !== null && processedPlayableVideoId.value === validationVideoId.value)
 )
 
 const {
@@ -1832,88 +1696,6 @@ const downloadAnonymizedPdf = () => {
 
   window.open(anonymizedPdfDownloadSrc.value, '_blank')
   logger.info('anonymized-pdf-download-opened')
-}
-
-const validateVideoForSegmentAnnotation = async () => {
-  if (!currentItem.value || !isVideo.value) {
-    toast.warning({ text: 'Kein Video zur Validierung ausgewählt.' })
-    return
-  }
-
-  const videoId = currentItem.value.id
-  isValidatingVideo.value = true
-  shouldShowOutsideTimeline.value = false
-  videoValidationStatus.value = null
-
-  try {
-    logger.info('segment-validation-started')
-
-    await videoStore.fetchAllSegments(videoId, true)
-    const outsideSegments = videoStore.allSegments.filter(
-      (segment) => segment.videoID === videoId && segment.label === 'outside'
-    )
-
-    totalOutsideSegments.value = outsideSegments.length
-    outsideSegmentsValidated.value = 0
-
-    if (outsideSegments.length > 0) {
-      shouldShowOutsideTimeline.value = true
-      videoValidationStatus.value = {
-        class: 'alert-warning',
-        icon: 'ni ni-user-run',
-        title: 'Segmentvalidierung erforderlich',
-        message: `${String(outsideSegments.length)} "Outside"-Segmente gefunden, die validiert werden müssen.`,
-        details:
-          'Verwenden Sie die Timeline unten, um die Segmente zu überprüfen und zu bestätigen.'
-      }
-    } else {
-      videoValidationStatus.value = {
-        class: 'alert-success',
-        icon: 'ni ni-check-bold',
-        title: 'Video bereit für Annotation',
-        message: 'Keine "Outside"-Segmente gefunden. Video ist bereit für die Segment-Annotation.',
-        details: `Video ID: ${String(videoId)} - Alle Validierungen bestanden.`
-      }
-    }
-
-    toast.info({ text: `Video ${String(videoId)} validiert` })
-  } catch (error: unknown) {
-    logger.error('segment-validation-failed', error)
-    videoValidationStatus.value = {
-      class: 'alert-danger',
-      icon: 'ni ni-settings-gear-65',
-      title: 'Validierung fehlgeschlagen',
-      message: 'Video konnte nicht für Segment-Annotation validiert werden.',
-      details: getErrorMessage(error, 'Unbekannter Fehler')
-    }
-  } finally {
-    isValidatingVideo.value = false
-  }
-}
-
-const onSegmentValidated = (_segmentId: string | number) => {
-  outsideSegmentsValidated.value++
-  logger.debug('outside-segment-validated', { count: outsideSegmentsValidated.value })
-
-  // Update validation status
-  if (videoValidationStatus.value) {
-    videoValidationStatus.value.message = `Fortschritt: ${String(outsideSegmentsValidated.value)}/${String(totalOutsideSegments.value)} Outside-Segmente validiert.`
-  }
-}
-
-const onOutsideValidationComplete = () => {
-  logger.info('outside-segment-validation-complete')
-  shouldShowOutsideTimeline.value = false
-
-  videoValidationStatus.value = {
-    class: 'alert-success',
-    icon: 'ni ni-check-bold',
-    title: 'Validierung abgeschlossen',
-    message: 'Alle Outside-Segmente wurden erfolgreich validiert.',
-    details: `Video ${String(currentItem.value?.id ?? 'unbekannt')} ist jetzt bereit für die vollständige Segment-Annotation.`
-  }
-
-  toast.success({ text: 'Outside-Segment Validierung abgeschlossen!' })
 }
 
 function convertGender(gender: string | undefined) {
@@ -2038,11 +1820,6 @@ async function fetchPatientExaminationOptions(): Promise<void> {
 }
 
 function resetItemValidationState(): void {
-  shouldShowOutsideTimeline.value = false
-  videoValidationStatus.value = null
-  outsideSegmentsValidated.value = 0
-  totalOutsideSegments.value = 0
-  isValidatingVideo.value = false
   documentTypeTouched.value = false
   patientExaminationLoadError.value = ''
   manualPatientExaminationId.value = ''
@@ -2689,17 +2466,6 @@ function approvalIsBlocked(): boolean {
   return true
 }
 
-function outsideSegmentApprovalIsPending(): boolean {
-  if (!isVideo.value || !shouldShowOutsideTimeline.value) {
-    return false
-  }
-  logger.warn('outside-segments-pending')
-  toast.error({
-    text: 'Bitte validieren Sie zuerst alle Outside-Segmente, bevor Sie das Video bestätigen.'
-  })
-  return true
-}
-
 function approvalContext(): ApprovalContext | null {
   const approvedItem = currentItem.value
   if (!approvedItem) {
@@ -2736,10 +2502,6 @@ const approveItem = async () => {
   editedPatient.value.anonymizedText = editedAnonymizedText.value
 
   if (approvalIsBlocked()) {
-    return
-  }
-
-  if (outsideSegmentApprovalIsPending()) {
     return
   }
 
@@ -2911,11 +2673,6 @@ const processingFileCount = computed(() => anonymizationStore.processingFiles.le
   border-radius: 0.25rem;
 }
 
-.validation-progress {
-  width: 200px;
-  height: 8px;
-}
-
 .correction-badge {
   font-size: 0.6em;
 }
@@ -2936,23 +2693,6 @@ const processingFileCount = computed(() => anonymizationStore.processingFiles.le
 .dual-video-container .video-section.anonymized-video {
   border-color: #198754;
   background-color: #f0fff4;
-}
-
-/* ✅ NEW: Outside Timeline Container Styles */
-.outside-timeline-container {
-  max-height: 400px;
-  overflow-y: auto;
-}
-
-.outside-timeline-container .card {
-  margin-bottom: 0;
-}
-
-.outside-timeline-container .card-header {
-  position: sticky;
-  top: 0;
-  z-index: 10;
-  border-bottom: 2px solid #ffc107;
 }
 
 /* Video validation status styles */

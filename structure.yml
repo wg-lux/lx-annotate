@@ -15,7 +15,7 @@ entrypoints:
     purpose: "Django command entrypoint"
   - name: "developer commands"
     file: "Makefile"
-    purpose: "Test and lint workflows"
+    purpose: "Test, lint and read-only package migration validation workflows"
 dependencies:
   internal: []
   external: ["Django","Vue","endoreg-db","lx-dtypes"]

@@ -79,6 +79,7 @@ describe('Report template draft editor boundary', () => {
 
   it('updates nested condition requirements immutably and rejects duplicates', async () => {
     const original = finding()
+    original.classifications = [{ classification: 'size', required: true }]
     const wrapper = mount(ReportTemplateFindingEditor, {
       props: {
         modelValue: original,
@@ -87,6 +88,8 @@ describe('Report template draft editor boundary', () => {
       }
     })
     const requirementSelect = required(wrapper.findAll('select').at(-1))
+    expect(wrapper.get('[data-concept-kind="finding"]').text()).toContain('Befund')
+    expect(wrapper.get('[data-concept-kind="classification"]').text()).toContain('Klassifikation')
     await requirementSelect.setValue('size')
     expect(wrapper.emitted('update:modelValue')).toBeUndefined()
     await requirementSelect.setValue('location')

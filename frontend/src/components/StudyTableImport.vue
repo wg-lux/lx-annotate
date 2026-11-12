@@ -28,7 +28,7 @@
           :disabled="busy"
           @change="load_mapping"
         >
-          <option value="">Zuordnung auswählen</option>
+          <option value="">Zuordnung auswählen oder unten aus der Tabelle erstellen</option>
           <option
             v-for="mapping in options.mappings"
             :key="mapping.id"
@@ -116,6 +116,10 @@
           :disabled="busy"
           @change="select_table"
         />
+        <StudyTableMappingAssistant
+          :file="source_file"
+          @saved="assisted_mapping_saved"
+        />
         <div class="d-flex gap-2">
           <button
             class="btn btn-outline-primary"
@@ -164,6 +168,7 @@
 <script setup lang="ts">
 import { computed, onMounted, ref, watch } from 'vue'
 import { isAxiosError } from 'axios'
+import StudyTableMappingAssistant from '@/components/StudyTableMappingAssistant.vue'
 import {
   import_study_table,
   list_table_mappings,
@@ -262,6 +267,12 @@ async function save_mapping(): Promise<void> {
   } finally {
     busy.value = false
   }
+}
+
+async function assisted_mapping_saved(id: string): Promise<void> {
+  await refresh_options()
+  mapping_id.value = id
+  await load_mapping()
 }
 
 async function run_import(mode: 'validate' | 'import'): Promise<void> {

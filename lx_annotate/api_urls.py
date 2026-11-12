@@ -58,6 +58,9 @@ from lx_annotate.views.study_cohorts import (
     study_cohort_detail,
     study_cohort_preview,
     study_cohort_statistics,
+    study_cohort_text_approval,
+    study_cohort_text_extraction,
+    study_cohort_text_suggestions,
     study_cohorts,
 )
 from lx_annotate.views.study_export import study_export_options, study_export_xlsx
@@ -107,6 +110,21 @@ urlpatterns = [
         "media/studies/cohorts/<int:cohort_id>/statistics/",
         study_cohort_statistics,
         name="study-cohort-statistics",
+    ),
+    path(
+        "media/studies/cohorts/<int:cohort_id>/text-extraction/",
+        study_cohort_text_extraction,
+        name="study-cohort-text-extraction",
+    ),
+    path(
+        "media/studies/cohorts/<int:cohort_id>/text-extraction/suggestions/",
+        study_cohort_text_suggestions,
+        name="study-cohort-text-suggestions",
+    ),
+    path(
+        "media/studies/cohorts/<int:cohort_id>/text-extraction/approve/",
+        study_cohort_text_approval,
+        name="study-cohort-text-approval",
     ),
     path(
         "media/studies/cohorts/<int:cohort_id>/table-import/",

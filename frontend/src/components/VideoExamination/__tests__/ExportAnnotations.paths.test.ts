@@ -25,6 +25,12 @@ const videoRow = {
   segments: []
 }
 
+const JOB_START = '/endoreg-api/media/videos/export-annotated/jobs/start/'
+
+function queuedJob(outputDir: string) {
+  return { id: 'job-1', status: 'queued', outputDir, result: null, error: '' }
+}
+
 function listResponse(row: object) {
   api.get.mockImplementation((url: string) =>
     Promise.resolve({ data: url.endsWith('/media/videos/') ? [row] : [] })
@@ -41,31 +47,85 @@ describe('per-video export path boundary', () => {
   })
   afterEach(() => vi.unstubAllEnvs())
 
-  it.each(['csv', 'json'])('submits a relative protected-root directory for %s', async (format) => {
-    api.post.mockResolvedValue({
-      data: {
-        rowCount: 2,
-        exportedFrameCount: 1,
-        outputPath: `video_7_annotated/annotations.${format}`
-      }
-    })
+  it.each(['csv', 'json'])('starts an export job with the run folder for %s', async (format) => {
+    api.post.mockResolvedValue({ data: queuedJob('video_7_annotated') })
     const wrapper = shallowMount(ExportAnnotations, { props: { videoId: 7 } })
     await flushPromises()
     await wrapper.get('select.form-select-sm').setValue(format)
     await wrapper.get('button.btn-success').trigger('click')
     await flushPromises()
     expect(api.post).toHaveBeenCalledWith(
-      '/endoreg-api/media/videos/export-annotated/',
+      JOB_START,
       expect.objectContaining({
-        outputDir: 'video_7_annotated',
-        outputPath: `annotations.${format}`,
-        videoId: 7,
-        centerKey: 'center-a'
+        output_dir: 'video_7_annotated',
+        output_path: `annotations.${format}`,
+        output_format: format,
+        export_profile: 'pts_dataset_v1',
+        video_id: 7,
+        center_key: 'center-a',
+        use_export_flags: true,
+        only_validated: true,
+        transcode_frames: true
       })
     )
-    expect(wrapper.get('[role="alert"]').text()).toContain('Export abgeschlossen')
+    expect(api.post.mock.calls[0]?.[1]).not.toHaveProperty('segment_ids')
+    expect(wrapper.get('[role="alert"]').text()).toContain('wurde gestartet')
     wrapper.unmount()
   })
+
+  it('submits a user-chosen single-segment folder name', async () => {
+    api.post.mockResolvedValue({ data: queuedJob('studie_a-run_1') })
+    const wrapper = shallowMount(ExportAnnotations, { props: { videoId: 7 } })
+    await flushPromises()
+    const folderInput = wrapper.get('[data-test="export-output-dir"]')
+    expect((folderInput.element as HTMLInputElement).value).toBe('video_7_annotated')
+    await folderInput.setValue('  studie_a-run_1  ')
+    await wrapper.get('button.btn-success').trigger('click')
+    await flushPromises()
+    expect(api.post).toHaveBeenCalledWith(
+      JOB_START,
+      expect.objectContaining({ output_dir: 'studie_a-run_1', output_path: 'annotations.csv' })
+    )
+    wrapper.unmount()
+  })
+
+  it('restores the per-video default folder', async () => {
+    const wrapper = shallowMount(ExportAnnotations, { props: { videoId: 7 } })
+    await flushPromises()
+    const folderInput = wrapper.get('[data-test="export-output-dir"]')
+    await folderInput.setValue('custom_run')
+    await wrapper.get('[data-test="export-output-dir-reset"]').trigger('click')
+    expect((folderInput.element as HTMLInputElement).value).toBe('video_7_annotated')
+    wrapper.unmount()
+  })
+
+  it.each([
+    '',
+    '   ',
+    '/srv/private/exports',
+    '../escape',
+    'studie_a/run_1',
+    'a//b',
+    './a',
+    'a\\b',
+    '.locks',
+    '_hidden',
+    'a b',
+    'ä',
+    'a'.repeat(129)
+  ])(
+    'blocks unsafe folder %j before dispatch',
+    async (folder) => {
+      const wrapper = shallowMount(ExportAnnotations, { props: { videoId: 7 } })
+      await flushPromises()
+      await wrapper.get('[data-test="export-output-dir"]').setValue(folder)
+      await wrapper.get('button.btn-success').trigger('click')
+      await flushPromises()
+      expect(api.post).not.toHaveBeenCalled()
+      expect(wrapper.get('[role="alert"]').text()).toContain('Ausgabe-Verzeichnis')
+      wrapper.unmount()
+    }
+  )
 
   it('shows backend rejection and permits a corrected retry', async () => {
     api.post.mockRejectedValue({ response: { data: { error: 'Exportfreigabe fehlt.' } } })
@@ -81,19 +141,17 @@ describe('per-video export path boundary', () => {
     'preserves explicit center scope through list normalization (converted=%s)',
     async (converted) => {
       listResponse(converted ? camelcaseKeys(videoRow, { deep: true }) : videoRow)
-      api.post.mockResolvedValue({
-        data: { rowCount: 0, exportedFrameCount: 0, outputPath: 'annotations.csv' }
-      })
+      api.post.mockResolvedValue({ data: queuedJob('video_7_annotated') })
       const wrapper = shallowMount(ExportAnnotations, { props: { videoId: 7 } })
       await flushPromises()
       expect(useVideoStore().videoList.videos[0]?.centerKey).toBe('center-a')
       await wrapper.get('button.btn-success').trigger('click')
       await flushPromises()
       expect(api.post).toHaveBeenCalledWith(
-        '/endoreg-api/media/videos/export-annotated/',
-        expect.objectContaining({ centerKey: 'center-a' })
+        JOB_START,
+        expect.objectContaining({ center_key: 'center-a', all_centers: false })
       )
-      expect(api.post.mock.calls[0]?.[1]).not.toHaveProperty('allCenters')
+      expect(api.post.mock.calls[0]?.[1]).not.toHaveProperty('centerKey')
       wrapper.unmount()
     }
   )

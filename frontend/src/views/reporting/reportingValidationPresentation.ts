@@ -94,7 +94,8 @@ export function groupValidationMessages(
 }
 
 export function descriptorLabelsForSections(
-  sections: ReportTemplateSection[]
+  sections: readonly Pick<ReportTemplateSection, 'findings'>[],
+  language: 'de' | 'en' = 'de'
 ): Map<string, string> {
   const descriptors = sections
     .flatMap((section) => section.findings)
@@ -102,8 +103,9 @@ export function descriptorLabelsForSections(
     .flatMap((classification) => classification.input?.choices ?? [])
     .flatMap((choice) => choice.descriptors)
   return new Map(
-    descriptors.flatMap((descriptor) =>
-      descriptor.nameDe ? [[normalizeKnowledgeKey(descriptor.name), descriptor.nameDe]] : []
-    )
+    descriptors.flatMap((descriptor) => {
+      const label = language === 'de' ? descriptor.nameDe : descriptor.nameEn
+      return label ? [[normalizeKnowledgeKey(descriptor.name), label]] : []
+    })
   )
 }

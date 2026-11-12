@@ -24,7 +24,7 @@ definition_of_done:
     conflicting inline values are rejected in secretspec mode. Center and generation pins remain public
     configuration.
   - LuxNix secrets-management.yml owns cross-repository coordination. Provisioning and host encryption
-    requirements are owned only by wg-lux/luxnix feature-tracking/luxnix_secret_lifecycle_readiness.yml
+    requirements are owned only by wg-lux/luxnix feature-tracking/luxnix_secret_lifecycle_readiness.yaml
     criteria authenticated_center_secret_delivery and encrypted_local_secret_persistence. This criterion
     owns application settings, installed service consumers and acceptance; it adds no second Vault client.
   - Web, Celery workers, watcher and maintenance processes consume the same authorized center salt generation
@@ -333,8 +333,20 @@ definition_of_done:
       profiles.
     timeout_seconds: 1800
   assessment:
-    status: not_assessed
-    evidence: []
+    status: in_progress
+    evidence:
+    - kind: test
+      reference: /home/admin/luxnix/tests/nixtest/boot_recovery_vm_test.nix
+    - kind: test
+      reference: /home/admin/luxnix/tests/test_boot_storage.py
+    note: '2026-11-05 source evidence: LuxNix boot-recovery VM passed real PAM, unchanged passwords on
+      refused native activation/boot staging, explicit rotation, reboot persistence and visible admin/client
+      chooser without Vault. All 16 hosts evaluate autologin false; gc-02/gc-09 final builds pass. This
+      fixture uses synthetic credentials and substitute application/Vault services: it does not verify
+      the full deployed LX-Annotate service contract or physical fleet readiness. s-04 still fails its
+      HTTPS CRL/CA assertion.'
+    assessed_by: codex-boot-repair-20261104
+    assessed_at: '2026-11-05T08:44:17.701626Z'
 - id: key_and_transport_security
   category: security
   title: Vault, encrypted storage, and mutual TLS remain fail closed
@@ -371,8 +383,21 @@ definition_of_done:
       on a disposable production-like host.
     timeout_seconds: 1800
   assessment:
-    status: not_assessed
-    evidence: []
+    status: blocked
+    evidence:
+    - kind: document
+      reference: /home/admin/luxnix/docs/guides/gc-02-boot-repair.md
+    - kind: document
+      reference: /home/admin/luxnix/docs/boot-storage-operator.md
+    note: '2026-11-05 reconciliation of boot-repair evidence: LuxNix owns host encryption and recovery.
+      gc-02 was observed on existing LUKS2 cryptroot; gc-09 was last observed on plaintext Btrfs and still
+      needs separately authorized encrypted provisioning. Rebuilds cannot convert plaintext root. Source
+      builds and disposable VM authentication/reboot tests pass, but physical cold-boot, independent recovery
+      and application backup/restore acceptance remain outstanding. Historical agent handoffs are archived,
+      not operational approval. Canonical current runbook: /home/admin/luxnix/docs/boot-storage-operator.md;
+      host acceptance: /home/admin/luxnix/boot-encryption-acceptance.yml.'
+    assessed_by: codex-boot-repair-20261104
+    assessed_at: '2026-11-05T08:44:16.136745Z'
 - id: service_and_queue_observability
   category: operations
   title: Operators can identify the actual worker and state for every UI-triggered job

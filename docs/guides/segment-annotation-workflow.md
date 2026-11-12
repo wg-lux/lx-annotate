@@ -120,6 +120,16 @@ primary journal for these two buttons.
 
 ## Common Issues
 
+### Export selection reports that a segment cannot be updated
+
+Export selection must submit only `id` and `export_segment` to the bulk segment
+endpoint. It does not edit timestamps and must work without loaded playback
+metadata, including for the final segment. The backend must preserve frame
+annotations and segment review status for these flag-only updates; actual
+timeline edits still invalidate review. Deploy the frontend and backend fixes
+together. Do not shorten stored segments or repeat validation merely to repair
+an export checkbox error.
+
 ### No video can be selected
 
 - Cause: no video has usable anonymized media for the current workflow.
@@ -141,6 +151,48 @@ primary journal for these two buttons.
 - `frontend/src/components/VideoExamination/Timeline.vue`
 
 ## Saved segment review and media recovery
+
+Full default-database `migrate` commands automatically run endoreg-db 1.8.2's
+`backfill_video_timelines --apply` after schema migration succeeds, even when no
+schema changes are pending. This includes `manage.py migrate`,
+`lx-annotate-manage migrate`, and `lx-annotate-migrate`. Backfill failures propagate
+to the migration caller with exit status 3; LuxNix must not attempt legacy schema
+history repair for that status. Schema changes already committed are not rolled back.
+Read-only `--plan`/`--check`, `--fake`, `--prune`, targeted app migrations and
+non-default databases do not run this automatic pass.
+
+Celery Beat scans video timelines every 15 minutes through
+`lx_annotate.dispatch_video_timeline_backfills` on the `maintenance` queue.
+The scan uses the read-only backend report and queues each candidate as
+`lx_annotate.backfill_video_timeline` on `ffmpeg_media`, consumed by
+`lx-annotate-celery-ffmpeg-worker.service`. Recovery therefore runs outside web
+requests and startup gates. Each worker reclassifies its video before applying
+the existing backend backfill, preserving hash verification, writer admission,
+per-video locking and atomic rollback. Duplicate deliveries become no-ops once
+the timeline is ready. Active-writer failures can be retried by a later scan.
+
+Missing presentation timestamps (PTS) are decoded from the canonical transcoded
+anonymized `processed_file` when it exists, including when the raw video is no
+longer available. Recovery preserves its actual variable-rate timestamps rather
+than estimating them from nominal frames per second. The processed content hash
+must verify, and encrypted media is decrypted only within scoped materialization.
+Existing frame identities and segment boundaries remain unchanged; partially
+populated coordinates require review rather than automatic replacement.
+
+The `video_timeline_backfill_report` JSON log event includes status counts and
+every non-ready video with its reason. Apply failures also fail the Celery task;
+blocked videos remain unchanged. Missing media, lost integrity, stale timelines,
+invalid metadata, segments without frames, and existing timestamps without a
+source timeline require separate review. A hash mismatch remains a blocker;
+this job does not replace stored hashes or infer coordinates.
+
+Release prerequisite: deploy an endoreg-db release containing
+`services.video_files.timeline_backfill` together with this worker integration.
+Verify that the installed backend contains that service before activation.
+Run `backfill_video_timelines` without
+`--apply` in the prepared host runtime before activation to review the initial
+report. Monitor the maintenance and ffmpeg worker journals in the `lx-annotate`
+namespace. No production backfill has been verified by the local tests.
 
 Bulk segment validation saves the review before asynchronous media work finishes.
 The interface reports saved review separately from a failed outside-frame rebuild.

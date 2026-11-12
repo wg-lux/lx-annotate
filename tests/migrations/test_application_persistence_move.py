@@ -243,4 +243,6 @@ def test_move_preserves_rows_permissions_constraints_and_rollback(
             .exists()
         )
     finally:
-        MigrationExecutor(connection).migrate(after)
+        # Restore the installed schema for pytest's flush and subsequent tests.
+        current = MigrationExecutor(connection)
+        current.migrate(current.loader.graph.leaf_nodes())

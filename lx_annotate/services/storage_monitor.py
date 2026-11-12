@@ -5,9 +5,10 @@ from __future__ import annotations
 import json
 import os
 import stat
-from contextlib import ExitStack
+import time
 from dataclasses import dataclass, field
 from datetime import datetime
+from enum import StrEnum
 from pathlib import Path
 from typing import Literal
 
@@ -16,24 +17,72 @@ from django.core import signing
 from django.db import models, transaction
 from django.db.models import Q
 from django.utils import timezone
+from endoreg_db.config.env import (
+    staging_cleanup_grace_seconds,
+    upload_job_source_reaper_apply_enabled,
+)
 from endoreg_db.models import Frame, RawPdfFile, UploadJob, VideoFile
 from endoreg_db.models.hub.quarantine_item import QuarantineItem
 from endoreg_db.models.media.operation_lease import MediaOperationLease
 from endoreg_db.models.media.video.hls_artifact import VideoHlsArtifact
+from endoreg_db.services.hub.cleanup import (
+    UploadSourceCleanupDecision,
+    apply_upload_job_source_cleanup,
+    run_upload_job_source_reaper,
+)
+from endoreg_db.services.hub.deployment import hub_mode_enabled
+from endoreg_db.services.hub.upload_staging_orphans import (
+    classify_upload_staging_unit,
+    list_upload_staging_units,
+    reap_upload_staging_orphan,
+)
+from endoreg_db.services.runtime.transient_artifact_cleanup import (
+    classify_transient_artifact,
+    list_transient_artifact_units,
+    reap_transient_artifact,
+)
+from endoreg_db.services.video_storage.generation_cleanup import (
+    cleanup_processed_video_generations,
+)
 from endoreg_db.utils.file_operations import safe_unlink_file
-from endoreg_db.utils.hashs import get_file_hash
 from endoreg_db.utils.paths import get_runtime_paths
 from pydantic import BaseModel, ConfigDict
 
+from lx_annotate.hub.hub_export_cleanup import cleanup_verified_local_processed_video
 from lx_annotate.models import OutboundHubTransferJob
 
 SALT = "storage-monitor-observation-v1"
 MAX_ENTRIES = 100_000
 
 
+ObservationKind = Literal[
+    "video",
+    "report",
+    "file",
+    "upload",
+    "upload_staging",
+    "transient",
+    "generation",
+    "hub_export",
+]
+
+
+class ReaperKind(StrEnum):
+    """Automatic cleanup lanes whose records and verified deletion are shown here."""
+
+    UPLOAD_SOURCE = "upload_source"
+    UPLOAD_STAGING_ORPHAN = "upload_staging_orphan"
+    TRANSIENT_ARTIFACT = "transient_artifact"
+    PROCESSED_GENERATION = "processed_generation"
+    HUB_EXPORT_LOCAL = "hub_export_local"
+
+
+REAPER_DELETE = "delete"
+
+
 class Observation(BaseModel):
     model_config = ConfigDict(extra="forbid", strict=True)
-    kind: Literal["video", "report", "file", "upload"]
+    kind: ObservationKind
     identity: str
     version: str
 
@@ -51,6 +100,11 @@ class Entry:
     details: dict[str, str] = field(default_factory=dict)
     token: str = ""
     blocker: str = ""
+    # Reaper view: the lane covering this record, its decision and reason.
+    reaper: str = ""
+    decision: str = ""
+    reason: str = ""
+    reclaimable: int | None = None
 
 
 def roots() -> tuple[Path, ...]:
@@ -87,9 +141,7 @@ def version(path: Path, observed: os.stat_result | None = None) -> str:
     return f"{info.st_dev}:{info.st_ino}:{info.st_size}:{info.st_mtime_ns}:{info.st_ctime_ns}"
 
 
-def token(
-    kind: Literal["video", "report", "file", "upload"], identity: str, revision: str
-) -> str:
+def token(kind: ObservationKind, identity: str, revision: str) -> str:
     return signing.dumps(
         Observation(kind=kind, identity=identity, version=revision).model_dump(),
         salt=SALT,
@@ -296,30 +348,41 @@ def inventory() -> list[Entry]:
                     modified=str(media.date_modified),
                 )
             )
+    source_items = {
+        item.upload_job_id: item
+        for item in run_upload_job_source_reaper(apply=False).items
+    }
     for job in UploadJob.objects.select_related("source_center").all().iterator():
-        source_blocker = upload_blocker(job, exact)
-        entries.append(
-            Entry(
-                id=f"uploadjob:{job.pk}",
-                kind="upload",
-                name=str(job.original_filename or job.pk),
-                status=str(job.status),
-                modified=str(job.updated_at),
-                details={
-                    "content_hash": str(job.content_hash),
-                    "center_id": str(job.source_center.pk)
-                    if job.source_center is not None
-                    else "",
-                    "cleanup_status": str(job.cleanup_status),
-                    "retention_policy": str(job.retention_policy),
-                    "retryable": str(job.retryable),
-                },
-                blocker=source_blocker,
-                token=token("upload", str(job.pk), str(job.updated_at))
-                if not source_blocker
+        item = source_items.get(job.pk)
+        entry = Entry(
+            id=f"uploadjob:{job.pk}",
+            kind="upload",
+            name=str(job.original_filename or job.pk),
+            status=str(job.status),
+            modified=str(job.updated_at),
+            details={
+                "content_hash": str(job.content_hash),
+                "center_id": str(job.source_center.pk)
+                if job.source_center is not None
                 else "",
-            )
+                "cleanup_status": str(job.cleanup_status),
+                "retention_policy": str(job.retention_policy),
+                "retryable": str(job.retryable),
+            },
+            blocker="Nicht im Umfang des Quell-Reapers (Status oder Aufbewahrung)",
         )
+        if item is not None:
+            entry.reaper = ReaperKind.UPLOAD_SOURCE.value
+            entry.decision = item.decision.value
+            entry.reason = item.blocker.value
+            entry.reclaimable = item.reclaimable_bytes
+            entry.details["reaper_age_seconds"] = str(item.age_seconds)
+            if item.decision is UploadSourceCleanupDecision.DELETE:
+                entry.blocker = ""
+                entry.token = token("upload", str(job.pk), str(job.updated_at))
+            else:
+                entry.blocker = f"Reaper: {item.blocker.value}"
+        entries.append(entry)
     for job in OutboundHubTransferJob.objects.all().iterator():
         owner = (
             f"videofile:{job.video_file_id}"
@@ -403,13 +466,14 @@ def inventory() -> list[Entry]:
                     blocker="Datei fehlt",
                 )
             )
+    entries.extend(reaper_entries())
     by_owner: dict[str, list[Entry]] = {}
     for entry in entries:
         if entry.kind == "artifact":
             for owner in entry.owners:
                 by_owner.setdefault(owner, []).append(entry)
     for entry in entries:
-        if entry.kind != "artifact":
+        if entry.kind not in {"artifact", "cleanup"}:
             artifacts = by_owner.get(entry.id, [])
             entry.size = sum(artifact.size or 0 for artifact in artifacts)
             entry.details["artifact_count"] = str(len(artifacts))
@@ -490,92 +554,197 @@ def assert_exclusive_files(media: VideoFile | RawPdfFile) -> None:
                 raise ValueError("Media has unsafe or shared files")
 
 
-def upload_blocker(
-    job: UploadJob, exact: dict[Path, list[str]], *, require_sources: bool = True
-) -> str:
-    if (
-        job.status not in {"error", "cancelled", "anonymized"}
-        or job.retryable
-        or job.next_retry_at is not None
-        or job.cleanup_status == "deleting"
-        or (
-            job.processing_lease_expires_at is not None
-            and job.processing_lease_expires_at > timezone.now()
-        )
-    ):
-        return "Importauftrag ist aktiv oder für einen erneuten Versuch vorgesehen"
-    paths = get_runtime_paths()
-    owner = f"uploadjob:{job.pk}"
-    sources = [
-        path for path, owners in exact.items() if owner in owners and path.exists()
-    ]
-    if not sources and require_sources:
-        return "Keine vorhandenen Quelldateien"
-    if any(
-        not safe_path(path)
-        or not path.is_file()
-        or path.stat().st_nlink != 1
-        or not (
-            path.is_relative_to(paths.import_dir)
-            or path.is_relative_to(paths.ingest_uploads)
-        )
-        or set(exact[path]) != {owner}
-        for path in sources
-    ):
-        return "Quellen sind gemeinsam referenziert oder nicht sicher löschbar"
-    return ""
+def _reaper_entry(
+    *,
+    reaper: ReaperKind,
+    observation_kind: ObservationKind,
+    identity: str,
+    revision: str,
+    name: str,
+    path: str,
+    size: int | None,
+    decision: str,
+    reason: str,
+    owners: list[str] | None = None,
+    details: dict[str, str] | None = None,
+) -> Entry:
+    deletable = decision == REAPER_DELETE
+    return Entry(
+        id=f"cleanup:{reaper.value}:{identity}",
+        kind="cleanup",
+        name=name,
+        path=path,
+        size=size,
+        status=decision,
+        owners=owners or [],
+        details=details or {},
+        token=token(observation_kind, identity, revision) if deletable else "",
+        blocker="" if deletable else f"Reaper: {reason}",
+        reaper=reaper.value,
+        decision=decision,
+        reason=reason,
+        reclaimable=size if deletable else 0,
+    )
 
 
-def delete_upload_sources(observation: Observation) -> None:
-    from endoreg_db.import_files.context.file_lock import file_lock
-
-    with transaction.atomic():
-        job = UploadJob.objects.select_for_update().get(pk=observation.identity)
-        exact, _directories = references()
-        if str(job.updated_at) != observation.version or upload_blocker(
-            job, exact, require_sources=False
-        ):
-            raise ValueError("Upload changed or its sources are protected")
-        owner = f"uploadjob:{job.pk}"
-        sources = sorted(
-            path for path, owners in exact.items() if owner in owners and path.exists()
+def reaper_entries() -> list[Entry]:
+    """Records of the cleanup lanes, classified by each lane's own rules."""
+    grace_seconds = staging_cleanup_grace_seconds()
+    now = time.time()
+    entries: list[Entry] = []
+    for unit, job_id in list_upload_staging_units():
+        item = classify_upload_staging_unit(
+            unit, job_id, grace_seconds=grace_seconds, now=now
         )
-        with ExitStack() as locks:
-            # Identical basenames share the import lock, even across directories.
-            for name in sorted({path.name for path in sources}):
-                locks.enter_context(file_lock(name))
-            exact, _directories = references()
-            if upload_blocker(job, exact, require_sources=False):
-                raise ValueError("Upload sources changed while acquiring locks")
-            observations = {path: version(path) for path in sources}
-            for path in sources:
-                if get_file_hash(path) != job.content_hash:
-                    raise ValueError("Upload source content changed")
-            for path in sources:
-                if not safe_path(path) or version(path) != observations[path]:
-                    raise ValueError("Upload source changed during validation")
-                safe_unlink_file(path, missing_ok=False)
-            job.file.name = ""
-            job.source_file_persisted = False
-            job.cleanup_status = UploadJob.CleanupStatus.COMPLETED
-            job.cleanup_completed_at = timezone.now()
-            job.save(
-                update_fields=[
-                    "file",
-                    "source_file_persisted",
-                    "cleanup_status",
-                    "cleanup_completed_at",
-                    "updated_at",
-                ]
+        entries.append(
+            _reaper_entry(
+                reaper=ReaperKind.UPLOAD_STAGING_ORPHAN,
+                observation_kind="upload_staging",
+                identity=relative(unit),
+                revision=version(unit),
+                name=unit.name,
+                path=relative(unit),
+                size=item.size_bytes,
+                decision=item.decision.value,
+                reason=item.decision.value,
+                details={"upload_job_id": str(job_id or "")},
             )
+        )
+    for unit, owner_kind in list_transient_artifact_units():
+        transient = classify_transient_artifact(
+            unit, owner_kind, grace_seconds=grace_seconds, now=now
+        )
+        entries.append(
+            _reaper_entry(
+                reaper=ReaperKind.TRANSIENT_ARTIFACT,
+                observation_kind="transient",
+                identity=relative(unit),
+                revision=version(unit),
+                name=unit.name,
+                path=relative(unit),
+                size=transient.size_bytes,
+                decision=transient.decision.value,
+                reason=transient.decision.value,
+                details={"owner_kind": transient.owner_kind.value},
+            )
+        )
+    pending_generations = VideoFile.objects.filter(
+        meta__processed_generation_cleanup__isnull=False
+    ).exclude(meta__processed_generation_cleanup=[])
+    for video in pending_generations.iterator():
+        result = cleanup_processed_video_generations(int(video.pk), apply=False)
+        entries.append(
+            _reaper_entry(
+                reaper=ReaperKind.PROCESSED_GENERATION,
+                observation_kind="generation",
+                identity=str(video.pk),
+                revision=str(video.date_modified),
+                name=str(video.original_file_name or f"video {video.pk}"),
+                path="",
+                size=None,
+                # A dry run reaching its last step means every check passed.
+                decision=REAPER_DELETE if result.reason == "dry_run" else "blocked",
+                reason=result.reason,
+                owners=[f"videofile:{video.pk}"],
+                details={"pending_generations": str(result.pending)},
+            )
+        )
+    on_hub = hub_mode_enabled()
+    for job in OutboundHubTransferJob.objects.filter(
+        resource_kind=OutboundHubTransferJob.ResourceKind.VIDEO,
+        local_cleanup_status__in=[
+            OutboundHubTransferJob.LocalCleanupStatus.ELIGIBLE,
+            OutboundHubTransferJob.LocalCleanupStatus.CLEANING,
+        ],
+    ).iterator():
+        entries.append(
+            _reaper_entry(
+                reaper=ReaperKind.HUB_EXPORT_LOCAL,
+                observation_kind="hub_export",
+                identity=str(job.pk),
+                revision=str(job.updated_at),
+                name=f"Hub-Übertragung {job.transfer_key}",
+                path="",
+                size=None,
+                # Digest and receipt are verified when deleting, not per listing.
+                decision="blocked" if on_hub else REAPER_DELETE,
+                reason="central_hub_master" if on_hub else "verified_hub_apply",
+                owners=[f"videofile:{job.video_file_id}"],
+                details={
+                    "remote_transfer_status": str(job.remote_transfer_status),
+                    "local_cleanup_status": str(job.local_cleanup_status),
+                    "local_cleanup_eligible_at": str(job.local_cleanup_eligible_at),
+                },
+            )
+        )
+    return entries
+
+
+def _require_reaper_apply_enabled() -> None:
+    if not upload_job_source_reaper_apply_enabled():
+        raise ValueError("Reaper deletion is disabled on this host")
+
+
+def delete_reaper_observation(observation: Observation) -> None:
+    """Run the owning reaper's verified single-record deletion."""
+    match observation.kind:
+        case "upload":
+            _require_reaper_apply_enabled()
+            job = UploadJob.objects.get(pk=observation.identity)
+            if str(job.updated_at) != observation.version:
+                raise ValueError("Upload changed since it was displayed")
+            if not apply_upload_job_source_cleanup(job.pk).applied:
+                raise ValueError("Upload source reaper refused the deletion")
+        case "upload_staging" | "transient":
+            _require_reaper_apply_enabled()
+            unit = get_runtime_paths().runtime_root / observation.identity
+            if not safe_path(unit) or version(unit) != observation.version:
+                raise ValueError("Staging changed since it was displayed")
+            reap = (
+                reap_upload_staging_orphan
+                if observation.kind == "upload_staging"
+                else reap_transient_artifact
+            )
+            if not reap(unit, grace_seconds=staging_cleanup_grace_seconds()).deleted:
+                raise ValueError("Staging reaper refused the deletion")
+        case "generation":
+            _require_reaper_apply_enabled()
+            video = VideoFile.objects.get(pk=int(observation.identity))
+            if str(video.date_modified) != observation.version:
+                raise ValueError("Video changed since it was displayed")
+            result = cleanup_processed_video_generations(int(video.pk), apply=True)
+            if result.reason != "cleaned":
+                raise ValueError("Generation reaper refused the deletion")
+        case "hub_export":
+            from lx_annotate.hub.hub_export_jobs import get_default_source_node
+
+            job = OutboundHubTransferJob.objects.get(pk=observation.identity)
+            if str(job.updated_at) != observation.version:
+                raise ValueError("Transfer changed since it was displayed")
+            source_node = get_default_source_node()
+            if source_node is None:
+                raise ValueError("No active site node is configured")
+            cleanup_verified_local_processed_video(
+                outbound_job_id=str(job.pk),
+                source_node_key=str(source_node.node_key),
+                apply=True,
+            )
+        case "video" | "report" | "file":
+            raise ValueError("Not a reaper observation")
 
 
 def delete_observation(value: str) -> None:
     observation = Observation.model_validate(
         signing.loads(value, salt=SALT, max_age=300)
     )
-    if observation.kind == "upload":
-        delete_upload_sources(observation)
+    if observation.kind in {
+        "upload",
+        "upload_staging",
+        "transient",
+        "generation",
+        "hub_export",
+    }:
+        delete_reaper_observation(observation)
         return
     if observation.kind == "file":
         from endoreg_db.import_files.context.file_lock import file_lock

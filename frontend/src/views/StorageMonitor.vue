@@ -5,7 +5,7 @@
         <h1 class="h3">Speicherüberwachungszentrum</h1>
         <p class="text-muted mb-0">
           Befunde, Videos und ihre gespeicherten Artefakte – einschließlich Dateien ohne
-          Datenbankzuordnung.
+          Datenbankzuordnung und der Einträge der automatischen Bereinigung.
         </p>
       </div>
       <button
@@ -41,6 +41,7 @@
             <option value="report">Befunde</option>
             <option value="artifact">Artefakte</option>
             <option value="upload">Importaufträge</option>
+            <option value="cleanup">Bereinigung</option>
           </select></label
         >
         <label
@@ -102,7 +103,9 @@
         <p class="small text-muted">
           „Medium löschen“ entfernt den Datenbankeintrag und die durch dessen Löschdienst
           verwalteten Dateien. Einzelne zugeordnete Artefakte werden über ihr Medium gelöscht.
-          Fehlende Dateien und Löschsperren bleiben sichtbar.
+          Bereinigungseinträge werden ausschließlich über die geprüfte Löschung ihres Reapers
+          entfernt; dieser prüft alle Sperren unmittelbar vor der Löschung erneut. Fehlende Dateien
+          und Löschsperren bleiben sichtbar.
         </p>
         <div class="table-responsive">
           <table class="table table-hover align-middle">
@@ -126,6 +129,7 @@
                 <th>Größe</th>
                 <th>Geändert</th>
                 <th>Zuordnung und Details</th>
+                <th>Bereinigung</th>
                 <th>Löschumfang</th>
               </tr>
             </thead>
@@ -183,18 +187,37 @@
                   </details>
                 </td>
                 <td class="small">
-                  {{
-                    entry.blocker ||
-                    (entry.kind === 'artifact'
-                      ? 'Einzelne Datei löschen'
-                      : entry.kind === 'upload'
-                        ? 'Quelldateien löschen; Auftrag erhalten'
-                        : 'Medium löschen')
-                  }}
+                  <template v-if="entry.reaper">
+                    <strong>{{ reaper_label(entry.reaper) }}</strong>
+                    <div>
+                      <span
+                        class="badge text-wrap"
+                        :class="
+                          entry.decision === 'delete'
+                            ? 'bg-warning text-dark'
+                            : 'bg-light text-dark'
+                        "
+                        >{{ decision_label(entry.decision) }}</span
+                      >
+                    </div>
+                    <div
+                      v-if="entry.reason && entry.reason !== entry.decision"
+                      class="text-muted text-break"
+                    >
+                      {{ entry.reason }}
+                    </div>
+                    <div v-if="entry.reclaimable">
+                      Freigebbar: {{ format_bytes(entry.reclaimable) }}
+                    </div>
+                  </template>
+                  <span v-else>—</span>
+                </td>
+                <td class="small">
+                  {{ entry.blocker || scope_label(entry) }}
                 </td>
               </tr>
               <tr v-if="!inventory.items.length">
-                <td colspan="8">Keine passenden Einträge.</td>
+                <td colspan="9">Keine passenden Einträge.</td>
               </tr>
             </tbody>
           </table>
@@ -250,14 +273,7 @@
           v-for="entry in selected_entries"
           :key="entry.id"
         >
-          {{ entry.name }} –
-          {{
-            entry.kind === 'artifact'
-              ? entry.path
-              : entry.kind === 'upload'
-                ? 'Quelldateien; der Importauftrag bleibt erhalten'
-                : 'gesamtes Medium einschließlich Datenbankeintrag'
-          }}
+          {{ entry.name }} – {{ entry.kind === 'artifact' ? entry.path : scope_label(entry) }}
         </li>
       </ul>
       <div class="d-flex gap-3">
@@ -282,7 +298,13 @@
 import { computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue'
 import { isAxiosError } from 'axios'
 import OverviewStorageSummary from '@/components/Anonymizer/OverviewStorageSummary.vue'
-import { delete_entry, fetch_inventory, type StorageInventory } from '@/api/storageMonitor'
+import {
+  delete_entry,
+  fetch_inventory,
+  type ReaperKind,
+  type StorageEntry,
+  type StorageInventory
+} from '@/api/storageMonitor'
 const inventory = ref<StorageInventory | null>(null)
 const capacity_revision = ref(0)
 const search = ref(''),
@@ -349,9 +371,40 @@ function format_date(value: string): string {
 }
 function type_label(value: string): string {
   return (
-    { video: 'Video', report: 'Befund', artifact: 'Artefakt', upload: 'Importauftrag' }[value] ??
-    value
+    {
+      video: 'Video',
+      report: 'Befund',
+      artifact: 'Artefakt',
+      upload: 'Importauftrag',
+      cleanup: 'Bereinigung'
+    }[value] ?? value
   )
+}
+const reaper_labels: Record<ReaperKind, string> = {
+  upload_source: 'Quell-Reaper (Importquelle)',
+  upload_staging_orphan: 'Verwaistes Importverzeichnis',
+  transient_artifact: 'Temporäres Versuchsartefakt',
+  processed_generation: 'Abgelöste Videogeneration',
+  hub_export_local: 'Lokale Kopie nach Hub-Übertragung'
+}
+function reaper_label(value: ReaperKind): string {
+  return reaper_labels[value]
+}
+function decision_label(value: string): string {
+  return value === 'delete' ? 'Löschbar' : value === 'completed' ? 'Erledigt' : 'Gesperrt'
+}
+const reaper_scopes: Record<ReaperKind, string> = {
+  upload_source: 'Quelldateien über den Quell-Reaper; der Importauftrag bleibt erhalten',
+  upload_staging_orphan: 'Verwaistes Importverzeichnis über seinen Reaper',
+  transient_artifact: 'Temporäres Artefakt über seinen Reaper',
+  processed_generation: 'Abgelöste Generationen; das aktuelle Video bleibt erhalten',
+  hub_export_local: 'Lokale verarbeitete Kopie und HLS nach geprüfter Hub-Übernahme'
+}
+function scope_label(entry: StorageEntry): string {
+  if (entry.reaper) return reaper_scopes[entry.reaper]
+  return entry.kind === 'artifact'
+    ? 'Einzelne Datei löschen'
+    : 'Medium löschen (gesamtes Medium einschließlich Datenbankeintrag)'
 }
 function inventory_error(err: unknown): string {
   return isAxiosError(err) && err.response?.status === 403

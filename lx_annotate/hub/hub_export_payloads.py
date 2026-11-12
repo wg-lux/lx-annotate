@@ -17,7 +17,11 @@ from endoreg_db.models import (
     TransferJob,
     VideoFile,
 )
-from endoreg_db.models.state.anonymization import AnonymizationState
+from endoreg_db.models.state.anonymization import (
+    AnonymizationPhase,
+    AnonymizationState,
+    anonymization_phase,
+)
 from endoreg_db.services.hub.hub_pseudonyms import hub_identity_payload
 from endoreg_db.services.hub.payloads import reject_transferred_identity_hashes
 from endoreg_db.utils.hashs import get_file_hash
@@ -162,10 +166,10 @@ def _require_eligible_anonymization_status(
     *,
     kind: str,
 ) -> None:
-    if status not in {
-        AnonymizationState.ANONYMIZED,
-        AnonymizationState.DONE_PROCESSING_ANONYMIZATION,
-        AnonymizationState.VALIDATED,
+    # The native engine classifies "anonymized" as still in progress.
+    if anonymization_phase(status) not in {
+        AnonymizationPhase.AWAITING_VALIDATION,
+        AnonymizationPhase.VALIDATED,
     }:
         raise ValueError(
             f"{kind} transfer requires anonymized state. "

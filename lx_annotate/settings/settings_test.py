@@ -2,8 +2,8 @@
 Test settings - optimized for fast and isolated testing.
 
 These settings prioritize speed and isolation:
-- In-Memory SQLite DB
-- Migrations disabled (optional, risky for integration tests but fast)
+- Disposable PostgreSQL with the real migration graph
+- Isolated runtime paths and identity credentials
 - External services (Keycloak) mocked or disabled
 """
 
@@ -19,13 +19,23 @@ from uuid import uuid4
 
 # The base settings fail closed when no deployment secret is configured.
 # Tests supply their explicitly isolated, non-production key before importing base.
-os.environ.setdefault("DJANGO_SECRET_KEY", "test-insecure-key-do-not-use-00000000")
+os.environ["DJANGO_SECRET_KEY"] = "test-insecure-key-do-not-use-00000000"
 # Managed secret files take precedence over inline values; a developer shell's
 # secretspec file handles must not replace the isolated test credentials.
 for _credential_handle in (
     "DJANGO_SECRET_KEY_FILE",
     "DJANGO_SIGNING_KEYRING_FILE",
     "DJANGO_DB_PASSWORD_FILE",
+    "DJANGO_SALT",
+    "DJANGO_SALT_FILE",
+    "DJANGO_IDENTITY_SALT_KEYRING_FILE",
+    "DJANGO_IDENTITY_CENTER_ID",
+    "DJANGO_IDENTITY_SALT_GENERATION",
+    "DJANGO_IDENTITY_SALT_DELIVERY",
+    "DJANGO_IDENTITY_SALT_BUNDLE",
+    "LX_ANNOTATE_MASTER_KEY",
+    "LX_ANNOTATE_MASTER_KEY_FILE",
+    "LX_ANNOTATE_MASTER_KEYRING_FILE",
 ):
     os.environ.pop(_credential_handle, None)
 os.environ["LX_RUNTIME_ROOT"] = str(

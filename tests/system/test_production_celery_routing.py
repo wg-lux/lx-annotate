@@ -236,6 +236,19 @@ def test_production_settings_export_hub_transfer_routes(tmp_path: Path) -> None:
         cleanup_route = app.amqp.router.route({}, cleanup["task"], args=(), kwargs={})
         assert cleanup_route["queue"].name == settings_prod.CELERY_MAINTENANCE_QUEUE
 
+        timeline = app.conf.beat_schedule["backfill-video-timelines"]
+        assert timeline["task"] == "lx_annotate.dispatch_video_timeline_backfills"
+        assert timeline["schedule"] == 900
+        assert timeline["options"]["expires"] < timeline["schedule"]
+        assert timeline["options"]["queue"] == settings_prod.CELERY_MAINTENANCE_QUEUE
+        for task_name, expected_queue in (
+            (timeline["task"], settings_prod.CELERY_MAINTENANCE_QUEUE),
+            ("lx_annotate.backfill_video_timeline", settings_prod.CELERY_FFMPEG_MEDIA_QUEUE),
+        ):
+            route = app.amqp.router.route({}, task_name, args=(), kwargs={})
+            assert route["queue"].name == expected_queue
+            assert route["routing_key"] == expected_queue
+
         assert app.conf.broker_url == "redis://localhost:6379/1"
         assert app.conf.task_default_queue == "default"
         assert app.conf.task_create_missing_queues is False

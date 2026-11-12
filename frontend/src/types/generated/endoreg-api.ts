@@ -816,7 +816,7 @@ export type paths = {
          * @description Bulk upsert endpoint for frame-level annotations.
          *
          *     Accepted payload formats:
-         *     1) List payload:
+         *     1) list payload:
          *        [
          *          {frame_id, label_id, information_source_name, ...},
          *          ...
@@ -991,7 +991,7 @@ export type paths = {
         /**
          * @description GET /api/media/pdfs/sensitive-metadata/
          *
-         *     List sensitive metadata for reports only.
+         *     list sensitive metadata for reports only.
          *     Replaces legacy /api/pdf/sensitivemeta/list/
          */
         get: operations["media_pdfs_sensitive_metadata_list"];
@@ -1347,7 +1347,7 @@ export type paths = {
         /**
          * @description GET /api/media/sensitive-metadata/
          *
-         *     List all sensitive metadata (combined reports and Videos).
+         *     list all sensitive metadata (combined reports and Videos).
          *     Supports filtering by content_type, status, etc.
          *
          *     Query parameters:
@@ -1412,6 +1412,29 @@ export type paths = {
         put?: never;
         /** @description Base class that supplies the mandatory fallback schema metadata. */
         post: operations["media_studies_table_mappings_create"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/endoreg-api/media/studies/table-mappings/inspect/": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * @description Headers, distinct cells and KB identifiers for authoring a mapping.
+         *
+         *     The upload is read in memory and discarded; nothing is persisted or logged.
+         *     Distinct values come only from columns the caller names, which are the
+         *     columns they map to terminology.
+         */
+        post: operations["media_studies_table_mappings_inspect_create"];
         delete?: never;
         options?: never;
         head?: never;
@@ -1541,6 +1564,125 @@ export type paths = {
         patch?: never;
         trace?: never;
     };
+    "/endoreg-api/media/videos/export-annotated/jobs/": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** @description Base class that supplies the mandatory fallback schema metadata. */
+        get: operations["media_videos_export_annotated_jobs_list"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/endoreg-api/media/videos/export-annotated/jobs/start/": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** @description Base class that supplies the mandatory fallback schema metadata. */
+        post: operations["media_videos_export_annotated_jobs_start_create"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/endoreg-api/media/videos/export-annotated/jobs/validate/": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** @description Base class that supplies the mandatory fallback schema metadata. */
+        post: operations["media_videos_export_annotated_jobs_validate_create"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/endoreg-api/media/videos/export-annotated/jobs/{job_id}/": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** @description Base class that supplies the mandatory fallback schema metadata. */
+        get: operations["media_videos_export_annotated_jobs_retrieve"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/endoreg-api/media/videos/export-annotated/jobs/{job_id}/archive.zip": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** @description Base class that supplies the mandatory fallback schema metadata. */
+        get: operations["media_videos_export_annotated_jobs_archive.zip_retrieve"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/endoreg-api/media/videos/export-annotated/jobs/{job_id}/files/": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** @description Base class that supplies the mandatory fallback schema metadata. */
+        get: operations["media_videos_export_annotated_jobs_files_list"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/endoreg-api/media/videos/export-annotated/jobs/{job_id}/files/{relative_path}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** @description Base class that supplies the mandatory fallback schema metadata. */
+        get: operations["media_videos_export_annotated_jobs_files_retrieve"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/endoreg-api/media/videos/label-sets/list/": {
         parameters: {
             query?: never;
@@ -1548,7 +1690,7 @@ export type paths = {
             path?: never;
             cookie?: never;
         };
-        /** @description List annotation label groups as LabelSet records. */
+        /** @description list annotation label groups as LabelSet records. */
         get: operations["media_videos_label_sets_list_retrieve"];
         put?: never;
         post?: never;
@@ -1565,7 +1707,7 @@ export type paths = {
             path?: never;
             cookie?: never;
         };
-        /** @description List all annotation labels used for video segments. */
+        /** @description list all annotation labels used for video segments. */
         get: operations["media_videos_labels_list_retrieve"];
         put?: never;
         post?: never;
@@ -1582,10 +1724,10 @@ export type paths = {
             path?: never;
             cookie?: never;
         };
-        /** @description List or create immutable device mask profiles. */
+        /** @description list or create immutable device mask profiles. */
         get: operations["media_videos_masks_retrieve"];
         put?: never;
-        /** @description List or create immutable device mask profiles. */
+        /** @description list or create immutable device mask profiles. */
         post: operations["media_videos_masks_create"];
         delete?: never;
         options?: never;
@@ -1601,7 +1743,7 @@ export type paths = {
             cookie?: never;
         };
         /**
-         * @description List locally registered video prediction ModelMeta records and known
+         * @description list locally registered video prediction ModelMeta records and known
          *     Hugging Face defaults that can be materialized on demand.
          */
         get: operations["media_videos_prediction_models_list_retrieve"];
@@ -2855,7 +2997,7 @@ export type paths = {
             cookie?: never;
         };
         /**
-         * @description List PatientExamination instances with filtering.
+         * @description list PatientExamination instances with filtering.
          *     GET /api/examinations/list/
          *
          *     Query parameters:
@@ -3110,7 +3252,7 @@ export type paths = {
             path?: never;
             cookie?: never;
         };
-        /** @description List canonical medication, laboratory and unit definitions for entry. */
+        /** @description list canonical medication, laboratory and unit definitions for entry. */
         get: operations["patients_medical_terminology_retrieve"];
         put?: never;
         post?: never;
@@ -4761,12 +4903,90 @@ export type components = {
              */
             record_type: "finding_type";
         };
+        FrameAnnotationExportCenterOption: {
+            center_key: string;
+            name: string;
+        };
+        FrameAnnotationExportJob: {
+            all_centers: boolean;
+            center_key: string | null;
+            config: {
+                [key: string]: unknown;
+            };
+            /** Format: date-time */
+            created_at: string;
+            error: string;
+            /** Format: date-time */
+            finished_at: string | null;
+            /** Format: uuid */
+            id: string;
+            output_dir: string;
+            requested_by: string;
+            result: components["schemas"]["FrameAnnotationExportJobResult"] | null;
+            /** Format: date-time */
+            started_at: string | null;
+            status: components["schemas"]["FrameAnnotationExportJobStatusEnum"];
+        };
+        FrameAnnotationExportJobList: {
+            all_centers_allowed: boolean;
+            center_options: components["schemas"]["FrameAnnotationExportCenterOption"][];
+            results: components["schemas"]["FrameAnnotationExportJob"][];
+        };
+        FrameAnnotationExportJobResult: {
+            exported_frame_count: number;
+            exported_video_count: number;
+            frame_output_dir: string | null;
+            output_path: string;
+            row_count: number;
+            video_output_dir: string | null;
+        };
+        /**
+         * @description * `queued` - queued
+         *     * `running` - running
+         *     * `completed` - completed
+         *     * `failed` - failed
+         *     * `lost` - lost
+         * @enum {string}
+         */
+        FrameAnnotationExportJobStatusEnum: "queued" | "running" | "completed" | "failed" | "lost";
+        FrameAnnotationExportRunFile: {
+            path: string;
+            size: number;
+        };
+        FrameAnnotationExportRunFiles: {
+            files: components["schemas"]["FrameAnnotationExportRunFile"][];
+            /** Format: uuid */
+            job_id: string;
+            output_dir: string;
+        };
+        FrameAnnotationExportValidation: {
+            all_centers: boolean;
+            center_key: string | null;
+            config: {
+                [key: string]: unknown;
+            };
+            output_dir: string;
+        };
         /** @description Serializer für Gender-Modell */
         Gender: {
             abbreviation?: string | null;
             description?: string | null;
             readonly id: number;
             name: string;
+        };
+        /**
+         * GenderAliasReference
+         * @description A source-data spelling of a gender; its identity is the normalized spelling.
+         */
+        GenderAliasReference: {
+            gender: components["schemas"]["CatalogIdentity"];
+            /** Name */
+            name: string;
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            record_type: "gender_alias";
         };
         /** GenderReference */
         GenderReference: {
@@ -4943,6 +5163,47 @@ export type components = {
              */
             record_type: "material";
         };
+        /**
+         * MedicationDosingSchedule
+         * @description BMP-compatible dosing scheme.
+         *
+         *     Either the 4 day-segment quantities (``morning``/``noon``/``evening``/``night``,
+         *     optionally with a ``weekday`` for once-weekly dosing), or ``free_text`` — never
+         *     both. An entirely empty instance ("no dosing info recorded") is also legal, since
+         *     BMP does not require a dosing scheme on every medication entry.
+         */
+        MedicationDosingSchedule: {
+            /**
+             * Evening
+             * @default null
+             */
+            evening: string | null;
+            /**
+             * Free Text
+             * @default null
+             */
+            free_text: string | null;
+            /**
+             * Morning
+             * @default null
+             */
+            morning: string | null;
+            /**
+             * Night
+             * @default null
+             */
+            night: string | null;
+            /**
+             * Noon
+             * @default null
+             */
+            noon: string | null;
+            /**
+             * Weekday
+             * @default null
+             */
+            weekday: number | null;
+        };
         /** MedicationIndicationReference */
         MedicationIndicationReference: {
             /** Disease Classification Choices */
@@ -5014,6 +5275,81 @@ export type components = {
              */
             record_type: "medication";
         };
+        /** MedicationRowCompoundCreate */
+        MedicationRowCompoundCreate: {
+            entry: components["schemas"]["MedicationScheduleCompoundEntry"];
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            kind: "compound";
+        };
+        /** MedicationRowFreeTextCreate */
+        MedicationRowFreeTextCreate: {
+            entry: components["schemas"]["MedicationScheduleFreeTextLine"];
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            kind: "free_text";
+        };
+        /**
+         * MedicationRowRefAggregateCreate
+         * @description A medication-table row referencing an inline medication by list index.
+         */
+        MedicationRowRefAggregateCreate: {
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            kind: "medication";
+            /** Medication Index */
+            medication_index: number;
+        };
+        /** MedicationScheduleBlockAggregateCreate */
+        MedicationScheduleBlockAggregateCreate: {
+            /** @default null */
+            heading: components["schemas"]["MedicationScheduleHeading"] | null;
+            /** Rows */
+            rows: (components["schemas"]["MedicationRowRefAggregateCreate"] | components["schemas"]["MedicationRowFreeTextCreate"] | components["schemas"]["MedicationRowCompoundCreate"])[];
+        };
+        /**
+         * MedicationScheduleCompoundEntry
+         * @description Rezeptureintrag: a compounded-preparation entry with an optional bound note.
+         */
+        MedicationScheduleCompoundEntry: {
+            /**
+             * Bound Note
+             * @default null
+             */
+            bound_note: string | null;
+            /** Text */
+            text: string;
+        };
+        /**
+         * MedicationScheduleFreeTextLine
+         * @description Freitextzeile: a free-text line not tied to any medication entry.
+         */
+        MedicationScheduleFreeTextLine: {
+            /** Text */
+            text: string;
+        };
+        /**
+         * MedicationScheduleHeading
+         * @description Zwischenüberschrift: a controlled code or free text, never both.
+         */
+        MedicationScheduleHeading: {
+            /**
+             * Code
+             * @default null
+             */
+            code: (411 | 412 | 413 | 414 | 415 | 416 | 417 | 418 | 419 | 421 | 422 | 423 | 424 | 425) | null;
+            /**
+             * Text
+             * @default null
+             */
+            text: string | null;
+        };
         /** MedicationScheduleReference */
         MedicationScheduleReference: {
             /** Description */
@@ -5033,6 +5369,22 @@ export type components = {
             /** Therapy Duration D */
             therapy_duration_d: number | null;
             unit: components["schemas"]["CatalogIdentity"];
+        };
+        /**
+         * MedicationSubstance
+         * @description One active substance of a medication entry.
+         *
+         *     BMP allows up to 3 of these per medication entry (``<W>``); order is
+         *     significant and must match the order of strengths on the printed plan.
+         */
+        MedicationSubstance: {
+            /** Name */
+            name: string;
+            /**
+             * Strength
+             * @default null
+             */
+            strength: string | null;
         };
         /** @enum {string} */
         ModeEnum: "date" | "timedelta";
@@ -5197,18 +5549,31 @@ export type components = {
              * @default null
              */
             active: boolean | null;
+            /**
+             * Bound Note
+             * @default null
+             */
+            bound_note: string | null;
             /** @default null */
             dosage: components["schemas"]["JsonValue"];
+            /**
+             * Dosage Form
+             * @default null
+             */
+            dosage_form: string | null;
+            /**
+             * Dosage Form Code
+             * @default null
+             */
+            dosage_form_code: string | null;
+            dosing?: components["schemas"]["MedicationDosingSchedule"];
             /**
              * End At
              * @default null
              */
             end_at: string | null;
-            /**
-             * Intake Times
-             * @default null
-             */
-            intake_times: string[] | null;
+            /** Intake Times */
+            intake_times?: string[];
             /**
              * Medication
              * @default null
@@ -5220,15 +5585,32 @@ export type components = {
              */
             medication_indication: string | null;
             /**
+             * Notes
+             * @default null
+             */
+            notes: string | null;
+            /**
+             * Pzn
+             * @default null
+             */
+            pzn: string | null;
+            /**
              * Start At
              * @default null
              */
             start_at: string | null;
+            /** Substances */
+            substances?: components["schemas"]["MedicationSubstance"][];
             /**
              * Unit
              * @default null
              */
             unit: string | null;
+            /**
+             * Unit Code
+             * @default null
+             */
+            unit_code: string | null;
         };
         Patient: {
             /** @description Berechnet das Alter des Patienten */
@@ -5470,9 +5852,16 @@ export type components = {
         PatientMedication: {
             /** Active */
             active?: unknown;
+            /** Bound Note */
+            bound_note?: unknown;
             /** Created At */
             created_at?: unknown;
             dosage?: unknown;
+            /** Dosage Form */
+            dosage_form?: unknown;
+            /** Dosage Form Code */
+            dosage_form_code?: unknown;
+            dosing?: unknown;
             /** End At */
             end_at?: unknown;
             /** External Ids */
@@ -5480,17 +5869,25 @@ export type components = {
             /** Intake Times */
             intake_times?: unknown;
             /** Medication */
-            medication: unknown;
+            medication?: unknown;
             /** Medication Indication */
             medication_indication?: unknown;
+            /** Notes */
+            notes?: unknown;
             /** Patient */
             patient: unknown;
+            /** Pzn */
+            pzn?: unknown;
             /** Start At */
             start_at?: unknown;
+            /** Substances */
+            substances?: unknown;
             /** Tags */
             tags?: unknown;
             /** Unit */
             unit?: unknown;
+            /** Unit Code */
+            unit_code?: unknown;
             /** Uuid */
             uuid?: unknown;
         };
@@ -5501,8 +5898,24 @@ export type components = {
              * @default true
              */
             active: boolean;
+            /**
+             * Bound Note
+             * @default null
+             */
+            bound_note: string | null;
             /** @default null */
             dosage: components["schemas"]["JsonValue"];
+            /**
+             * Dosage Form
+             * @default null
+             */
+            dosage_form: string | null;
+            /**
+             * Dosage Form Code
+             * @default null
+             */
+            dosage_form_code: string | null;
+            dosing?: components["schemas"]["MedicationDosingSchedule"];
             /**
              * End At
              * @default null
@@ -5510,26 +5923,48 @@ export type components = {
             end_at: string | null;
             /** Intake Times */
             intake_times?: string[];
-            /** Medication */
-            medication: string;
+            /**
+             * Medication
+             * @default null
+             */
+            medication: string | null;
             /**
              * Medication Indication
              * @default null
              */
             medication_indication: string | null;
             /**
+             * Notes
+             * @default null
+             */
+            notes: string | null;
+            /**
+             * Pzn
+             * @default null
+             */
+            pzn: string | null;
+            /**
              * Start At
              * @default null
              */
             start_at: string | null;
+            /** Substances */
+            substances?: components["schemas"]["MedicationSubstance"][];
             /**
              * Unit
              * @default null
              */
             unit: string | null;
+            /**
+             * Unit Code
+             * @default null
+             */
+            unit_code: string | null;
         };
         /** PatientMedicationScheduleAggregateCreate */
         PatientMedicationScheduleAggregateCreate: {
+            /** Blocks */
+            blocks?: components["schemas"]["MedicationScheduleBlockAggregateCreate"][];
             /** Medication Indices */
             medication_indices?: number[];
         };
@@ -5627,9 +6062,15 @@ export type components = {
             readonly processed_content_hash: string;
             recording_ended_at?: string | null;
             recording_started_at?: string | null;
-            readonly status: components["schemas"]["StatusEnum"];
+            readonly status: components["schemas"]["ProvenanceRecoveryStatusEnum"];
             readonly video_id: number;
         };
+        /**
+         * @description * `preview` - preview
+         *     * `recovered` - recovered
+         * @enum {string}
+         */
+        ProvenanceRecoveryStatusEnum: "preview" | "recovered";
         /** QualificationReference */
         QualificationReference: {
             /** Description */
@@ -5686,7 +6127,7 @@ export type components = {
              */
             record_type: "reference_product";
         };
-        ReferenceRecord: components["schemas"]["AiModelReference"] | components["schemas"]["CenterReference"] | components["schemas"]["ContraindicationReference"] | components["schemas"]["DateValueDistributionReference"] | components["schemas"]["DiseaseReference"] | components["schemas"]["DiseaseClassificationReference"] | components["schemas"]["DiseaseClassificationChoiceReference"] | components["schemas"]["EndoscopeReference"] | components["schemas"]["EndoscopeTypeReference"] | components["schemas"]["EndoscopyProcessorReference"] | components["schemas"]["EventReference"] | components["schemas"]["ExaminationReference"] | components["schemas"]["ExaminationIndicationReference"] | components["schemas"]["ExaminationIndicationClassificationReference"] | components["schemas"]["ExaminationIndicationClassificationChoiceReference"] | components["schemas"]["ExaminationTimeReference"] | components["schemas"]["ExaminationTimeTypeReference"] | components["schemas"]["ExaminationTypeReference"] | components["schemas"]["FindingReference"] | components["schemas"]["FindingClassificationReference"] | components["schemas"]["FindingClassificationChoiceReference"] | components["schemas"]["FindingClassificationTypeReference"] | components["schemas"]["FindingInterventionReference"] | components["schemas"]["FindingInterventionTypeReference"] | components["schemas"]["FindingTypeReference"] | components["schemas"]["GenderReference"] | components["schemas"]["InformationSourceReference"] | components["schemas"]["InformationSourceTypeReference"] | components["schemas"]["LabValueReference"] | components["schemas"]["LabelReference"] | components["schemas"]["LabelSetReference"] | components["schemas"]["LabelTypeReference"] | components["schemas"]["MedicationReference"] | components["schemas"]["MedicationIndicationReference"] | components["schemas"]["MedicationIndicationTypeReference"] | components["schemas"]["MedicationIntakeTimeReference"] | components["schemas"]["MedicationScheduleReference"] | components["schemas"]["ModelTypeReference"] | components["schemas"]["MultipleCategoricalValueDistributionReference"] | components["schemas"]["NumericValueDistributionReference"] | components["schemas"]["OrganReference"] | components["schemas"]["PatientLabSampleTypeReference"] | components["schemas"]["PdfTypeReference"] | components["schemas"]["ReportReaderFlagReference"] | components["schemas"]["RiskReference"] | components["schemas"]["RiskTypeReference"] | components["schemas"]["SingleCategoricalValueDistributionReference"] | components["schemas"]["TagReference"] | components["schemas"]["UnitReference"] | components["schemas"]["VideoSegmentationLabelReference"] | components["schemas"]["VideoSegmentationLabelSetReference"] | components["schemas"]["CenterResourceReference"] | components["schemas"]["CenterWasteReference"] | components["schemas"]["EmissionFactorReference"] | components["schemas"]["MaterialReference"] | components["schemas"]["ProductReference"] | components["schemas"]["ProductGroupReference"] | components["schemas"]["ProductMaterialReference"] | components["schemas"]["ProductWeightReference"] | components["schemas"]["ProfessionReference"] | components["schemas"]["QualificationReference"] | components["schemas"]["QualificationTypeReference"] | components["schemas"]["ReferenceProductReference"] | components["schemas"]["ResourceReference"] | components["schemas"]["ShiftReference"] | components["schemas"]["ShiftTypeReference"] | components["schemas"]["TransportRouteReference"] | components["schemas"]["WasteReference"];
+        ReferenceRecord: components["schemas"]["AiModelReference"] | components["schemas"]["CenterReference"] | components["schemas"]["ContraindicationReference"] | components["schemas"]["DateValueDistributionReference"] | components["schemas"]["DiseaseReference"] | components["schemas"]["DiseaseClassificationReference"] | components["schemas"]["DiseaseClassificationChoiceReference"] | components["schemas"]["EndoscopeReference"] | components["schemas"]["EndoscopeTypeReference"] | components["schemas"]["EndoscopyProcessorReference"] | components["schemas"]["EventReference"] | components["schemas"]["ExaminationReference"] | components["schemas"]["ExaminationIndicationReference"] | components["schemas"]["ExaminationIndicationClassificationReference"] | components["schemas"]["ExaminationIndicationClassificationChoiceReference"] | components["schemas"]["ExaminationTimeReference"] | components["schemas"]["ExaminationTimeTypeReference"] | components["schemas"]["ExaminationTypeReference"] | components["schemas"]["FindingReference"] | components["schemas"]["FindingClassificationReference"] | components["schemas"]["FindingClassificationChoiceReference"] | components["schemas"]["FindingClassificationTypeReference"] | components["schemas"]["FindingInterventionReference"] | components["schemas"]["FindingInterventionTypeReference"] | components["schemas"]["FindingTypeReference"] | components["schemas"]["GenderReference"] | components["schemas"]["GenderAliasReference"] | components["schemas"]["InformationSourceReference"] | components["schemas"]["InformationSourceTypeReference"] | components["schemas"]["LabValueReference"] | components["schemas"]["LabelReference"] | components["schemas"]["LabelSetReference"] | components["schemas"]["LabelTypeReference"] | components["schemas"]["MedicationReference"] | components["schemas"]["MedicationIndicationReference"] | components["schemas"]["MedicationIndicationTypeReference"] | components["schemas"]["MedicationIntakeTimeReference"] | components["schemas"]["MedicationScheduleReference"] | components["schemas"]["ModelTypeReference"] | components["schemas"]["MultipleCategoricalValueDistributionReference"] | components["schemas"]["NumericValueDistributionReference"] | components["schemas"]["OrganReference"] | components["schemas"]["PatientLabSampleTypeReference"] | components["schemas"]["PdfTypeReference"] | components["schemas"]["ReportReaderFlagReference"] | components["schemas"]["RiskReference"] | components["schemas"]["RiskTypeReference"] | components["schemas"]["SingleCategoricalValueDistributionReference"] | components["schemas"]["TagReference"] | components["schemas"]["UnitReference"] | components["schemas"]["VideoSegmentationLabelReference"] | components["schemas"]["VideoSegmentationLabelSetReference"] | components["schemas"]["CenterResourceReference"] | components["schemas"]["CenterWasteReference"] | components["schemas"]["EmissionFactorReference"] | components["schemas"]["MaterialReference"] | components["schemas"]["ProductReference"] | components["schemas"]["ProductGroupReference"] | components["schemas"]["ProductMaterialReference"] | components["schemas"]["ProductWeightReference"] | components["schemas"]["ProfessionReference"] | components["schemas"]["QualificationReference"] | components["schemas"]["QualificationTypeReference"] | components["schemas"]["ReferenceProductReference"] | components["schemas"]["ResourceReference"] | components["schemas"]["ShiftReference"] | components["schemas"]["ShiftTypeReference"] | components["schemas"]["TransportRouteReference"] | components["schemas"]["WasteReference"];
         /** ReportFrameCandidate */
         ReportFrameCandidate: {
             /** Frame Number */
@@ -5911,12 +6352,6 @@ export type components = {
              */
             record_type: "single_categorical_value_distribution";
         };
-        /**
-         * @description * `preview` - preview
-         *     * `recovered` - recovered
-         * @enum {string}
-         */
-        StatusEnum: "preview" | "recovered";
         /** TagReference */
         TagReference: {
             /** Name */
@@ -7972,6 +8407,24 @@ export interface operations {
             };
         };
     };
+    media_studies_table_mappings_inspect_create: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description No response body */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
     media_studies_table_mappings_retrieve: {
         parameters: {
             query?: never;
@@ -8129,6 +8582,158 @@ export interface operations {
             query?: never;
             header?: never;
             path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description No response body */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    media_videos_export_annotated_jobs_list: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FrameAnnotationExportJobList"];
+                };
+            };
+        };
+    };
+    media_videos_export_annotated_jobs_start_create: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["FrameAnnotationExportJob"];
+                "application/x-www-form-urlencoded": components["schemas"]["FrameAnnotationExportJob"];
+                "multipart/form-data": components["schemas"]["FrameAnnotationExportJob"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FrameAnnotationExportJob"];
+                };
+            };
+        };
+    };
+    media_videos_export_annotated_jobs_validate_create: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["FrameAnnotationExportValidation"];
+                "application/x-www-form-urlencoded": components["schemas"]["FrameAnnotationExportValidation"];
+                "multipart/form-data": components["schemas"]["FrameAnnotationExportValidation"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FrameAnnotationExportValidation"];
+                };
+            };
+        };
+    };
+    media_videos_export_annotated_jobs_retrieve: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                job_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FrameAnnotationExportJob"];
+                };
+            };
+        };
+    };
+    "media_videos_export_annotated_jobs_archive.zip_retrieve": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                job_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description No response body */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    media_videos_export_annotated_jobs_files_list: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                job_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FrameAnnotationExportRunFiles"];
+                };
+            };
+        };
+    };
+    media_videos_export_annotated_jobs_files_retrieve: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                job_id: string;
+                relative_path: string;
+            };
             cookie?: never;
         };
         requestBody?: never;
@@ -10187,7 +10792,7 @@ export interface operations {
             };
             cookie?: never;
         };
-        requestBody: {
+        requestBody?: {
             content: {
                 "application/json": components["schemas"]["PatientMedicationCreate"];
                 "application/x-www-form-urlencoded": components["schemas"]["PatientMedicationCreate"];

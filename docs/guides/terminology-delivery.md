@@ -156,15 +156,39 @@ and reads do not provision storage. LX-Annotate's existing AppConfig initializes
 and validates the shared service during normal startup; API tests hydrate it
 explicitly through their fixture.
 
-The reporting frontend renders the registry entries returned by
-`GET /dtypes-api/terminology/bundles` and loads templates only for the selected
-bundle and examination.
+The administrative terminology selector renders registry entries from
+`GET /dtypes-api/terminology/bundles`. Clinical template discovery uses
+`GET /dtypes-api/terminology/report-templates`, optionally filtered by the
+canonical examination name. It lists published, production-ready templates
+alongside their exact package versions. Concept-only packages remain visible
+as having no usable templates; a failed package load has an explicit error.
+One failed version does not hide usable templates from other versions.
+
+During examination setup, choose a report template and then one of the package
+versions that actually provides it. Loading still uses the exact selected
+module and version; templates are not interchangeable between arbitrary
+terminology versions. Existing examinations and drafts retain their pinned
+knowledge-base identity. Discovery is read-only and does not activate packages.
+Clinical selection changes only the browser's reporting context; it does not
+require registry write access. Reopening an examination restores its registered
+exact identity. A missing registered version is an error, not permission to use
+the registry default. Administrator activation remains a separate operation.
+
+In `lx-data-models`, current resources have distinct ownership:
+`data/terminology` contains concepts, `data/report_templates` contains reporting
+records and validators, and `data/study_metadata` contains standalone study
+setup documents. `data/definitions.yml` records these contracts. Study setup
+documents are not knowledge-base record lists or selectable report templates.
+Historical release trees preserve their original bytes and may contain older
+combined layouts.
 
 ## Prohibited runtime overlays
 
 Do not use a checkout path, current working directory,
 `LOOKUP_DTYPES_DATA_ROOT`, `LX_DATA_MODELS_ROOT`, a Nix source-tree input, a
 browser default, or process-local active state as a clinical runtime source.
+The browser may select an exact registered identity; the server still resolves
+and validates its governed source on every terminology operation.
 There is no public `/base_api/` compatibility mount. The canonical mount is
 `/dtypes-api/`.
 
@@ -274,3 +298,10 @@ import clinical database rows. Use the authorized terminology import/selection
 flow to make a package available to report and study consumers. These commands
 require the matching `lx-dtypes` and `endoreg-db` package releases containing
 the shared package workflow.
+
+Study protocol requirements, inclusion references, and analysis definitions select
+exact registered identities from the same Settings terminology registry. New blank
+references inherit the active package automatically; no version needs to be typed.
+Existing study pins are preserved when the active package changes, including
+unavailable historical identities, which are labelled as unregistered. Import and
+activate editor ZIPs in Settings before adding references to a new package.

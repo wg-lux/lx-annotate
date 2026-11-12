@@ -65,6 +65,7 @@ from pathlib import Path
 PACKAGE_NAME = "lx_annotate"
 RESULT_PREFIX = os.environ["LX_ANNOTATE_IMPORT_SWEEP_RESULT_PREFIX"]
 WORKER_PROFILES = json.loads(os.environ["LX_ANNOTATE_IMPORT_SWEEP_WORKERS"])
+IDENTITY_SALT_FILE = os.environ["DJANGO_SALT_FILE"]
 
 
 def discover_package_modules() -> list[str]:
@@ -115,6 +116,9 @@ def import_modules_for_worker(
 
         try:
             ensure_django_ready()
+            # Test settings discard inherited identity handles. The subsequent
+            # production-settings import uses this sweep's private fixture file.
+            os.environ["DJANGO_SALT_FILE"] = IDENTITY_SALT_FILE
         except BaseException as exc:  # noqa: BLE001
             failures.append(
                 {

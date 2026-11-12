@@ -1,11 +1,10 @@
 from __future__ import annotations
 
-import base64
-import os
 from typing import cast
 from unittest.mock import patch
 from uuid import uuid4
 
+import pytest
 from django.contrib.auth.models import User
 from django.core.files.base import ContentFile
 from django.test import TestCase
@@ -17,13 +16,16 @@ from endoreg_db.models.state.video_segment_validation import (
     mark_segment_annotations_stale,
 )
 from endoreg_db.services.media.export_ready import mark_video_ready_for_export
+from endoreg_db.services.privacy.quality_evaluation import (
+    clear_sensitive_meta_direct_identifiers,
+)
 
 from lx_annotate.hub import hub_export_state
 from lx_annotate.hub.hub_export_jobs import mark_resources_for_hub_upload
 from lx_annotate.models import OutboundHubTransferJob
+from tests.hub_payload_helpers import create_hub_sensitive_meta
 
-TEST_MASTER_KEY = base64.urlsafe_b64encode(b"0" * 32).decode("ascii")
-os.environ.setdefault("LX_ANNOTATE_MASTER_KEY", TEST_MASTER_KEY)
+pytestmark = pytest.mark.usefixtures("master_key")
 
 
 class HubExportVideoStatePathTests(TestCase):
@@ -63,6 +65,7 @@ class HubExportVideoStatePathTests(TestCase):
         return VideoFile.objects.create(
             center=self.center,
             state=state,
+            sensitive_meta=create_hub_sensitive_meta(center=self.center),
             raw_video_hash=f"imported-video-{suffix}",
             original_file_name=f"imported-video-{suffix}.mp4",
             processed_file=ContentFile(
@@ -82,8 +85,13 @@ class HubExportVideoStatePathTests(TestCase):
         return self._reload(video)
 
     def _validate_anonymization(self, video: VideoFile) -> VideoFile:
+        sensitive_meta = video.sensitive_meta
+        assert sensitive_meta is not None
+        sensitive_meta.mark_names_verified()
+        sensitive_meta.mark_dob_verified()
         state = cast(VideoState, self._reload(video).state)
         state.mark_anonymization_validated()
+        clear_sensitive_meta_direct_identifiers(sensitive_meta)
         return self._reload(video)
 
     def _finish_segment_cleanup(self, video: VideoFile) -> VideoFile:

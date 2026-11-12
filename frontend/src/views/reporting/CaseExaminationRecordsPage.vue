@@ -71,12 +71,12 @@
             <label
               for="revision-title"
               class="form-label"
-              >Bezeichnung</label
+              >Bezeichnung (optional)</label
             ><input
               id="revision-title"
               v-model="title"
               class="form-control"
-              required
+              placeholder="Untersuchungsfassung"
               maxlength="255"
             />
           </div>
@@ -498,7 +498,9 @@ function create() {
     medicationIds: includeMedical.value ? patientCase.value.patientMedications : [],
     labValueIds: includeMedical.value ? patientCase.value.patientLabValues : []
   }
-  return run(() => examinationRevisions.create(id, title.value, selection))
+  return run(() =>
+    examinationRevisions.create(id, title.value.trim() || 'Untersuchungsfassung', selection)
+  )
 }
 function select(record: ExaminationRevision) {
   if (!patientCase.value) return

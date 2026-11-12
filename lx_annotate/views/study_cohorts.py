@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 import logging
 
+from django.contrib.auth.models import User
 from django.db import transaction
 from django.db.models import F, Q, QuerySet
 from django.http import HttpResponse
@@ -22,10 +23,14 @@ from endoreg_db.services.studies.cohort import (
 from endoreg_db.views.media.table_mappings import TableImportPermission
 from lx_dtypes.models.contracts.cohort_definition import CohortPreviewDefinition
 from lx_dtypes.models.contracts.study_metadata import StudyMetadata
+from lx_dtypes.models.contracts.study_text_extraction import (
+    StudyFindingApprovalRequest,
+)
 from lx_dtypes.terminology.terminology_service import TerminologyError
 from pydantic import ValidationError
 from rest_framework.decorators import api_view, permission_classes
 from rest_framework.exceptions import NotAuthenticated
+from rest_framework.exceptions import ValidationError as DrfValidationError
 from rest_framework.permissions import IsAuthenticated
 from rest_framework.request import Request
 from rest_framework.response import Response
@@ -47,6 +52,11 @@ from lx_annotate.services.study_eligibility import (
     apply_study_eligibility,
     evaluate_study_records,
     validate_study_terminology,
+)
+from lx_annotate.services.study_text_extraction import (
+    approve_cohort_text_suggestion,
+    cohort_text_suggestions,
+    run_cohort_text_extraction,
 )
 from lx_annotate.views.study_export import StudyExportPatientReadPermission
 
@@ -333,7 +343,17 @@ def study_cohort_statistics(request: Request, cohort_id: int) -> Response:
     try:
         metadata = StudyMetadata.model_validate(cohort.study_metadata)
         cases, membership_counts = study_cohort_record_scope(cohort, request.user)
-        result = evaluate_study_records(cases, metadata)
+        datasets = list(cohort.datasets.all())
+        plot_video_ids = (
+            {
+                video_id
+                for dataset in datasets
+                for video_id in dataset_video_ids(dataset)
+            }
+            if datasets
+            else None
+        )
+        result = evaluate_study_records(cases, metadata, video_ids=plot_video_ids)
     except (ValidationError, ValueError, TerminologyError) as error:
         # Validation details can contain clinical input or deployment paths.
         return Response(
@@ -399,4 +419,134 @@ def study_cohort_preview(request: Request) -> Response:
                 "displayed_patient_count": len(payload["cases"]),
             },
         }
+    )
+
+
+def study_cohort_candidate_scope(
+    cohort: StudyCohort, user: object
+) -> QuerySet[PatientExamination]:
+    """Pseudonymous saved membership before finding criteria, as in the preview."""
+    datasets = validated_datasets(
+        list(cohort.datasets.values_list("pk", flat=True)), user
+    )
+    imported_ids = list(cohort.imported_examinations.values_list("pk", flat=True))
+    if not datasets and not imported_ids:
+        raise ValueError(
+            "Text extraction requires an explicitly linked dataset or imported examinations."
+        )
+    cases, membership_counts = dataset_examination_scope(datasets, imported_ids, user)
+    if membership_counts["conflicting_patient_video_count"]:
+        raise ValueError("Dataset contains conflicting patient/examination links.")
+    return cases.filter(patient__is_real_person=False).exclude(
+        Q(patient__patient_hash__isnull=True) | Q(patient__patient_hash="")
+    )
+
+
+def _text_extraction_actor(request: Request) -> User:
+    actor = request.user
+    if not isinstance(actor, User) or actor.pk is None:
+        raise NotAuthenticated()
+    return actor
+
+
+def _text_extraction_error(error: Exception) -> Response:
+    if isinstance(error, (ValueError, DrfValidationError)) and not isinstance(
+        error, ValidationError
+    ):
+        detail = error.detail if isinstance(error, DrfValidationError) else str(error)
+        return Response({"detail": detail}, status=400)
+    # Schema and terminology details can contain clinical input or deployment paths.
+    return Response(
+        {
+            "detail": "Study text extraction validation failed.",
+            "reason": type(error).__name__,
+        },
+        status=400,
+    )
+
+
+@api_view(["POST"])
+@permission_classes([IsAuthenticated, TableImportPermission])
+def study_cohort_text_extraction(request: Request, cohort_id: int) -> Response:
+    """Match the saved cohort's text rules against its candidate reports."""
+    actor = _text_extraction_actor(request)
+    cohort = get_object_or_404(StudyCohort, pk=cohort_id, created_by_id=request.user.pk)
+    if request.data:
+        return Response(
+            {"detail": "Save the study definition before text extraction."}, status=400
+        )
+    try:
+        summary = run_cohort_text_extraction(
+            cohort, study_cohort_candidate_scope(cohort, actor), actor
+        )
+    except (ValidationError, ValueError, TerminologyError) as error:
+        return _text_extraction_error(error)
+    event = {
+        "event": "study_text_extraction_completed",
+        "actor_id": request.user.pk,
+        "cohort_id": cohort.pk,
+        "extracted_report_count": summary.extracted_report_count,
+        "unchanged_report_count": summary.unchanged_report_count,
+        "over_limit_report_count": summary.over_limit_report_count,
+    }
+    logger.info(json.dumps(event))
+    return Response(
+        {
+            "definition_sha256": summary.definition_sha256,
+            "candidate_report_count": summary.candidate_report_count,
+            "extracted_report_count": summary.extracted_report_count,
+            "unchanged_report_count": summary.unchanged_report_count,
+            "over_limit_report_count": summary.over_limit_report_count,
+        },
+        headers={"Cache-Control": "private, no-store"},
+    )
+
+
+@api_view(["GET"])
+@permission_classes([IsAuthenticated, TableImportPermission])
+def study_cohort_text_suggestions(request: Request, cohort_id: int) -> Response:
+    cohort = get_object_or_404(StudyCohort, pk=cohort_id, created_by_id=request.user.pk)
+    try:
+        suggestions = cohort_text_suggestions(
+            cohort, study_cohort_candidate_scope(cohort, request.user)
+        )
+    except (ValidationError, ValueError, TerminologyError) as error:
+        return _text_extraction_error(error)
+    return Response(
+        [suggestion.model_dump(mode="json") for suggestion in suggestions],
+        headers={"Cache-Control": "private, no-store"},
+    )
+
+
+@api_view(["POST"])
+@permission_classes([IsAuthenticated, TableImportPermission])
+def study_cohort_text_approval(request: Request, cohort_id: int) -> Response:
+    """Create one finding from a recomputed suggestion with server provenance."""
+    actor = _text_extraction_actor(request)
+    cohort = get_object_or_404(StudyCohort, pk=cohort_id, created_by_id=request.user.pk)
+    try:
+        command = StudyFindingApprovalRequest.model_validate(request.data)
+        finding = approve_cohort_text_suggestion(
+            cohort,
+            study_cohort_candidate_scope(cohort, request.user),
+            command,
+            actor,
+        )
+    except (ValidationError, ValueError, TerminologyError, DrfValidationError) as error:
+        return _text_extraction_error(error)
+    event = {
+        "event": "study_text_finding_approved",
+        "actor_id": request.user.pk,
+        "cohort_id": cohort.pk,
+        "report_id": command.report,
+        "patient_finding_id": finding.pk,
+    }
+    logger.info(json.dumps(event))
+    return Response(
+        {
+            "patient_finding_id": finding.pk,
+            "instance": str(finding.instance_id),
+            "source": finding.source,
+        },
+        status=201,
     )

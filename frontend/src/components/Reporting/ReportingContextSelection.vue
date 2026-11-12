@@ -90,8 +90,9 @@
     </div>
     <div>
       <label
-        class="form-label form-label-sm mb-1"
+        class="form-label form-label-sm mb-1 concept-label"
         for="reporting-examination-type-select"
+        data-concept-kind="examination"
       >
         <span class="required-field-step">2</span>
         Untersuchung auswählen
@@ -103,7 +104,8 @@
       </label>
       <select
         id="reporting-examination-type-select"
-        class="form-select"
+        class="form-select concept-input"
+        data-concept-kind="examination"
         data-testid="examination-select"
         :value="selectedExaminationId ?? ''"
         :disabled="examinationsLoading || patientExaminationCreationLoading"
@@ -132,13 +134,17 @@
         </option>
       </select>
     </div>
+    <div class="reporting-persistence-action"><slot name="template-selection" /></div>
     <div class="reporting-persistence-action">
       <button
         class="btn btn-primary"
         type="button"
         data-testid="persist-patient-examination"
         :disabled="
-          patientExaminationCreationLoading || !selectedPatientId || !selectedExaminationId
+          patientExaminationCreationLoading ||
+          !selectedPatientId ||
+          !selectedExaminationId ||
+          creationBlocked
         "
         @click="emit('create')"
       >
@@ -196,6 +202,7 @@ defineProps<{
   patientsLoading: boolean
   examinationsLoading: boolean
   patientExaminationCreationLoading: boolean
+  creationBlocked?: boolean
   patientHeaderLabel: string
   examinationTypeLabel: string
 }>()

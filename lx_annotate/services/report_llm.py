@@ -6,23 +6,27 @@ import ipaddress
 import json
 import re
 import stat
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
+from time import monotonic
 from typing import Literal
 from urllib.parse import urlsplit
 
 import requests
 from django.conf import settings
-from lx_dtypes.models.contracts.json_types import JsonObject
+from lx_dtypes.models.contracts.json_types import JsonObject, JsonValue
 from lx_dtypes.models.contracts.knowledge_base import KnowledgeBaseIdentity
 from lx_dtypes.models.contracts.knowledge_base_graph import (
     ExaminationReportingContext,
     build_examination_reporting_context,
     build_knowledge_base_graph_snapshot,
 )
+from lx_dtypes.models.knowledge_base.report_template.ReportTemplateSection import (
+    ReportTemplateSection,
+)
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
-PROMPT_VERSION = "clinical-graph-report-v2"
+PROMPT_VERSION = "clinical-graph-report-v3"
 MAX_INPUT_BYTES = 100_000
 MAX_RESPONSE_BYTES = 200_000
 SYSTEM_PROMPT = """You draft clinical examination reports for clinician review.
@@ -305,10 +309,6 @@ def request_json(config: LlmConfig, path: str, payload: dict | None = None) -> d
                         "authentication_required",
                         "Der LLM-Server verweigert den Zugriff.",
                     )
-                if response.status_code != 200:
-                    raise ReportLlmError(
-                        "unavailable", "Der LLM-Server ist nicht bereit."
-                    )
                 content = bytearray()
                 for chunk in response.iter_content(8192):
                     content.extend(chunk)
@@ -319,6 +319,24 @@ def request_json(config: LlmConfig, path: str, payload: dict | None = None) -> d
                 result = json.loads(content)
                 if not isinstance(result, dict):
                     raise ValueError
+                if response.status_code != 200 or "error" in result:
+                    diagnostic = str(result.get("error", "")).lower()
+                    if response.status_code in {200, 400, 413, 500} and any(
+                        marker in diagnostic
+                        for marker in (
+                            "context length",
+                            "context size",
+                            "context_length_exceeded",
+                            "exceed_context_size",
+                            "input length exceeds",
+                        )
+                    ):
+                        raise ReportLlmError(
+                            "context_too_large", "Der LLM-Kontext ist zu groß.", 413
+                        )
+                    raise ReportLlmError(
+                        "unavailable", "Der LLM-Server ist nicht bereit."
+                    )
                 return result
     except requests.Timeout as error:
         raise ReportLlmError(
@@ -383,7 +401,10 @@ def resolve_graph(reference: GraphReference) -> ExaminationReportingContext:
 
 
 def build_messages(
-    data: GenerateReportRequest, graph: ExaminationReportingContext
+    data: GenerateReportRequest,
+    graph: ExaminationReportingContext,
+    *,
+    concept_only: bool = False,
 ) -> list[dict]:
     template = next(
         (item for item in graph.report_templates if item.name == data.template_name),
@@ -414,6 +435,28 @@ def build_messages(
     style += " Preserve ALL documented facts at every verbosity level. Never add facts or change required findings."
     context = graph.model_dump(mode="json")
     context["report_templates"] = [template_data]
+    if concept_only:
+        # Prompt projection only: the immutable graph was already verified above.
+        # Keep vocabulary for this occurrence, not unrelated template defaults.
+        names = set().union(
+            *(referenced_concepts(finding) for finding in data.documented_findings)
+        )
+        names.add(graph.examination_name)
+        label_fields = {"name", "name_de", "name_en", "unit", "unit_abbreviation"}
+        concepts = {
+            kind: [
+                {key: value for key, value in row.items() if key in label_fields}
+                for row in rows
+                if row.get("name") in names
+            ]
+            for kind, rows in context["concepts"].items()
+            if isinstance(rows, list)
+        }
+        context = {
+            "identity": context["identity"],
+            "examination_name": graph.examination_name,
+            "concepts": concepts,
+        }
     evidence = {
         "language": "German" if data.language == "de" else "English",
         "verbosity": data.verbosity,
@@ -429,10 +472,167 @@ def build_messages(
             "Der Untersuchungskontext ist für die LLM-Anfrage zu groß.",
             413,
         )
+    scope = (
+        "\nWrite only the supplied concept occurrence or section note, without headings. "
+        "Do not describe other sections or add missing-data statements for other concepts."
+        if concept_only
+        else ""
+    )
     return [
-        {"role": "system", "content": SYSTEM_PROMPT + "\nREPORT STYLE:\n" + style},
+        {
+            "role": "system",
+            "content": SYSTEM_PROMPT + "\nREPORT STYLE:\n" + style + scope,
+        },
         {"role": "user", "content": content},
     ]
+
+
+def generate_report_from_context(
+    config: LlmConfig, data: GenerateReportRequest, graph: ExaminationReportingContext
+) -> str:
+    """Retry size failures by concept; publish no partial result on any failure."""
+    deadline = monotonic() + config.timeout
+
+    def generate(part: GenerateReportRequest, *, concept_only: bool) -> str:
+        remaining = int(deadline - monotonic())
+        if remaining < 1:
+            raise ReportLlmError(
+                "timeout",
+                "Die KI-Erstellung hat das Zeitlimit erreicht. Der bisherige Text bleibt erhalten.",
+                504,
+            )
+        messages = build_messages(part, graph, concept_only=concept_only)
+        return generate_report(replace(config, timeout=remaining), messages)
+
+    size_errors = {"input_too_large", "context_too_large"}
+    try:
+        return generate(data, concept_only=False)
+    except ReportLlmError as error:
+        if error.code not in size_errors:
+            raise
+
+    def render_finding(finding: JsonObject) -> list[str]:
+        part = data.model_copy(
+            update={"documented_findings": [finding], "section_notes": []}
+        )
+        try:
+            return [generate(part, concept_only=True)]
+        except ReportLlmError as error:
+            if error.code not in size_errors:
+                raise
+            children = split_concept(finding)
+            if not children:
+                raise ReportLlmError(
+                    "context_too_large",
+                    "Ein einzelnes Konzept überschreitet das LLM-Kontextfenster. Der bisherige Text bleibt erhalten.",
+                    413,
+                ) from error
+            return [text for child in children for text in render_finding(child)]
+
+    template = next(
+        item for item in graph.report_templates if item.name == data.template_name
+    )
+    try:
+        sections = []
+        for section in template.report_sections:
+            findings = section.get("findings", [])
+            if not isinstance(findings, list):
+                raise ValueError("Invalid section findings")
+            # Compiler exports enrich finding requirements with input contracts.
+            # The composition outline needs only canonical references and headings.
+            outline = {
+                key: value
+                for key, value in section.items()
+                if key in {"name", "title_de", "title_en", "position"}
+            }
+            outline["findings"] = [
+                item.get("finding") if isinstance(item, dict) else item
+                for item in findings
+            ]
+            sections.append(ReportTemplateSection.model_validate(outline))
+        sections.sort(key=lambda section: section.position)
+    except ValueError as error:
+        raise ReportLlmError(
+            "invalid_template", "Die Vorlagenabschnitte sind ungültig.", 409
+        ) from error
+    remaining_findings = list(data.documented_findings)
+    remaining_notes = list(data.section_notes)
+    output: list[str] = []
+    for section in sections:
+        names = {
+            item if isinstance(item, str) else item.finding for item in section.findings
+        }
+        findings = [item for item in remaining_findings if item.get("finding") in names]
+        notes = [note for note in remaining_notes if note.name == section.name]
+        remaining_findings = [
+            item for item in remaining_findings if item.get("finding") not in names
+        ]
+        remaining_notes = [
+            note for note in remaining_notes if note.name != section.name
+        ]
+        output.append(section.title_de if data.language == "de" else section.title_en)
+        for finding in findings:
+            output.extend(render_finding(finding))
+        for note in notes:
+            output.append(
+                generate(
+                    data.model_copy(
+                        update={"documented_findings": [], "section_notes": [note]}
+                    ),
+                    concept_only=True,
+                )
+            )
+        if not findings and not notes:
+            output.append(
+                "Nicht dokumentiert." if data.language == "de" else "Not documented."
+            )
+    for finding in remaining_findings:
+        output.extend(render_finding(finding))
+    for note in remaining_notes:
+        output.append(
+            generate(
+                data.model_copy(
+                    update={"documented_findings": [], "section_notes": [note]}
+                ),
+                concept_only=True,
+            )
+        )
+    text = "\n\n".join(output).strip()
+    if not text or len(text) > 30_000:
+        raise ReportLlmError(
+            "incomplete_report",
+            "Der zusammengesetzte KI-Bericht ist leer oder zu groß. Der bisherige Text bleibt erhalten.",
+            502,
+        )
+    return text
+
+
+def referenced_concepts(value: JsonValue) -> set[str]:
+    if isinstance(value, str):
+        return {value}
+    if isinstance(value, dict):
+        return set().union(*(referenced_concepts(item) for item in value.values()))
+    if isinstance(value, list):
+        return set().union(*(referenced_concepts(item) for item in value))
+    return set()
+
+
+def split_concept(concept: JsonObject) -> list[JsonObject]:
+    """Descend occurrence lists without cutting text, dropping fields or merging lesions."""
+    for key, value in concept.items():
+        if (
+            not isinstance(value, list)
+            or not value
+            or not all(isinstance(item, dict) for item in value)
+        ):
+            continue
+        if len(value) > 1:
+            return [{**concept, key: [item]} for item in value]
+        first = value[0]
+        children = split_concept(first) if isinstance(first, dict) else []
+        if children:
+            return [{**concept, key: [child]} for child in children]
+    return []
 
 
 def generate_report(config: LlmConfig, messages: list[dict]) -> str:
@@ -444,6 +644,8 @@ def generate_report(config: LlmConfig, messages: list[dict]) -> str:
             "messages": messages,
             "stream": False,
             "think": False,
+            "truncate": False,
+            "shift": False,
             "options": {"temperature": 0.1, "num_predict": 2048},
         },
     )

@@ -23,7 +23,8 @@
           <div class="col-md-4">
             <label class="form-label">Untersuchung</label>
             <input
-              class="form-control"
+              data-concept-kind="examination"
+              class="concept-input form-control"
               :value="selectedExaminationDisplayName || ''"
               readonly
             />
@@ -234,11 +235,17 @@
                 v-for="templateFinding in section.findings"
                 :id="findingAnchorId(templateFinding.finding)"
                 :key="`${section.name}:${templateFinding.finding}`"
-                class="border rounded p-3"
+                class="concept-panel border rounded p-3"
+                data-concept-kind="finding"
               >
                 <div class="d-flex justify-content-between align-items-start gap-3 mb-3">
                   <div>
-                    <div class="fw-semibold">{{ getFindingLabel(templateFinding.finding) }}</div>
+                    <div
+                      class="concept-label fw-semibold"
+                      data-concept-kind="finding"
+                    >
+                      {{ getFindingLabel(templateFinding.finding) }}
+                    </div>
                     <div class="small text-muted">
                       {{ templateFinding.multipleAllowed ? 'Mehrfach erlaubt' : 'Einmalig' }}
                       · {{ templateFinding.required ? 'erforderlich' : 'optional' }}
@@ -276,7 +283,8 @@
                   <div
                     v-for="instance in instancesForFinding(templateFinding.finding)"
                     :key="instance.localId || instance.finding"
-                    class="runtime-finding-instance border rounded p-3"
+                    class="runtime-finding-instance concept-panel border rounded p-3"
+                    data-concept-kind="finding"
                   >
                     <div class="d-flex justify-content-between align-items-center mb-3">
                       <div class="small text-muted">
@@ -292,7 +300,8 @@
 
                     <fieldset
                       v-if="interventionsForInstance(instance).length"
-                      class="mb-3"
+                      class="concept-panel mb-3"
+                      data-concept-kind="intervention"
                     >
                       <legend class="fs-6">Interventionen</legend>
                       <label
@@ -321,10 +330,14 @@
                           templateFinding.finding
                         )"
                         :key="`${instance.localId}:${classification.name}`"
-                        class="col-md-6"
+                        class="col-md-6 concept-panel"
+                        data-concept-kind="classification"
                       >
-                        <label class="form-label">
-                          {{ classification.displayName || classification.name }}
+                        <label
+                          class="concept-label form-label"
+                          data-concept-kind="classification"
+                        >
+                          {{ localizedConceptLabel('classification', classification) }}
                           <span
                             v-if="
                               isClassificationRequired(templateFinding.finding, classification.name)
@@ -334,7 +347,8 @@
                           >
                         </label>
                         <select
-                          class="form-select"
+                          class="concept-input form-select"
+                          data-concept-kind="classification_choice"
                           :class="{
                             'is-invalid': hasFieldError(
                               instance,
@@ -357,7 +371,7 @@
                             :key="choice.id"
                             :value="choice.name"
                           >
-                            {{ choice.displayName || choice.name }}
+                            {{ localizedConceptLabel('classificationChoice', choice) }}
                           </option>
                         </select>
 
@@ -368,7 +382,8 @@
                             instance
                           )"
                           :key="`${instance.localId}:${classification.name}:${descriptorKey}`"
-                          class="mt-2"
+                          class="concept-panel mt-2"
+                          data-concept-kind="descriptor"
                         >
                           <label class="form-label form-label-sm">
                             {{ descriptorLabel(descriptorKey) }}
@@ -455,7 +470,6 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import {
-  getFindingDisplayName,
   mergeFindingClassifications,
   type Finding,
   type FindingClassification,
@@ -488,7 +502,7 @@ import {
 } from './reportingExaminationResolution'
 import { useReportingKnowledgeBase } from './useReportingKnowledgeBase'
 import { useReportTemplateSelection } from './reportTemplateSelectionContext'
-import { groupValidationMessages } from './reportingValidationPresentation'
+import { descriptorLabelsForSections, groupValidationMessages } from './reportingValidationPresentation'
 
 import {
   getReportTemplateDisplayName,
@@ -761,9 +775,24 @@ function getFindingDefinitionByName(findingName: string): Finding | null {
 }
 
 function getFindingLabel(findingName: string): string {
-  return getFindingDisplayName(
-    getFindingDefinitionByName(findingName) ?? { id: 0, name: findingName }
+  return localizedConceptLabel(
+    'finding',
+    getFindingDefinitionByName(findingName) ?? { name: findingName }
   )
+}
+
+function localizedConceptLabel(
+  kind: 'finding' | 'classification' | 'classificationChoice' | 'classificationChoiceDescriptor',
+  entry: { name: string; nameDe?: string; nameEn?: string; displayName?: string }
+): string {
+  const concept = (interventionConcepts.value?.[kind] ?? []).find(
+    (candidate) => candidate.name === entry.name
+  )
+  const localized =
+    flow.selectedReportLanguage === 'de'
+      ? concept?.nameDe || entry.nameDe
+      : concept?.nameEn || entry.nameEn
+  return localized || entry.displayName || entry.name
 }
 
 function allDefinitionClassificationsForFinding(findingName: string): FindingClassification[] {
@@ -1031,7 +1060,13 @@ function descriptorValue(
 }
 
 function descriptorLabel(descriptorKey: string): string {
-  return descriptorKey.replace(/_/g, ' ').replace(/\b\w/g, (char) => char.toUpperCase())
+  return localizedConceptLabel(
+    'classificationChoiceDescriptor',
+    {
+      name: descriptorKey,
+      displayName: descriptorLabelsForSections(captureSections.value, flow.selectedReportLanguage).get(normalizeKey(descriptorKey))
+    }
+  )
 }
 
 function descriptorInputType(
@@ -1473,9 +1508,11 @@ function invalidateRuntimeValidation(): void {
 }
 
 function isCurrentValidation(generation: number, signature: string): boolean {
-  return !validationDisposed &&
+  return (
+    !validationDisposed &&
     generation === validationGeneration &&
     signature === validationInputSignature.value
+  )
 }
 
 async function runRuntimeValidation(forceFeedback = false): Promise<void> {

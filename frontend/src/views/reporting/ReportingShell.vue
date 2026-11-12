@@ -12,6 +12,44 @@
       <div class="reporting-command-main">
         <div class="small text-uppercase text-muted fw-semibold tracking-label">Reporting</div>
         <h4 class="mb-3">Bericht erstellen</h4>
+        <nav
+          aria-label="Kontexthierarchie"
+          class="mb-3"
+        >
+          <small>Auswahl- und Ladekontext: von der Untersuchung zum Detailwert</small>
+          <ol class="concept-hierarchy mt-1 mb-0">
+            <li
+              class="concept-label"
+              data-concept-kind="examination"
+            >
+              Untersuchung
+            </li>
+            <li
+              class="concept-label"
+              data-concept-kind="finding"
+            >
+              Befund
+            </li>
+            <li
+              class="concept-label"
+              data-concept-kind="classification"
+            >
+              Klassifikation
+            </li>
+            <li
+              class="concept-label"
+              data-concept-kind="classification_choice"
+            >
+              Auswahl
+            </li>
+            <li
+              class="concept-label"
+              data-concept-kind="descriptor"
+            >
+              Detailwert
+            </li>
+          </ol>
+        </nav>
         <div class="context-case-select w-100 w-xl-75">
           <ReportingContextSelection
             v-if="!missingPersistedExamination"
@@ -24,13 +62,23 @@
             :patients-loading="patientsLoading"
             :examinations-loading="examinationsLoading"
             :patient-examination-creation-loading="patientExaminationCreationLoading"
+            :creation-blocked="!newExaminationTemplate"
             :patient-header-label="patientHeaderLabel"
             :examination-type-label="examinationTypeLabel"
             @select-patient="onPatientSelection"
             @select-examination="onExaminationSelection"
             @create="createPatientExaminationContext"
             @restart="startNewPatientExamination"
-          />
+          >
+            <template #template-selection>
+              <ReportingTemplatePicker
+                :examination="newExaminationName"
+                :language="flow.selectedReportLanguage"
+                :disabled="patientExaminationCreationLoading"
+                @select="newExaminationTemplate = $event"
+              />
+            </template>
+          </ReportingContextSelection>
           <ReportingExaminationRecovery
             v-else-if="activePatientExaminationId"
             :key="activePatientExaminationId"
@@ -43,6 +91,7 @@
           />
 
           <div
+            v-if="activePatientExaminationId"
             class="reporting-template-control mt-3"
             data-testid="report-template-control"
           >
@@ -1101,7 +1150,10 @@
             </div>
 
             <template v-if="activeReferenceFinding">
-              <div class="kb-focus-block mb-3">
+              <div
+                class="kb-focus-block concept-panel mb-3"
+                data-concept-kind="finding"
+              >
                 <span class="kb-focus-label">Aktiver Befund</span>
                 <strong class="kb-focus-value">{{ activeReferenceFinding.label }}</strong>
                 <small class="kb-focus-description">{{ activeFindingDescription }}</small>
@@ -1116,7 +1168,8 @@
                   <div
                     v-for="classification in activeReferenceClassifications"
                     :key="classification.key"
-                    class="kb-classification-row"
+                    class="kb-classification-row concept-panel"
+                    data-concept-kind="classification"
                   >
                     <div class="d-flex justify-content-between gap-2">
                       <strong>{{ classification.label }}</strong>
@@ -1129,7 +1182,8 @@
                     </div>
                     <small
                       v-if="classification.choicesLabel"
-                      class="kb-classification-description"
+                      class="kb-classification-description concept-label"
+                      data-concept-kind="classification_choice"
                     >
                       {{ classification.choicesLabel }}
                     </small>
@@ -1301,6 +1355,8 @@ import {
 } from '@/stores/reportingFlowStore'
 import { parsePersistedRuntimePayload } from './reportingRuntimeContract'
 import { terminologyBatchImportMessage, useTerminologyStore } from '@/stores/terminologyStore'
+import ReportingTemplatePicker from '@/components/Reporting/ReportingTemplatePicker.vue'
+import type { TerminologyReportTemplateChoice } from '@/api/terminologyApi'
 import { usePatientStore } from '@/stores/patientStore'
 import { useExaminationStore } from '@/stores/examinationStore'
 import { usePatientExaminationStore } from '@/stores/patientExaminationStore'
@@ -1369,9 +1425,15 @@ const route = useRoute()
 const router = useRouter()
 const flow = useReportingFlowStore()
 const terminology = useTerminologyStore()
+const newExaminationTemplate = ref<TerminologyReportTemplateChoice | null>(null)
 const patientStore = usePatientStore()
 const examinationStore = useExaminationStore()
 const patientExaminationStore = usePatientExaminationStore()
+const newExaminationName = computed(
+  () =>
+    examinationStore.examinations.find((entry) => entry.id === flow.selectedExaminationId)?.name ||
+    ''
+)
 const reportingVideoElement = ref<HTMLVideoElement | null>(null)
 const selectedVideoArtifactKind = ref<StreamableVideoFileType>('processed')
 // The context video streams on demand so opening a report does not start HLS
@@ -3565,6 +3627,19 @@ async function createPatientExaminationContext(): Promise<void> {
   patientExaminationCreationLoading.value = true
   patientExaminationCreationError.value = null
   try {
+    const choice = newExaminationTemplate.value
+    if (!choice || choice.template.examination !== selectedExamination.name) {
+      throw new Error('Bitte eine Berichtsvorlage mit Terminologiepaket und Version auswählen.')
+    }
+    if (`${choice.moduleName}@@${choice.version}` !== activeBundleIdentityKey.value) {
+      terminology.selectReportingBundle(choice)
+      await reconcileActiveTerminology()
+    }
+    flow.setTemplateSelection({
+      moduleName: choice.moduleName,
+      templateName: choice.template.name,
+      templateIdentity: null
+    })
     const now = new Date()
     const result = await createCaseWithExamination({
       admissionDate: now.toISOString(),
@@ -3572,7 +3647,7 @@ async function createPatientExaminationContext(): Promise<void> {
         patient: flow.selectedPatientId,
         examination: selectedExamination.name,
         dateStart: now.toISOString().split('T')[0],
-        ...examinationCreationIdentity(terminology.activeBundle)
+        ...examinationCreationIdentity(choice)
       }
     })
     const patientExamination = result.patientExamination as PatientExamination
@@ -4447,6 +4522,8 @@ async function runDraftHydration(
   let context: DraftBootstrapContext | null = null
   try {
     await ensureTerminologyBundlesLoaded()
+    if (generation !== draftBootstrapGeneration) return
+    await selectPersistedExaminationBundle(patientExaminationId, generation)
     context = { ...createDraftBootstrapContext(patientExaminationId), generation }
     if (generation !== draftBootstrapGeneration) {
       reportSupersededEvaluation(context, 'terminology-load-completed-after-context-change')
@@ -4461,6 +4538,37 @@ async function runDraftHydration(
     if (currentRequest && generation === draftBootstrapGeneration) {
       draftBootstrapInFlight.value = null
     }
+  }
+}
+
+async function selectPersistedExaminationBundle(
+  patientExaminationId: number,
+  generation: number
+): Promise<void> {
+  const detail =
+    patientExaminationIdentityLoadedId.value === patientExaminationId
+      ? patientExaminationDetail.value
+      : readRecord(
+          (
+            await axiosInstance.get(
+              r(endpoints.examination.patientExaminationDetail(patientExaminationId))
+            )
+          ).data
+        )
+  if (
+    generation !== draftBootstrapGeneration ||
+    patientExaminationId !== activePatientExaminationId.value
+  )
+    return
+  const identity = readReportingKnowledgeBaseIdentity(detail)
+  if (
+    identity &&
+    `${identity.moduleName}@@${identity.moduleVersion}` !== activeBundleIdentityKey.value
+  ) {
+    terminology.selectReportingBundle({
+      moduleName: identity.moduleName,
+      version: identity.moduleVersion
+    })
   }
 }
 

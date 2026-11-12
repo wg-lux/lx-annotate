@@ -26,6 +26,7 @@ from endoreg_db.models import (
     Gender,
     Label,
     Patient,
+    PortalUserInfo,
     UploadJob,
     VideoFile,
 )
@@ -260,6 +261,11 @@ class PatientAPITests(APIIntegrationTestCase):
 class UploadJobAPITests(APIIntegrationTestCase):
     """Tests für UploadJob-Erstellung, Status und Scope-Verhalten."""
 
+    def setUp(self):
+        super().setUp()
+        self.portal_info, _ = PortalUserInfo.objects.get_or_create(user=self.user)
+        self.portal_info.centers.add(self.center)
+
     def _pdf_upload(self, name: str = "report.pdf", payload: bytes | None = None):
         return SimpleUploadedFile(
             name,
@@ -268,7 +274,9 @@ class UploadJobAPITests(APIIntegrationTestCase):
         )
 
     @patch("endoreg_db.views.misc.upload_views.ingest.start_upload_job_processing")
+    @override_settings(ENDOREG_DEPLOYMENT_ROLE="central_hub")
     def test_upload_accepts_valid_center_key(self, mock_start_processing):
+        self.client.force_authenticate(user=self.user)
         url = "/api/upload/"
         response = self.client.post(
             url,
@@ -308,16 +316,8 @@ class UploadJobAPITests(APIIntegrationTestCase):
         self.assertIn("error", response.data)
         self.assertIn("Unknown center_key", response.data["error"])
 
-    @patch("endoreg_db.views.misc.upload_views.ingest.resolve_api_upload_context")
-    def test_upload_rejects_center_outside_authenticated_scope(
-        self, mock_allowed_center
-    ):
-        mock_allowed_center.return_value = (
-            None,
-            self.center.id,
-            "Upload center is outside the authenticated scope",
-            {"hub_mode": False},
-        )
+    def test_upload_rejects_center_outside_authenticated_scope(self):
+        self.client.force_authenticate(user=self.user)
 
         url = "/api/upload/"
         response = self.client.post(
@@ -332,6 +332,7 @@ class UploadJobAPITests(APIIntegrationTestCase):
         self.assertEqual(response.status_code, status.HTTP_403_FORBIDDEN)
         self.assertIn("error", response.data)
         self.assertIn("outside the authenticated scope", response.data["error"])
+        self.assertFalse(UploadJob.objects.exists())
 
     @patch("endoreg_db.views.misc.upload_views.ingest.start_upload_job_processing")
     def test_upload_reuses_job_for_same_idempotency_key(self, mock_start_processing):
@@ -369,9 +370,8 @@ class UploadJobAPITests(APIIntegrationTestCase):
         )
         mock_start_processing.assert_called_once()
 
-    @patch("endoreg_db.views.misc.upload_views.ingest.resolve_allowed_center_id")
-    def test_upload_status_enforces_center_scope(self, mock_allowed_center):
-        mock_allowed_center.return_value = self.center.id
+    def test_upload_status_enforces_center_scope(self):
+        self.client.force_authenticate(user=self.user)
         upload_job = UploadJob.objects.create(
             file=self._pdf_upload(name="status.pdf"),
             content_type="application/pdf",
@@ -383,6 +383,10 @@ class UploadJobAPITests(APIIntegrationTestCase):
         response = self.client.get(f"/api/upload/{upload_job.id}/status/")
 
         self.assertEqual(response.status_code, status.HTTP_404_NOT_FOUND)
+
+        self.portal_info.centers.add(self.other_center)
+        response = self.client.get(f"/api/upload/{upload_job.id}/status/")
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
 
     @override_settings(ENDOREG_DEPLOYMENT_ROLE="central_hub")
     def test_hub_mode_rejects_unauthenticated_uploads(self):

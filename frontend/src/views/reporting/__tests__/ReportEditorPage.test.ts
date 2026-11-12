@@ -473,6 +473,10 @@ describe('ReportEditorPage draft-driven workflow', () => {
     expect(savePayload.editorPayload).toMatchObject({ reportLanguage: 'de' })
     expect(savePayload.renderedText).toContain('Ösophaguspolyp: Größe: Millimeter')
     expect(savePayload.renderedText).toContain('Intervention: biopsy')
+    expect(wrapper.find('[data-testid="documentation-created"]').exists()).toBe(false)
+    expect(wrapper.find('[data-concept-kind="examination"]').exists()).toBe(true)
+    expect(wrapper.find('[data-concept-kind="finding"]').exists()).toBe(true)
+    expect(wrapper.find('[data-concept-kind="classification"]').exists()).toBe(true)
   })
 
   it('explains unavailable template indications when the catalog request fails', async () => {
@@ -889,6 +893,7 @@ describe('ReportEditorPage draft-driven workflow', () => {
         /Die Speicherbestätigung des Berichts ist ungültig\.|Untrusted report artifact URL/
       )
       expect(wrapper.text()).not.toContain('Der Bericht wurde erstellt')
+      expect(wrapper.find('[data-testid="documentation-created"]').exists()).toBe(false)
     }
   )
 
@@ -912,7 +917,25 @@ describe('ReportEditorPage draft-driven workflow', () => {
     await flushPromises()
 
     expect(hoisted.flowRef.current.activeReportId).toBe(99)
-    expect(wrapper.text()).toContain('Der Bericht wurde erstellt (Version 1).')
+    const completion = wrapper.get('[data-testid="documentation-created"]')
+    expect(completion.attributes('role')).toBe('status')
+    expect(completion.text()).toContain('Die Dokumentation wurde erfolgreich abgeschlossen')
+    expect(completion.text()).toContain('final gespeichert (Version 1).')
+    expect(completion.get('a').attributes('to')).toBe('/reporting/42/finalized')
+  })
+
+  it('does not announce documentation completion when final saving fails', async () => {
+    const wrapper = mountPage()
+    await flushPromises()
+    hoisted.axiosApi.post.mockRejectedValueOnce(new Error('Save unavailable'))
+    const button = requireDefined(
+      wrapper.findAll('button').find((entry) => entry.text().includes('Final speichern')),
+      'the final-save button'
+    )
+    await button.trigger('click')
+    await flushPromises()
+    expect(wrapper.text()).toContain('Save unavailable')
+    expect(wrapper.find('[data-testid="documentation-created"]').exists()).toBe(false)
   })
 
   it.each([

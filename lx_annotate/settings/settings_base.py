@@ -253,9 +253,9 @@ LX_ANNOTATE_HUB_EXPORT_MAX_RETRIES = max(
 LX_ANNOTATE_HUB_EXPORT_LOCAL_CLEANUP_POLICY = str(
     os.getenv(
         "LX_ANNOTATE_HUB_EXPORT_LOCAL_CLEANUP_POLICY",
-        "retain_processed_media",
+        "eligible_after_verified_apply",
     )
-    or "retain_processed_media",
+    or "eligible_after_verified_apply",
 ).strip()
 CELERY_BROKER_URL = config.celery_broker_url.strip()
 CELERY_RESULT_BACKEND = None
@@ -335,6 +335,14 @@ CELERY_TASK_QUEUES = tuple(
     )
 )
 CELERY_TASK_ROUTES = {
+    "lx_annotate.dispatch_video_timeline_backfills": {
+        "queue": CELERY_MAINTENANCE_QUEUE,
+        "routing_key": CELERY_MAINTENANCE_QUEUE,
+    },
+    "lx_annotate.backfill_video_timeline": {
+        "queue": CELERY_FFMPEG_MEDIA_QUEUE,
+        "routing_key": CELERY_FFMPEG_MEDIA_QUEUE,
+    },
     "endoreg_db.tasks.video_hls_materialization": {
         "queue": CELERY_FFMPEG_MEDIA_QUEUE,
         "routing_key": CELERY_FFMPEG_MEDIA_QUEUE,
@@ -390,6 +398,14 @@ CELERY_TASK_ROUTES = {
     "lx_annotate.run_outbound_hub_transfer_job": {
         "queue": CELERY_HUB_TRANSFER_QUEUE,
         "routing_key": CELERY_HUB_TRANSFER_QUEUE,
+    },
+    "lx_annotate.stage_ready_video_for_hub_transfer": {
+        "queue": CELERY_HUB_TRANSFER_QUEUE,
+        "routing_key": CELERY_HUB_TRANSFER_QUEUE,
+    },
+    "lx_annotate.reap_verified_local_processed_videos": {
+        "queue": CELERY_MAINTENANCE_QUEUE,
+        "routing_key": CELERY_MAINTENANCE_QUEUE,
     },
     "lx_annotate.reconcile_outbound_hub_transfer_job": {
         "queue": CELERY_HUB_TRANSFER_QUEUE,
@@ -461,6 +477,15 @@ CELERY_TASK_ROUTES = {
     },
 }
 CELERY_BEAT_SCHEDULE = {
+    "backfill-video-timelines": {
+        "task": "lx_annotate.dispatch_video_timeline_backfills",
+        "schedule": 900.0,
+        "options": {
+            "queue": CELERY_MAINTENANCE_QUEUE,
+            "routing_key": CELERY_MAINTENANCE_QUEUE,
+            "expires": 850,
+        },
+    },
     "cleanup-media-sources": {
         "task": "endoreg_db.cleanup_media_sources",
         "schedule": 900.0,
@@ -571,6 +596,22 @@ if os.getenv("ENDOREG_ENABLE_STORAGE_BALANCING", "0").strip().lower() in {
             "queue": CELERY_HUB_TRANSFER_QUEUE,
             "routing_key": CELERY_HUB_TRANSFER_QUEUE,
             "expires": 25,
+        },
+    }
+# Verified local reaping is scheduled on senders unless a deployment retains
+# processed copies. A central hub holds the only processed master and never
+# schedules it; the reaper also refuses to run there.
+if (
+    LX_ANNOTATE_HUB_EXPORT_LOCAL_CLEANUP_POLICY == "eligible_after_verified_apply"
+    and ENDOREG_DEPLOYMENT_ROLE != "central_hub"
+):
+    CELERY_BEAT_SCHEDULE["reap-verified-local-processed-videos"] = {
+        "task": "lx_annotate.reap_verified_local_processed_videos",
+        "schedule": 900.0,
+        "options": {
+            "queue": CELERY_MAINTENANCE_QUEUE,
+            "routing_key": CELERY_MAINTENANCE_QUEUE,
+            "expires": 850,
         },
     }
 CELERY_WORKER_PREFETCH_MULTIPLIER = 1

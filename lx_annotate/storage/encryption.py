@@ -8,7 +8,6 @@ import path only.
 from __future__ import annotations
 
 from endoreg_db.utils.encryption.encryption import (  # noqa: F401
-    CHUNK_COUNTER_SIZE,
     CHUNK_LENGTH_STRUCT,
     DEFAULT_CHUNK_SIZE,
     DEK_SIZE,
@@ -32,7 +31,6 @@ from endoreg_db.utils.encryption.encryption import (  # noqa: F401
 )
 
 __all__ = [
-    "CHUNK_COUNTER_SIZE",
     "CHUNK_LENGTH_STRUCT",
     "DEFAULT_CHUNK_SIZE",
     "DEK_SIZE",

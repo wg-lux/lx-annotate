@@ -105,6 +105,37 @@ describe('examination alternatives', () => {
     })
   })
 
+  it('creates a media-free saved-data draft without a manually supplied title', async () => {
+    const wrapper = mount(CaseExaminationRecordsPage)
+    await flushPromises()
+    const form = wrapper.get('form')
+    expect((form.element as HTMLFormElement).checkValidity()).toBe(true)
+    await form.trigger('submit')
+    await flushPromises()
+    expect(mocks.create).toHaveBeenCalledWith(5, 'Untersuchungsfassung', {
+      reportId: null,
+      videoId: null,
+      annotator: null,
+      medicationIds: [],
+      labValueIds: []
+    })
+    expect(wrapper.get('[role="status"]').text()).toContain('gespeichert')
+  })
+
+  it('keeps draft creation errors visible and allows a retry', async () => {
+    mocks.create.mockRejectedValueOnce(new Error('Speicherung fehlgeschlagen'))
+    const wrapper = mount(CaseExaminationRecordsPage)
+    await flushPromises()
+    await wrapper.get('form').trigger('submit')
+    await flushPromises()
+    expect(wrapper.get('[role="alert"]').text()).toContain('Speicherung fehlgeschlagen')
+    expect(wrapper.find('[role="status"]').exists()).toBe(false)
+    await wrapper.get('form').trigger('submit')
+    await flushPromises()
+    expect(mocks.create).toHaveBeenCalledTimes(2)
+    expect(wrapper.get('[role="status"]').text()).toContain('gespeichert')
+  })
+
   it('includes canonical medication and laboratory IDs alongside findings for the requested examination', async () => {
     Object.assign(mocks.route.query, { patient_examination_id: '6' })
     mocks.cases.mockResolvedValue([

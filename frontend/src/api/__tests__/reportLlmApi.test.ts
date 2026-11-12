@@ -94,10 +94,21 @@ describe('report LLM API boundary', () => {
     const signal = new AbortController().signal
     const payload = request()
     await expect(generateLlmReport(payload, signal)).resolves.toBe('Befund: Erosion.')
-    expect(transport.post).toHaveBeenCalledWith('/endoreg-api/reporting/llm/generate/', payload, {
-      signal,
-      timeout: 135_000
-    })
+    expect(transport.post).toHaveBeenCalledWith(
+      '/endoreg-api/reporting/llm/generate/',
+      {
+        ...payload,
+        graph: {
+          identity: payload.graph.identity,
+          contextId: payload.graph.contextId,
+          examinationName: payload.graph.examinationName
+        }
+      },
+      {
+        signal,
+        timeout: 135_000
+      }
+    )
   })
 })
 

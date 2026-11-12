@@ -98,20 +98,7 @@
       :key="index"
       class="d-flex gap-2 mb-2"
     >
-      <label
-        >Modul
-        <input
-          v-model="requirement.module"
-          class="form-control"
-          required
-      /></label>
-      <label
-        >Exakte Version
-        <input
-          v-model="requirement.version"
-          class="form-control"
-          required
-      /></label>
+      <StudyTerminologySelect v-model="model.terminologyRequirements[index]" />
       <button
         type="button"
         class="btn btn-link"
@@ -151,27 +138,15 @@
       <div
         v-for="(concept, conceptIndex) in criterion.concepts"
         :key="conceptIndex"
-        class="d-flex flex-wrap gap-2 mt-2"
+        class="d-flex flex-wrap gap-2 mt-2 concept-panel"
+        :data-concept-kind="concept.kind"
       >
-        <label
-          >Modul
-          <input
-            v-model="concept.module"
-            class="form-control"
-            required
-        /></label>
-        <label
-          >Version
-          <input
-            v-model="concept.version"
-            class="form-control"
-            required
-        /></label>
+        <StudyTerminologySelect v-model="criterion.concepts[conceptIndex]" />
         <label
           >Typ
           <select
             v-model="concept.kind"
-            class="form-select"
+            class="form-select concept-input"
           >
             <option value="finding">Befund</option>
             <option value="examination">Untersuchung</option>
@@ -181,7 +156,7 @@
           >Terminologiename
           <input
             v-model="concept.name"
-            class="form-control"
+            class="form-control concept-input"
             required
         /></label>
         <button
@@ -220,6 +195,7 @@
 
 <script setup lang="ts">
 import { computed } from 'vue'
+import StudyTerminologySelect from '@/components/StudyTerminologySelect.vue'
 import StudyAnalysisEditor from '@/components/StudyAnalysisEditor.vue'
 import type { StudyMetadata } from '@/api/studyCohortApi'
 

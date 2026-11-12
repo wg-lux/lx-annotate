@@ -7,12 +7,16 @@ responsibilities:
   - "Mount shared endoreg and dtypes APIs with local endpoints."
   - "Resolve protected credentials through backend validators; reject retired signing authentication."
   - "Coordinate watcher, Celery and application-owned workflow services; clinical persistence stays in endoreg-db."
-  - "Resolve authorized study dataset membership and delegate saved rule validation and descriptive statistics to lx_dtypes."
+  - "Periodically dispatch missing video timeline recovery to media workers through the backend backfill service; report blocked videos without rewriting their coordinates."
+  - "Resolve authorized study dataset membership and delegate saved rule validation, descriptive statistics and configured numeric/categorical inference and diagnostic accuracy to lx_dtypes."
 boundaries:
   - "Clinical core models and encrypted storage belong to endoreg_db."
   - "The shared response guard rejects source identity hashes; hash-bearing study workbooks cannot be published."
   - "Lookup and knowledge-base schemas belong to lx_dtypes; never bypass scoped decryption."
 entrypoints:
+  - name: "automatic timeline migration"
+    file: "management/commands/migrate.py"
+    purpose: "Run backend PTS recovery after successful full default-database migrations"
   - name: "queued HLS dispatch"
     file: "management/commands/dispatch_hls_materialization.py"
     purpose: "Application dispatch policy over backend HLS selection, validation and processing"
@@ -55,9 +59,11 @@ tests:
   command: "python -m pytest tests/system/test_config_unit.py -q"
 
 files:
+  - services/study_plot_labels.py
   - services/study_setup_import.py
   - services/study_definitions.py
   - services/study_eligibility.py
+  - services/study_text_extraction.py
   - views/study_cohorts.py
   - views/study_export.py
   - views/study_ledger_exchange.py

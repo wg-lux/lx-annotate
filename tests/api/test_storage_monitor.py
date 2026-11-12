@@ -1,5 +1,9 @@
 from __future__ import annotations
 
+import json
+from dataclasses import replace
+from typing import Any, cast
+
 import pytest
 from django.contrib.auth import get_user_model
 from django.contrib.auth.models import Group
@@ -245,43 +249,209 @@ def test_expired_observation_preserves_file(runtime, monkeypatch):
     assert path.exists()
 
 
-@pytest.mark.parametrize("case", ["valid", "wrong_hash", "active", "shared"])
-def test_terminal_upload_source_deletion(runtime, master_key, case):
-    from endoreg_db.models import Center, RawPdfFile, UploadJob
-    from endoreg_db.utils.hashs import get_file_hash
+def _items(client, params=None) -> list[dict[str, Any]]:
+    payload = json.loads(client.get(URL, params or {}).content)
+    return cast(list[dict[str, Any]], payload["items"])
 
-    center = Center.objects.create(name="source-delete-monitor")
-    path = runtime.import_report / "source.pdf"
-    atomic_write_file(destination=path, content=[b"report-source"])
-    digest = get_file_hash(path)
-    job = UploadJob.objects.create(
-        source_center=center,
-        content_hash=digest,
-        content_type="application/pdf",
-        status="error",
-        error_code="processing_failed",
-        processing_provenance={"watched_path": str(path)},
+
+def _source_item(job_id, decision):
+    from endoreg_db.services.hub.cleanup import (
+        UploadSourceCleanupBlocker,
+        UploadSourceCleanupDecision,
+        UploadSourceCleanupItem,
+        UploadSourceMediaType,
     )
+
+    delete = decision == "delete"
+    return UploadSourceCleanupItem(
+        upload_job_id=job_id,
+        decision=UploadSourceCleanupDecision(decision),
+        blocker=UploadSourceCleanupBlocker.NONE
+        if delete
+        else UploadSourceCleanupBlocker.RETENTION_POLICY_BLOCKS,
+        media_type=UploadSourceMediaType.REPORT,
+        ingest_mode="api",
+        age_seconds=7200,
+        reclaimable_bytes=13 if delete else 0,
+    )
+
+
+@pytest.mark.parametrize("decision", ["delete", "blocked"])
+def test_upload_rows_show_and_delegate_to_source_reaper(runtime, monkeypatch, decision):
+    from endoreg_db.models import UploadJob
+    from endoreg_db.services.hub.cleanup import UploadSourceReaperResult
+
+    job = UploadJob.objects.create(content_type="application/pdf")
+    monkeypatch.setattr(
+        service,
+        "run_upload_job_source_reaper",
+        lambda *, apply: UploadSourceReaperResult(
+            items=(_source_item(job.pk, decision),)
+        ),
+    )
+    applied: list[object] = []
+
+    def apply(job_id):
+        applied.append(job_id)
+        return replace(_source_item(job_id, decision), applied=True)
+
+    monkeypatch.setattr(service, "apply_upload_job_source_cleanup", apply)
     client = client_for("admin")
+    row = next(row for row in _items(client) if row["id"] == f"uploadjob:{job.pk}")
+    assert row["reaper"] == "upload_source"
+    assert row["decision"] == decision
+    if decision == "blocked":
+        assert row["token"] == ""
+        assert row["reason"] == "retention_policy_blocks"
+        return
+    assert row["reclaimable"] == 13
+    response = client.delete(URL, {"token": row["token"]}, format="json")
+    assert response.status_code == 200
+    assert applied == [job.pk]
+
+
+def test_upload_outside_reaper_scope_is_not_deletable(runtime):
+    from endoreg_db.models import UploadJob
+
+    job = UploadJob.objects.create(content_type="application/pdf", status="pending")
+    row = next(
+        row for row in _items(client_for("admin")) if row["id"] == f"uploadjob:{job.pk}"
+    )
+    assert row["token"] == ""
+    assert row["reaper"] == ""
+    assert "Quell-Reaper" in row["blocker"]
+
+
+def _backdate(path, seconds=2 * 24 * 60 * 60):
+    import os
+    import time
+
+    stamp = time.time() - seconds
+    for root, dirs, files in os.walk(path):
+        for name in (*dirs, *files):
+            os.utime(os.path.join(root, name), (stamp, stamp))
+    os.utime(path, (stamp, stamp))
+
+
+def _orphan_upload_dir(runtime):
+    from uuid import uuid4
+
+    job_id = str(uuid4())
+    directory = runtime.upload_api / job_id[:2] / job_id
+    atomic_write_file(destination=directory / "source.pdf", content=[b"orphan"])
+    _backdate(directory)
+    return directory
+
+
+def _cleanup_row(client, path):
+    return next(
+        row
+        for row in _items(client, {"kind": "cleanup"})
+        if row["path"] == str(path.relative_to(get_runtime_paths().runtime_root))
+    )
+
+
+def test_orphaned_upload_directory_is_reaped_through_its_reaper(runtime):
+    directory = _orphan_upload_dir(runtime)
+    client = client_for("admin")
+    row = _cleanup_row(client, directory)
+    assert row["reaper"] == "upload_staging_orphan"
+    assert row["decision"] == "delete"
+    assert row["reclaimable"] == 6
+    response = client.delete(URL, {"token": row["token"]}, format="json")
+    assert response.status_code == 200
+    assert not directory.exists()
+
+
+def test_reaper_deletion_respects_host_gate(runtime, monkeypatch):
+    directory = _orphan_upload_dir(runtime)
+    client = client_for("admin")
+    row = _cleanup_row(client, directory)
+    monkeypatch.setenv("UPLOAD_JOB_SOURCE_REAPER_APPLY_ENABLED", "false")
+    response = client.delete(URL, {"token": row["token"]}, format="json")
+    assert response.status_code == 409
+    assert directory.exists()
+
+
+def test_reaper_rechecks_before_deleting(runtime):
+    from endoreg_db.models import UploadJob
+    from endoreg_db.models.hub.upload_job_file import UploadJobFile
+
+    directory = _orphan_upload_dir(runtime)
+    client = client_for("admin")
+    row = _cleanup_row(client, directory)
+    owner = UploadJob.objects.create(content_type="application/pdf")
+    UploadJobFile.objects.create(
+        upload_job=owner,
+        path=str(directory / "source.pdf"),
+        role=UploadJobFile.Role.SOURCE,
+    )
+    response = client.delete(URL, {"token": row["token"]}, format="json")
+    assert response.status_code == 409
+    assert directory.exists()
+
+
+@pytest.mark.parametrize(
+    ("name", "decision"),
+    [
+        (f"{'a' * 64}.attempt.mp4", "delete"),
+        ("upload-source-scratch.mp4", "unproven_owner"),
+    ],
+)
+def test_transient_artifacts_follow_owner_proof(runtime, name, decision):
+    path = runtime.transcoding / name
+    atomic_write_file(destination=path, content=[b"attempt"])
+    _backdate(path)
+    client = client_for("admin")
+    row = _cleanup_row(client, path)
+    assert row["reaper"] == "transient_artifact"
+    assert row["decision"] == decision
+    assert bool(row["token"]) == (decision == "delete")
+    if decision == "delete":
+        assert (
+            client.delete(URL, {"token": row["token"]}, format="json").status_code
+            == 200
+        )
+        assert not path.exists()
+
+
+@pytest.mark.parametrize("role", ["site_node", "central_hub"])
+def test_hub_export_records_never_offer_hub_master_deletion(runtime, settings, role):
+    from django.utils import timezone
+    from endoreg_db.models import Center, NetworkNode, VideoFile
+
+    from lx_annotate.models import OutboundHubTransferJob
+
+    settings.ENDOREG_DEPLOYMENT_ROLE = role
+    center = Center.objects.create(name="monitor-hub", center_key="monitor-hub")
+    hub = NetworkNode.objects.create(
+        display_name="Hub",
+        node_key="hub-node",
+        role=NetworkNode.Role.CENTRAL_HUB,
+        base_url="https://hub.example/",
+        owning_center=center,
+    )
+    video = VideoFile.objects.create(center=center, raw_video_hash="b" * 64)
+    job = OutboundHubTransferJob.objects.create(
+        resource_kind=OutboundHubTransferJob.ResourceKind.VIDEO,
+        video_file=video,
+        source_center=center,
+        target_node=hub,
+        transfer_key="site__video__b__processed_v1",
+        local_status=OutboundHubTransferJob.LocalStatus.COMPLETED,
+        remote_transfer_status="applied",
+        local_cleanup_policy=(
+            OutboundHubTransferJob.LocalCleanupPolicy.ELIGIBLE_AFTER_VERIFIED_APPLY
+        ),
+        local_cleanup_status=OutboundHubTransferJob.LocalCleanupStatus.ELIGIBLE,
+        local_cleanup_eligible_at=timezone.now(),
+    )
     row = next(
         row
-        for row in client.get(URL).json()["items"]
-        if row["id"] == f"uploadjob:{job.pk}"
+        for row in _items(client_for("admin"), {"kind": "cleanup"})
+        if row["id"] == f"cleanup:hub_export_local:{job.pk}"
     )
-    assert row["token"]
-    if case == "wrong_hash":
-        atomic_write_file(destination=path, content=[b"changed"])
-    elif case == "active":
-        job.status = "pending"
-        job.error_code = ""
-        job.save()
-    elif case == "shared":
-        RawPdfFile.objects.create(center=center, pdf_hash=digest)
-    response = client.delete(URL, {"token": row["token"]}, format="json")
-    assert response.status_code == (200 if case == "valid" else 409)
-    assert path.exists() == (case != "valid")
-    job.refresh_from_db()
-    if case == "valid":
-        assert job.status == "error"
-        assert job.cleanup_status == "completed"
-        assert not job.source_file_persisted
+    assert row["owners"] == [f"videofile:{video.pk}"]
+    assert bool(row["token"]) == (role == "site_node")
+    if role == "central_hub":
+        assert row["reason"] == "central_hub_master"

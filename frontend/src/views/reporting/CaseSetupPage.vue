@@ -91,7 +91,8 @@
         </div>
         <div class="col-md-6">
           <label
-            class="form-label"
+            class="form-label concept-label"
+            data-concept-kind="examination"
             for="reporting-examination-type-select"
           >
             <span class="setup-step">2</span>
@@ -104,7 +105,8 @@
           </label>
           <select
             id="reporting-examination-type-select"
-            class="form-select"
+            class="form-select concept-input"
+            data-concept-kind="examination"
             data-testid="examination-select"
             :value="flow.selectedExaminationId ?? ''"
             :disabled="examinationsLoading || loading"

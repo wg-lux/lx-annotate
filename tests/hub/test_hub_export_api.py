@@ -1,13 +1,13 @@
 # pyright: reportAttributeAccessIssue=false, reportIndexIssue=false
 from __future__ import annotations
 
-import base64
 import hashlib
 import json
 import os
 from typing import Any, cast
 from unittest.mock import patch
 
+import pytest
 from django.contrib.auth import get_user_model
 from django.contrib.auth.models import Group
 from django.core.files.base import ContentFile
@@ -37,10 +37,9 @@ from tests.hub_payload_helpers import (
     verify_hub_report_artifact,
 )
 
-TEST_MASTER_KEY = base64.urlsafe_b64encode(b"0" * 32).decode("ascii")
 User = cast(Any, get_user_model())
 
-os.environ.setdefault("LX_ANNOTATE_MASTER_KEY", TEST_MASTER_KEY)
+pytestmark = pytest.mark.usefixtures("master_key")
 
 
 class HubExportApiTests(TestCase):

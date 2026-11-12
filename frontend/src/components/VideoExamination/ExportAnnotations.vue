@@ -111,9 +111,48 @@
         <div
           class="d-flex flex-column flex-md-row align-items-start align-items-md-center justify-content-between gap-3 mb-3"
         >
-          <div>
-            <small class="text-muted">Ausgabe-Verzeichnis</small>
-            <div class="export-dir text-break">{{ exportOutputDir }}</div>
+          <div class="export-dir-field">
+            <label
+              class="form-label mb-0"
+              for="export-output-dir"
+            >
+              <small class="text-muted">Ausgabe-Verzeichnis</small>
+            </label>
+            <div class="input-group input-group-sm">
+              <input
+                id="export-output-dir"
+                v-model="exportOutputDir"
+                type="text"
+                class="form-control"
+                :class="{ 'is-invalid': exportFolderError !== null }"
+                data-test="export-output-dir"
+                :placeholder="defaultExportOutputDir"
+                @input="exportOutputDirEdited = true"
+              />
+              <button
+                type="button"
+                class="btn btn-outline-secondary"
+                data-test="export-output-dir-reset"
+                :disabled="exportOutputDir === defaultExportOutputDir"
+                @click="resetExportOutputDir"
+              >
+                Standard
+              </button>
+            </div>
+            <small
+              v-if="exportFolderError"
+              class="text-danger"
+            >
+              {{ exportFolderError }}
+            </small>
+            <small
+              v-else
+              class="text-muted"
+            >
+              Ordnername, der beim Speichern am gewählten Ort angelegt wird, z. B. „{{
+                defaultExportOutputDir
+              }}“.
+            </small>
           </div>
           <div class="d-flex align-items-center gap-2 flex-wrap">
             <label class="form-label mb-0">Format</label>
@@ -234,11 +273,28 @@
         <button
           type="button"
           class="btn btn-success w-100"
-          :disabled="isExporting"
+          :disabled="isExporting || isExportJobActive || isSaving"
           @click="startExport"
         >
           {{ exportButtonLabel }}
         </button>
+        <button
+          v-if="exportJob?.status === 'completed'"
+          type="button"
+          class="btn btn-primary w-100 mt-2"
+          data-test="export-save"
+          :disabled="isSaving"
+          @click="saveExport"
+        >
+          {{ saveButtonLabel }}
+        </button>
+        <small
+          v-if="saveProgress"
+          class="text-muted d-block mt-1"
+          data-test="export-save-progress"
+        >
+          {{ saveProgressText }}
+        </small>
         <button
           type="button"
           class="btn btn-outline-primary w-100 mt-2"
@@ -267,6 +323,13 @@
 import { computed, onMounted, ref, watch } from 'vue'
 import VideoExportDownloads from '@/components/Export/VideoExportDownloads.vue'
 import axiosInstance, { r } from '@/api/axiosInstance'
+import {
+  ACTIVE_EXPORT_JOB_STATUSES,
+  fetchFrameAnnotationExportJob,
+  startFrameAnnotationExport,
+  type FrameAnnotationExportJob
+} from '@/api/frameAnnotationExportJobsApi'
+import { usePolling } from '@/composables/usePolling'
 import { useVideoStore, type Segment } from '@/stores/videoStore'
 import type { ExportMessage } from '@/types/exportMessage'
 import { formatTime as formatTimeHelper } from '@/utils/timeHelpers'
@@ -276,9 +339,16 @@ import { createRuntimeLogger } from '@/utils/runtimeLogger'
 import { storeToRefs } from 'pinia'
 import {
   buildAnnotationExportRequest,
-  parseAnnotationBackfillResponse,
-  type AnnotationExportResponse
+  getExportFolderError,
+  parseAnnotationBackfillResponse
 } from './annotationExport'
+import {
+  downloadExportRunArchive,
+  ExportSaveError,
+  getDirectoryPicker,
+  saveExportRunToDirectory,
+  type ExportSaveProgress
+} from './annotationExportSave'
 
 const log = createRuntimeLogger('export-annotations')
 
@@ -496,14 +566,43 @@ const useFramePkPaths = ref(false)
 const isExporting = ref(false)
 const exportMessage = ref<ExportMessage | null>(null)
 const isBackfilling = ref(false)
+const exportJob = ref<FrameAnnotationExportJob | null>(null)
+const isSaving = ref(false)
+const saveProgress = ref<ExportSaveProgress | null>(null)
+const directoryPicker = getDirectoryPicker()
+
+const EXPORT_JOB_POLL_INTERVAL_MS = 2000
+
+// A finished run belongs to the video it was started for.
+watch(selectedVideoId, () => {
+  exportJob.value = null
+  saveProgress.value = null
+})
 
 const isRecord = (value: unknown): value is Record<string, unknown> =>
   value !== null && typeof value === 'object'
 
-// Browser exports name a run directory beneath the server-owned protected root.
-const exportOutputDir = computed(() =>
+// Names the server run and the folder created at the destination the user picks.
+const defaultExportOutputDir = computed(() =>
   selectedVideoId.value ? `video_${String(selectedVideoId.value)}_annotated` : ''
 )
+const exportOutputDir = ref(defaultExportOutputDir.value)
+const exportOutputDirEdited = ref(false)
+const exportFolderError = computed(() =>
+  selectedVideoId.value ? getExportFolderError(exportOutputDir.value) : null
+)
+
+// Follow the per-video default until the user chooses a folder explicitly.
+watch(defaultExportOutputDir, (nextDefault) => {
+  if (!exportOutputDirEdited.value) {
+    exportOutputDir.value = nextDefault
+  }
+})
+
+const resetExportOutputDir = () => {
+  exportOutputDir.value = defaultExportOutputDir.value
+  exportOutputDirEdited.value = false
+}
 
 const exportSegmentIds = computed(() =>
   sortedSegments.value
@@ -518,8 +617,8 @@ const getExportGuardError = (): string | null => {
   if (!selectedCenterKey.value) {
     return 'Das Zentrum des Videos ist nicht verfügbar. Bitte die Videoliste neu laden.'
   }
-  if (!exportOutputDir.value) {
-    return 'Kein Ausgabe-Verzeichnis konfiguriert.'
+  if (exportFolderError.value) {
+    return exportFolderError.value
   }
   if (!useExportFlags.value && exportSegmentIds.value.length === 0) {
     return 'Bitte mindestens ein Segment markieren oder "Export-Flags verwenden" aktivieren.'
@@ -527,7 +626,37 @@ const getExportGuardError = (): string | null => {
   return null
 }
 
-const exportButtonLabel = computed(() => (isExporting.value ? 'Export läuft …' : 'Export starten'))
+const isExportJobActive = computed(
+  () => exportJob.value !== null && ACTIVE_EXPORT_JOB_STATUSES.includes(exportJob.value.status)
+)
+
+const exportButtonLabel = computed(() =>
+  isExporting.value || isExportJobActive.value ? 'Export läuft …' : 'Export starten'
+)
+
+const saveButtonLabel = computed(() => {
+  if (isSaving.value) {
+    return 'Wird gespeichert …'
+  }
+  return directoryPicker ? 'In Ordner speichern …' : 'Als ZIP herunterladen'
+})
+
+const formatBytes = (bytes: number): string => {
+  if (bytes < 1024 * 1024) {
+    return `${(bytes / 1024).toFixed(1)} KB`
+  }
+  return `${(bytes / (1024 * 1024)).toFixed(1)} MB`
+}
+
+const saveProgressText = computed(() => {
+  const progress = saveProgress.value
+  if (!progress) {
+    return ''
+  }
+  return `${String(progress.filesWritten)} / ${String(progress.fileCount)} Dateien, ${formatBytes(
+    progress.bytesWritten
+  )} / ${formatBytes(progress.totalBytes)}`
+})
 
 const backfillButtonLabel = computed(() =>
   isBackfilling.value ? 'Annotationen werden erzeugt …' : 'Fehlende Annotationen erzeugen'
@@ -540,8 +669,42 @@ const getRequestErrorMessage = (error: unknown, fallback: string): string => {
   const errorRecord = isRecord(error) ? error : {}
   const response = isRecord(errorRecord.response) ? errorRecord.response : {}
   const data = isRecord(response.data) ? response.data : {}
+  if (Array.isArray(data.errors)) {
+    return data.errors
+      .map((item: unknown) => {
+        if (typeof item === 'string') {
+          return item
+        }
+        const entry = isRecord(item) ? item : {}
+        const location = Array.isArray(entry.loc) ? entry.loc.join('.') : ''
+        const text = typeof entry.msg === 'string' ? entry.msg : ''
+        return [location, text].filter(Boolean).join(': ')
+      })
+      .join('; ')
+  }
   const message = data.detail ?? data.error ?? errorRecord.message
   return typeof message === 'string' ? message : fallback
+}
+
+// File downloads use responseType 'blob', so their error bodies arrive as Blob.
+const getSaveErrorMessage = async (error: unknown): Promise<string> => {
+  const fallback = 'Speichern fehlgeschlagen'
+  if (error instanceof ExportSaveError || error instanceof TypeError) {
+    return error.message
+  }
+  if (error instanceof DOMException) {
+    return `${fallback}: ${error.message}`
+  }
+  const response = isRecord(error) && isRecord(error.response) ? error.response : {}
+  if (response.data instanceof Blob) {
+    try {
+      const body: unknown = JSON.parse(await response.data.text())
+      return getRequestErrorMessage({ response: { data: body } }, fallback)
+    } catch {
+      return fallback
+    }
+  }
+  return getRequestErrorMessage(error, fallback)
 }
 
 const backfillAnnotations = async () => {
@@ -602,15 +765,13 @@ const startExport = async () => {
   })
 
   isExporting.value = true
+  exportJob.value = null
+  saveProgress.value = null
   try {
-    const response = await axiosInstance.post<AnnotationExportResponse>(
-      r('media/videos/export-annotated/'),
-      payload
-    )
-    const result = response.data
+    exportJob.value = await startFrameAnnotationExport(payload)
     exportMessage.value = {
       type: 'success',
-      text: `Export abgeschlossen: ${String(result.rowCount)} Annotationen, ${String(result.exportedFrameCount)} Frames. Datei: ${result.outputPath}`
+      text: `Export ${exportJob.value.outputDir} wurde gestartet. Der Status aktualisiert sich automatisch.`
     }
   } catch (error: unknown) {
     log.error('annotation-export.failed', error)
@@ -620,6 +781,98 @@ const startExport = async () => {
     }
   } finally {
     isExporting.value = false
+  }
+}
+
+const completedJobText = (job: FrameAnnotationExportJob): string => {
+  const rows = String(job.result?.rowCount ?? 0)
+  const frames = String(job.result?.exportedFrameCount ?? 0)
+  return `Export abgeschlossen: ${rows} Annotationen, ${frames} Frames. Jetzt am gewünschten Ort speichern.`
+}
+
+const jobErrorText = (job: FrameAnnotationExportJob, fallback: string): string =>
+  job.error || fallback
+
+const describeFinishedJob = (job: FrameAnnotationExportJob): ExportMessage | null => {
+  switch (job.status) {
+    case 'queued':
+    case 'running':
+      return null
+    case 'completed':
+      return { type: 'success', text: completedJobText(job) }
+    case 'failed':
+      return {
+        type: 'error',
+        text: `Export fehlgeschlagen: ${jobErrorText(job, 'unbekannter Fehler')}`
+      }
+    case 'lost':
+      return {
+        type: 'error',
+        text: `Export abgebrochen (Status „lost“): ${jobErrorText(job, 'der Export-Worker antwortet nicht mehr')}`
+      }
+  }
+}
+
+usePolling({
+  intervalMs: EXPORT_JOB_POLL_INTERVAL_MS,
+  task: async () => {
+    const job = exportJob.value
+    if (!job || !ACTIVE_EXPORT_JOB_STATUSES.includes(job.status)) {
+      return
+    }
+    const next = await fetchFrameAnnotationExportJob(job.id)
+    if (exportJob.value?.id !== next.id) {
+      return
+    }
+    exportJob.value = next
+    const finished = describeFinishedJob(next)
+    if (finished) {
+      exportMessage.value = finished
+    }
+  },
+  onError: (error) => {
+    log.error('annotation-export.status-failed', error)
+    exportMessage.value = {
+      type: 'error',
+      text: getRequestErrorMessage(error, 'Exportstatus konnte nicht geladen werden')
+    }
+  }
+})
+
+const saveExport = async () => {
+  const job = exportJob.value
+  if (!job || job.status !== 'completed') {
+    return
+  }
+  isSaving.value = true
+  saveProgress.value = null
+  try {
+    if (directoryPicker) {
+      const result = await saveExportRunToDirectory({
+        jobId: job.id,
+        picker: directoryPicker,
+        onProgress: (progress) => {
+          saveProgress.value = progress
+        }
+      })
+      if (result) {
+        exportMessage.value = {
+          type: 'success',
+          text: `Ordner „${result.outputDir}“ gespeichert: ${String(result.fileCount)} Dateien, ${formatBytes(result.totalBytes)}.`
+        }
+      }
+    } else {
+      const outputDir = await downloadExportRunArchive(job.id)
+      exportMessage.value = {
+        type: 'success',
+        text: `Download von ${outputDir}.zip wurde gestartet. Den Speicherort wählt der Browser-Download-Dialog.`
+      }
+    }
+  } catch (error: unknown) {
+    log.error('annotation-export.save-failed', error)
+    exportMessage.value = { type: 'error', text: await getSaveErrorMessage(error) }
+  } finally {
+    isSaving.value = false
   }
 }
 const videoSelectionPlaceholder = computed(() =>
@@ -686,10 +939,10 @@ const videoSelectionPlaceholder = computed(() =>
   padding-top: 16px;
 }
 
-.export-dir {
-  font-weight: 600;
-  font-size: 0.9rem;
-  color: #0d6efd;
+.export-dir-field {
+  min-width: 0;
+  flex: 1 1 320px;
+  max-width: 480px;
 }
 
 .export-extra {

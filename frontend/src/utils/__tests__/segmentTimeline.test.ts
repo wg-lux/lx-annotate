@@ -3,6 +3,7 @@ import { createPinia, setActivePinia } from 'pinia'
 import { useVideoStore } from '@/stores/videoStore'
 import {
   buildSegmentTimestampPayload,
+  getFrameOffsetBoundary,
   getAdjacentFrameTimestamp,
   parseVideoFrameNeighborhood,
   requireSegmentTimestampRange
@@ -87,12 +88,48 @@ describe('segment timeline contract', () => {
 
     expect(getAdjacentFrameTimestamp(neighborhood, -1)).toBe(PREVIOUS_FRAME_SECONDS)
     expect(getAdjacentFrameTimestamp(neighborhood, 1)).toBe(NEXT_FRAME_SECONDS)
+    expect(getFrameOffsetBoundary(neighborhood, 2)).toEqual({
+      frameNumber: 4,
+      timestamp: FOLLOWING_FRAME_SECONDS
+    })
+    expect(getFrameOffsetBoundary(neighborhood, -2)).toEqual({ frameNumber: 0, timestamp: 0 })
+    expect(getFrameOffsetBoundary(neighborhood, 0)).toEqual(neighborhood.current)
+    expect(getFrameOffsetBoundary(neighborhood, 3)).toBeNull()
+    expect(getFrameOffsetBoundary(neighborhood, -3)).toBeNull()
+    expect(() => getFrameOffsetBoundary(neighborhood, 0.5)).toThrow(RangeError)
+    expect(() => getFrameOffsetBoundary(neighborhood, Number.POSITIVE_INFINITY)).toThrow(RangeError)
     expect(() =>
       parseVideoFrameNeighborhood({
         ...neighborhood,
         next: { frameNumber: 3, timestamp: 0.1 }
       })
     ).toThrow(TypeError)
+    expect(() => parseVideoFrameNeighborhood({ ...neighborhood, next: null })).toThrow(TypeError)
+    expect(() =>
+      parseVideoFrameNeighborhood({
+        ...neighborhood,
+        next: { frameNumber: 3, timestamp: 0.17 }
+      })
+    ).toThrow(TypeError)
+    for (const invalid of [null, '', '0.12', Number.NaN, Number.POSITIVE_INFINITY, -1]) {
+      expect(() =>
+        parseVideoFrameNeighborhood({ ...neighborhood, requestedTimestamp: invalid })
+      ).toThrow(RangeError)
+      expect(() =>
+        parseVideoFrameNeighborhood({
+          ...neighborhood,
+          current: { frameNumber: 2, timestamp: invalid }
+        })
+      ).toThrow(RangeError)
+    }
+    for (const invalid of [null, '2', -1, 0.5, Number.MAX_SAFE_INTEGER + 1]) {
+      expect(() =>
+        parseVideoFrameNeighborhood({
+          ...neighborhood,
+          current: { frameNumber: invalid, timestamp: CURRENT_FRAME_SECONDS }
+        })
+      ).toThrow(TypeError)
+    }
   })
 
   it('requests the canonical frame neighborhood without an FPS fallback', async () => {
@@ -116,6 +153,23 @@ describe('segment timeline contract', () => {
       }
     })
 
+    axiosGet.mockResolvedValueOnce({
+      data: {
+        videoId: VIDEO_ID,
+        requestedTimestamp: NEXT_FRAME_SECONDS,
+        timelineVersion: 'pts_v1',
+        timestampMapping: 'ffprobe_pts',
+        previous: { frameNumber: 2, timestamp: CURRENT_FRAME_SECONDS },
+        current: { frameNumber: 3, timestamp: NEXT_FRAME_SECONDS },
+        next: { frameNumber: 4, timestamp: FOLLOWING_FRAME_SECONDS },
+        frames: [
+          { frameNumber: 2, timestamp: CURRENT_FRAME_SECONDS },
+          { frameNumber: 3, timestamp: NEXT_FRAME_SECONDS },
+          { frameNumber: 4, timestamp: FOLLOWING_FRAME_SECONDS }
+        ]
+      }
+    })
+
     await expect(
       store.resolveAdjacentFrameTimestamp(VIDEO_ID, REQUESTED_FRAME_SECONDS, 1)
     ).resolves.toBe(NEXT_FRAME_SECONDS)
@@ -126,7 +180,76 @@ describe('segment timeline contract', () => {
       params: { timestamp: REQUESTED_FRAME_SECONDS, radius: 12 },
       suppressErrorToast: true
     })
-    expect(axiosGet).toHaveBeenCalledTimes(1)
+    expect(axiosGet).toHaveBeenCalledTimes(2)
+  })
+
+  it('refetches repeated steps after a same-video generation changes', async () => {
+    const store = useVideoStore()
+    const response = (currentIndex: number, lastTimestamp: number) => {
+      const frames = [
+        { frameNumber: 0, timestamp: CURRENT_FRAME_SECONDS },
+        { frameNumber: 1, timestamp: NEXT_FRAME_SECONDS },
+        { frameNumber: 2, timestamp: lastTimestamp }
+      ]
+      return {
+        data: {
+          videoId: VIDEO_ID,
+          requestedTimestamp: frames[currentIndex].timestamp,
+          timelineVersion: 'pts_v1',
+          timestampMapping: 'ffprobe_pts',
+          previous: frames[currentIndex - 1] ?? null,
+          current: frames[currentIndex],
+          next: frames[currentIndex + 1],
+          frames
+        }
+      }
+    }
+    axiosGet.mockResolvedValueOnce(response(0, FOLLOWING_FRAME_SECONDS))
+    axiosGet.mockResolvedValueOnce(response(1, 0.35))
+
+    await expect(
+      store.resolveAdjacentFrameTimestamp(VIDEO_ID, CURRENT_FRAME_SECONDS, 1)
+    ).resolves.toBe(NEXT_FRAME_SECONDS)
+    await expect(
+      store.resolveAdjacentFrameTimestamp(VIDEO_ID, NEXT_FRAME_SECONDS, 1)
+    ).resolves.toBe(0.35)
+    expect(axiosGet).toHaveBeenCalledTimes(2)
+  })
+
+  it('rejects invalid frame offsets before making a request', async () => {
+    const store = useVideoStore()
+    for (const offset of [0.5, Number.NaN, Number.POSITIVE_INFINITY, 51, -51]) {
+      await expect(
+        store.resolveFrameOffsetTimestamp(VIDEO_ID, CURRENT_FRAME_SECONDS, offset)
+      ).rejects.toThrow(RangeError)
+    }
+    expect(axiosGet).not.toHaveBeenCalled()
+  })
+
+  it('skips multiple frames using the requested backend window and exact timestamp', async () => {
+    const store = useVideoStore()
+    const frames = Array.from({ length: 14 }, (_, frameNumber) => ({
+      frameNumber,
+      timestamp: 2 + frameNumber * frameNumber / 100
+    }))
+    axiosGet.mockResolvedValueOnce({
+      data: {
+        videoId: VIDEO_ID,
+        requestedTimestamp: 2,
+        timelineVersion: 'pts_v1',
+        timestampMapping: 'ffprobe_pts',
+        previous: null,
+        current: frames[0],
+        next: frames[1],
+        frames
+      }
+    })
+
+    await expect(store.resolveFrameOffsetTimestamp(VIDEO_ID, 2, 13)).resolves.toBe(3.69)
+    expect(axiosGet).toHaveBeenCalledWith('media/videos/17/timeline/frame-neighborhood/', {
+      params: { timestamp: 2, radius: 13 },
+      suppressErrorToast: true
+    })
   })
 
   it('sends timestamps and adopts canonical PTS-derived boundaries from the backend', async () => {

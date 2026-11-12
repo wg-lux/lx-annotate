@@ -23,23 +23,100 @@ source_documents:
     switches through both entry points: 55 passed. Application vue-tsc --noEmit -p tsconfig.app.json and
     scoped ESLint with --max-warnings 0 passed.'
 definition_of_done:
+- id: localized_saved_drafts_and_bounded_llm
+  category: functionality
+  title: Localized template concepts, optional revision titles and bounded concept-wise LLM drafting
+  acceptance:
+  - Clinical finding, classification, choice and descriptor labels prefer the selected language without changing persisted concept names.
+  - Saved-data revision creation permits an empty title, uses Untersuchungsfassung explicitly and supports retry after an error; existing case authorization remains enforced.
+  - Generation sends the immutable graph reference rather than the complete client catalog and resolves canonical vocabulary on the server.
+  - Only size failures trigger concept-wise generation and recursive occurrence-list splitting; all facts and owning occurrence identities are retained.
+  - Partial failures, irreducible concepts and exhausted request budgets never replace the existing text; template section order remains localized.
+  - Browser acceptance and a real supported local-model run verify the clinical workflow end to end.
+  required: true
+  verification:
+    kind: manual
+    instructions: Run report LLM backend, frontend language/revision/editor/API/composable tests, type checking, lint and production frontend build; verify with the deployed browser and configured local model.
+    timeout_seconds: 1200
+  assessment:
+    status: in_progress
+    evidence:
+    - kind: code
+      reference: lx_annotate/services/report_llm.py
+    - kind: document
+      reference: docs/guides/reporting-llm.yml
+    - kind: test
+      reference: 'Frontend reporting language, revision, editor, label, API and composable lane: 97 passed. Backend LLM: 73 passed including real packaged STAR sections; host API integration: 2 passed.'
+    - kind: command
+      reference: Vue application and component-test typing, targeted Python typing, scoped ESLint/Ruff, production frontend build and structure lint passed.
+    note: Source implementation is verified with deterministic provider stubs and a shipped STAR template. Live browser and actual-model acceptance remain outstanding; no deployment performed.
+    assessed_by: codex-reporting-fixes-20261112
+    assessed_at: '2026-11-12T15:04:07Z'
+- id: normalized_concept_presentation
+  category: functionality
+  title: Concept colors communicate hierarchy and final documentation success is explicit
+  acceptance:
+  - Global CSS tokens and one kind-to-color mapping govern concept presentation across reporting, template
+    editing, studies and medication screens.
+  - Examination, finding, classification, choice and descriptor become progressively lighter; medication
+    uses light pink.
+  - A numbered labeled legend explains selection and loading context independently of color and network
+    scheduling.
+  - Final documentation success appears only after a validated final-save acknowledgement; drafts, failures
+    and malformed responses cannot show completion.
+  - Visual acceptance confirms nested controls, keyboard focus and medication readability in the browser.
+  required: true
+  verification:
+    kind: manual
+    instructions: Run focused reporting, medication, study and editor tests, Vue typing, lint and frontend
+      build; inspect the hierarchy and completion message in the browser.
+    timeout_seconds: 1200
+  assessment:
+    status: in_progress
+    evidence:
+    - kind: code
+      reference: frontend/src/assets/custom-overrides.css
+    - kind: document
+      reference: docs/guides/reporting-blocks.yml
+    - kind: test
+      reference: 'Root integration lane: 106 passed; template builder: 10 passed; editor: 45 passed; medication/patient
+        views: 12 passed; hierarchy/shared editors: 21 passed (includes 4 tests also in root lane).'
+    - kind: command
+      reference: Source Vue typing, scoped ESLint, structure lint and production frontend build passed.
+        Hierarchy lightness is strictly increasing and minimum concept text contrast is 9.52:1.
+    note: Shared palette and final-save completion are implemented. 190 distinct focused tests passed,
+      Vue source/component-test typing, scoped ESLint, structure lint and production build passed. Palette
+      lightness/contrast checks passed. Live browser visual and keyboard acceptance has not been performed;
+      no production readiness claimed.
+    assessed_by: codex-concept-colors-20261112
+    assessed_at: '2026-11-12T13:19:01.416119Z'
 - id: reporting_clinical_export_import
   category: functionality
   title: Reporting medication and laboratory imports preserve clinical meaning
   acceptance:
-  - CaseMedicationPage provides upload, server-validated preview and explicit commit for versioned MEONA tabular, FHIR R4 JSON and BMP adapters.
-  - Preview identifies the selected patient and case, source profile, record kinds, unresolved mappings and new, unchanged, corrected or conflicting records before persistence.
-  - Multi-patient exports never attach all rows to the selected patient; server-side source identity matching and center authorization determine eligible records.
-  - Patient-level medication without source case identity requires explicit reviewed case association; the selected case is not evidence of the source encounter.
-  - Medication statements, orders and administrations remain distinguishable; BMP plan membership and original dosage instructions remain visible.
-  - Laboratory display preserves quantity comparators, qualitative results, units, reference intervals, specimen and effective versus issued time.
-  - Raw FHIR field names and terminology system URIs survive axios case conversion unchanged through an opaque file upload boundary.
-  - Changing patient, case, file or adapter invalidates the preview; closed cases, stale previews and duplicate submissions cannot write unintended records.
-  - Frontend regressions and backend integration tests verify persisted endoreg_db rows and case relations, including retries, corrections and rejected imports.
+  - CaseMedicationPage provides upload, server-validated preview and explicit commit for versioned MEONA
+    tabular, FHIR R4 JSON and BMP adapters.
+  - Preview identifies the selected patient and case, source profile, record kinds, unresolved mappings
+    and new, unchanged, corrected or conflicting records before persistence.
+  - Multi-patient exports never attach all rows to the selected patient; server-side source identity matching
+    and center authorization determine eligible records.
+  - Patient-level medication without source case identity requires explicit reviewed case association;
+    the selected case is not evidence of the source encounter.
+  - Medication statements, orders and administrations remain distinguishable; BMP plan membership and
+    original dosage instructions remain visible.
+  - Laboratory display preserves quantity comparators, qualitative results, units, reference intervals,
+    specimen and effective versus issued time.
+  - Raw FHIR field names and terminology system URIs survive axios case conversion unchanged through an
+    opaque file upload boundary.
+  - Changing patient, case, file or adapter invalidates the preview; closed cases, stale previews and
+    duplicate submissions cannot write unintended records.
+  - Frontend regressions and backend integration tests verify persisted endoreg_db rows and case relations,
+    including retries, corrections and rejected imports.
   required: true
   verification:
     kind: manual
-    instructions: Verify against endoreg-db feature medical_ledger_integration criterion reporting_clinical_import_adapters and docs/medical_ledger_contract.md; run focused reporting/API tests and application type checking.
+    instructions: Verify against endoreg-db feature medical_ledger_integration criterion reporting_clinical_import_adapters
+      and docs/medical_ledger_contract.md; run focused reporting/API tests and application type checking.
     timeout_seconds: 1200
   assessment:
     status: not_assessed
@@ -91,8 +168,8 @@ definition_of_done:
   - Patient examination identity, examination concept name, and numeric examination ID are propagated
     without divergent local guesses.
   - Runtime boundary assertions reject malformed or contradictory reporting context.
-  - Reporting examination creation sends the selected knowledge-base module and version;
-    the atomic host creation route validates and persists both before catalog reads.
+  - Reporting examination creation sends the selected knowledge-base module and version; the atomic host
+    creation route validates and persists both before catalog reads.
   required: true
   verification:
     kind: manual
@@ -107,14 +184,14 @@ definition_of_done:
     - kind: test
       reference: frontend/src/views/reporting/__tests__/reportingExaminationResolution.test.ts
     - kind: test
-      reference: '2026-10-09 codex-api-dtypes-20261009: casesApi, CaseSetupPage, ReportEditorPage,
-        ReportingShell.mediaPreload — 130 tests passed; endoreg-db tests/views/case/test_case_viewset.py
-        — 24 passed, including persisted coloreg@0.3.0 and rejected partial/unavailable identities.'
+      reference: '2026-10-09 codex-api-dtypes-20261009: casesApi, CaseSetupPage, ReportEditorPage, ReportingShell.mediaPreload
+        — 130 tests passed; endoreg-db tests/views/case/test_case_viewset.py — 24 passed, including persisted
+        coloreg@0.3.0 and rejected partial/unavailable identities.'
     note: One shared typed examination resolver now governs builder, findings, editor, case setup, and
-      case-resolution handoffs; ID/name contradictions and ambiguous names fail explicitly.
-      Reporting creation now carries the selected module/version through the host serializer;
-      indication catalog reads carry the same context as findings. Existing unpinned examinations
-      are not automatically migrated. This is local verification, not deployment acceptance.
+      case-resolution handoffs; ID/name contradictions and ambiguous names fail explicitly. Reporting
+      creation now carries the selected module/version through the host serializer; indication catalog
+      reads carry the same context as findings. Existing unpinned examinations are not automatically migrated.
+      This is local verification, not deployment acceptance.
     assessed_by: codex-reporting-types-20260813
     assessed_at: '2026-08-13T08:27:12.211124Z'
 - id: deterministic_graph_resolution

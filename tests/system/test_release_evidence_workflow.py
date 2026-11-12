@@ -13,6 +13,25 @@ def _workflow_text() -> str:
     return WORKFLOW_PATH.read_text(encoding="utf-8")
 
 
+def test_package_migration_gate_is_read_only() -> None:
+    import subprocess
+
+    result = subprocess.run(
+        ["make", "--dry-run", "package-migrations", "DEVENV_RUN="],
+        cwd=REPO_ROOT,
+        capture_output=True,
+        text=True,
+        check=True,
+    )
+    command = next(
+        line
+        for line in result.stdout.splitlines()
+        if "manage.py makemigrations" in line
+    )
+    assert "DJANGO_SETTINGS_MODULE=lx_annotate.settings.settings_test" in command
+    assert "makemigrations --check --dry-run --noinput" in command
+
+
 def test_wheel_workflow_records_and_revalidates_release_evidence() -> None:
     workflow = _workflow_text()
     parsed = yaml.safe_load(workflow)

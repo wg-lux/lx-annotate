@@ -123,4 +123,27 @@ describe('saved cohort API', () => {
       }
     })
   })
+
+  it('keeps study text extraction rules when the page saves the cohort', async () => {
+    const rule = { module: 'research', version: '1.0.0', finding: 'polyp', pattern: [{ lower: 'polyp' }] }
+    await saveStudyCohort(
+      {
+        ...definition,
+        studyMetadata: {
+          participatingCenters: [],
+          ageGroups: [],
+          terminologyRequirements: [],
+          inclusionCriteria: [],
+          textExtraction: [{ ...rule, presence: 'present' }],
+          classificationTextExtraction: [{ ...rule, classification: 'paris', choice: 'ip' }]
+        }
+      },
+      3
+    )
+    const sent = axios.put.mock.calls[0][1] as { study_metadata: Record<string, unknown> }
+    expect(sent.study_metadata.text_extraction).toEqual([{ ...rule, presence: 'present' }])
+    expect(sent.study_metadata.classification_text_extraction).toEqual([
+      { ...rule, classification: 'paris', choice: 'ip' }
+    ])
+  })
 })

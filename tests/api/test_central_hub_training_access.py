@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import base64
 import hashlib
 import json
 import subprocess
@@ -45,12 +44,9 @@ pytestmark = pytest.mark.django_db
 @pytest.fixture
 def retained_video(
     monkeypatch: pytest.MonkeyPatch,
+    master_key: bytes,
 ) -> tuple[VideoFile, AIDataSet, LabelSet, int]:
     monkeypatch.setenv("DJANGO_DEBUG", "false")
-    monkeypatch.setenv(
-        "LX_ANNOTATE_MASTER_KEY", base64.urlsafe_b64encode(b"0" * 32).decode()
-    )
-    monkeypatch.delenv("LX_ANNOTATE_MASTER_KEY_FILE", raising=False)
     # Generate a real, non-clinical video so decoding and training use actual media.
     media = subprocess.run(
         [
@@ -361,10 +357,8 @@ def test_training_rejects_encrypted_media_damage_without_plaintext_leaks(
         damaged = ciphertext[:-1] + bytes([ciphertext[-1] ^ 1])
         atomic_write_file(destination=encrypted_path, content=[damaged])
     before = set(Path("/tmp").glob("endoreg-fieldfile-*"))
-    with pytest.raises(
-        InvalidTag if damage == "wrong_key" else (ValueError, OSError, RuntimeError),
-        match=None if damage == "wrong_key" else "authentication|decrypt|key",
-    ):
+    # The storage boundary authenticates ciphertext before frame decoding.
+    with pytest.raises(InvalidTag):
         read_processed_training_image(frame)
     assert set(Path("/tmp").glob("endoreg-fieldfile-*")) == before
 

@@ -1,0 +1,171 @@
+<template>
+  <div
+    class="reporting-template-picker"
+    data-testid="new-examination-template-picker"
+  >
+    <label
+      class="form-label concept-label"
+      data-concept-kind="report_template"
+      for="new-examination-template"
+      >Berichtsvorlage</label
+    >
+    <select
+      id="new-examination-template"
+      v-model="templateName"
+      class="form-select concept-input"
+      data-concept-kind="report_template"
+      :disabled="loading || !templates.length || disabled"
+      @change="bundleKey = ''"
+    >
+      <option value="">{{ loading ? 'Vorlagen werden geladen…' : 'Bitte Vorlage wählen' }}</option>
+      <option
+        v-for="template in templates"
+        :key="template.name"
+        :value="template.name"
+      >
+        {{
+          language === 'en' ? template.nameEn || template.name : template.nameDe || template.name
+        }}
+      </option>
+    </select>
+    <label
+      class="form-label concept-label mt-2"
+      data-concept-kind="terminology"
+      for="new-examination-terminology"
+      >Terminologiepaket und Version</label
+    >
+    <select
+      id="new-examination-terminology"
+      v-model="bundleKey"
+      class="form-select concept-input"
+      data-concept-kind="terminology"
+      :disabled="!templateName || disabled"
+    >
+      <option value="">Bitte Paket und Version wählen</option>
+      <option
+        v-for="bundle in providers"
+        :key="key(bundle)"
+        :value="key(bundle)"
+      >
+        {{ bundle.moduleName }} · {{ bundle.version }} · Vorlage
+        {{
+          bundle.templates.find((entry) => entry.name === templateName)?.version || 'ohne Version'
+        }}
+      </option>
+    </select>
+    <small class="form-text"
+      >Angezeigt werden veröffentlichte Vorlagen aller installierten Terminologieversionen.</small
+    >
+    <p
+      v-if="error"
+      class="text-danger mt-2"
+      role="alert"
+    >
+      {{ error }}
+    </p>
+    <p
+      v-else-if="examination && !loading && !templates.length"
+      class="text-muted mt-2"
+    >
+      Für diese Untersuchung ist keine veröffentlichte Berichtsvorlage verfügbar.
+    </p>
+    <details
+      v-if="bundles.length"
+      class="mt-2"
+    >
+      <summary>Vorlagen nach Terminologiepaket für diese Untersuchung</summary>
+      <ul>
+        <li
+          v-for="bundle in bundles"
+          :key="key(bundle)"
+        >
+          {{ bundle.moduleName }} · {{ bundle.version }}:
+          <span
+            v-if="bundle.error"
+            class="text-danger"
+            role="alert"
+            >{{ bundle.error }}</span
+          >
+          <span v-else>{{
+            bundle.templates.length
+              ? `${bundle.templates.length} veröffentlichte Vorlage(n)`
+              : 'Keine veröffentlichte Vorlage'
+          }}</span>
+        </li>
+      </ul>
+    </details>
+    <button
+      v-if="error || failedBundles.length"
+      type="button"
+      class="btn btn-outline-secondary btn-sm"
+      :disabled="loading || disabled"
+      @click="load"
+    >
+      Vorlagen erneut laden
+    </button>
+  </div>
+</template>
+
+<script setup lang="ts">
+import { computed, ref, watch } from 'vue'
+import {
+  fetchTerminologyReportTemplates,
+  type TerminologyReportTemplateBundle,
+  type TerminologyReportTemplateChoice
+} from '@/api/terminologyApi'
+import { reportingApiErrorMessage } from '@/views/reporting/reportingError'
+
+const props = defineProps<{ examination: string; language: 'de' | 'en'; disabled: boolean }>()
+const emit = defineEmits<{ select: [choice: TerminologyReportTemplateChoice | null] }>()
+const bundles = ref<TerminologyReportTemplateBundle[]>([])
+const templateName = ref('')
+const bundleKey = ref('')
+const loading = ref(false)
+const error = ref<string | null>(null)
+let generation = 0
+const key = (bundle: TerminologyReportTemplateBundle) => `${bundle.moduleName}@@${bundle.version}`
+const templates = computed(() => [
+  ...new Map(
+    bundles.value.flatMap((bundle) => bundle.templates).map((template) => [template.name, template])
+  ).values()
+])
+const providers = computed(() =>
+  bundles.value.filter((bundle) =>
+    bundle.templates.some((template) => template.name === templateName.value)
+  )
+)
+const failedBundles = computed(() => bundles.value.filter((bundle) => bundle.error))
+
+watch([templateName, bundleKey], () => {
+  const bundle = providers.value.find((entry) => key(entry) === bundleKey.value)
+  const template = bundle?.templates.find((entry) => entry.name === templateName.value)
+  emit(
+    'select',
+    bundle && template ? { moduleName: bundle.moduleName, version: bundle.version, template } : null
+  )
+})
+
+async function load() {
+  const request = ++generation
+  templateName.value = ''
+  bundleKey.value = ''
+  bundles.value = []
+  error.value = null
+  emit('select', null)
+  loading.value = Boolean(props.examination)
+  if (!props.examination) return
+  try {
+    const response = await fetchTerminologyReportTemplates(props.examination)
+    if (request === generation) bundles.value = response.bundles
+  } catch (caught: unknown) {
+    if (request === generation)
+      error.value = reportingApiErrorMessage(
+        caught,
+        'Berichtsvorlagen konnten nicht geladen werden.'
+      )
+  } finally {
+    if (request === generation) loading.value = false
+  }
+}
+watch(() => props.examination, load, { immediate: true })
+</script>

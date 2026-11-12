@@ -10,6 +10,9 @@ boundaries:
   - "Do not mark features ready from passing builds or documentation alone."
   - "Do not acknowledge unreviewed feedback."
 entrypoints:
+  - name: "gc-10 import I/O evidence"
+    file: "reports/gc-10-import-io-diagnostics.yml"
+    purpose: "Sanitized incident measurements and verification; no release approval"
   - name: "tracker"
     file: "tracker.py"
     purpose: "Readiness, locks, messages, and validation"

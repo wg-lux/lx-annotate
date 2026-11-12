@@ -180,6 +180,15 @@ function mountHost(onFatalError = vi.fn(), artifactKind: 'raw' | 'processed' = '
   return mount(Host)
 }
 
+// The player module is imported only after the playlist validates, which can be
+// after dynamicImportSettled() has already returned, so wait for the instance itself.
+async function hlsInstance(index = 0) {
+  await vi.waitFor(() => {
+    expect(hlsMock.instances.length).toBeGreaterThan(index)
+  })
+  return hlsMock.instances[index]
+}
+
 function axiosError(status: number): unknown {
   return {
     isAxiosError: true,
@@ -241,8 +250,9 @@ describe('useAuthenticatedVideoStream', () => {
       if (action === 'switch') {
         requireHostVm(wrapper).videoId = 43
         await flushPromises()
+        const instance = await hlsInstance()
         expect(hlsMock.instances).toHaveLength(1)
-        expect(hlsMock.instances[0].loadSource).toHaveBeenCalledWith(
+        expect(instance.loadSource).toHaveBeenCalledWith(
           buildVideoPlaybackUrls(43).hlsPlaylistUrl
         )
         wrapper.unmount()
@@ -258,9 +268,9 @@ describe('useAuthenticatedVideoStream', () => {
     })
     const fatalError = vi.fn()
     const wrapper = mountHost(fatalError)
-    await vi.dynamicImportSettled()
-    await flushPromises()
-    expect(requireHostVm(wrapper).playbackMode).toBe('error')
+    await vi.waitFor(() => {
+      expect(requireHostVm(wrapper).playbackMode).toBe('error')
+    })
     expect(hlsMock.instances).toHaveLength(0)
     expect(fatalError).toHaveBeenCalledWith(
       expect.objectContaining({ reason: 'hls_playback_failed' })
@@ -323,7 +333,7 @@ describe('useAuthenticatedVideoStream', () => {
     await flushPromises()
 
     const urls = buildVideoPlaybackUrls(VIDEO_ID)
-    const instance = hlsMock.instances[0]
+    const instance = await hlsInstance()
     const hostState = requireHostVm(wrapper)
 
     expect(axiosMock.get).toHaveBeenCalledWith(
@@ -362,7 +372,7 @@ describe('useAuthenticatedVideoStream', () => {
     await flushPromises()
 
     const urls = buildVideoPlaybackUrls(VIDEO_ID, 'raw')
-    const instance = hlsMock.instances[0]
+    const instance = await hlsInstance()
     const hostState = requireHostVm(wrapper)
 
     expect(axiosMock.get).toHaveBeenCalledWith(
@@ -377,12 +387,12 @@ describe('useAuthenticatedVideoStream', () => {
     const wrapper = mountHost()
     await flushPromises()
 
-    const firstInstance = hlsMock.instances[0]
+    const firstInstance = await hlsInstance()
     requireHostVm(wrapper).artifactKind = 'raw'
     await flushPromises()
 
     const rawUrls = buildVideoPlaybackUrls(VIDEO_ID, 'raw')
-    const secondInstance = hlsMock.instances[1]
+    const secondInstance = await hlsInstance(1)
     expect(firstInstance.destroy).toHaveBeenCalled()
     expect(axiosMock.get).toHaveBeenLastCalledWith(
       rawUrls.hlsPlaylistUrl,
@@ -473,7 +483,7 @@ describe('useAuthenticatedVideoStream', () => {
     await flushPromises()
 
     const urls = buildVideoPlaybackUrls(VIDEO_ID)
-    const instance = hlsMock.instances[0]
+    const instance = await hlsInstance()
     const handler = instance.handlers.get(hlsMock.MockHls.Events.ERROR)
     expect(handler).toBeDefined()
 
@@ -500,7 +510,7 @@ describe('useAuthenticatedVideoStream', () => {
     mountHost(onFatalError)
     await flushPromises()
 
-    const instance = hlsMock.instances[0]
+    const instance = await hlsInstance()
     const handler = instance.handlers.get(hlsMock.MockHls.Events.ERROR)
     handler?.('hlsError', {
       fatal: true,
@@ -522,7 +532,7 @@ describe('useAuthenticatedVideoStream', () => {
     const wrapper = mountHost()
     await flushPromises()
 
-    const instance = hlsMock.instances[0]
+    const instance = await hlsInstance()
     wrapper.unmount()
 
     expect(instance.destroy).toHaveBeenCalled()
@@ -553,7 +563,7 @@ describe('useAuthenticatedVideoStream', () => {
     await flushPromises()
 
     const url = buildVideoPlaybackUrls(VIDEO_ID).hlsPlaylistUrl
-    const PlaylistLoader = hlsMock.instances[0].config.pLoader
+    const PlaylistLoader = (await hlsInstance()).config.pLoader
     if (!PlaylistLoader) throw new Error('Expected a playlist loader in the hls.js config.')
     const delegate: DelegateLoader = {
       load: vi.fn(),
@@ -588,7 +598,7 @@ describe('useAuthenticatedVideoStream', () => {
     await flushPromises()
 
     const url = buildVideoPlaybackUrls(VIDEO_ID).hlsPlaylistUrl
-    const PlaylistLoader = hlsMock.instances[0].config.pLoader
+    const PlaylistLoader = (await hlsInstance()).config.pLoader
     if (!PlaylistLoader) throw new Error('Expected a playlist loader in the hls.js config.')
     const delegate: DelegateLoader = {
       load: vi.fn(),

@@ -14,10 +14,10 @@ describe('ExportAnnotations PTS contract', () => {
     expect(componentSource).not.toContain('id="transcode-fps"')
   })
 
-  it('builds the strict PTS dataset request without duplicate segment keys', () => {
-    const payload = buildAnnotationExportRequest({
-      outputDir: 'data/export/video_7_annotated',
-      outputFormat: 'json',
+  it('builds the strict PTS dataset job config without duplicate segment keys', () => {
+    const options = {
+      outputDir: ' video_7_annotated ',
+      outputFormat: 'json' as const,
       videoId: 7,
       centerKey: 'center-a',
       segmentIds: [11, 12],
@@ -28,20 +28,30 @@ describe('ExportAnnotations PTS contract', () => {
       transcodeFrames: true,
       transcodeQuality: 23,
       transcodeExt: '.jpg'
-    })
+    }
+    const payload = buildAnnotationExportRequest(options)
 
     expect(payload).toMatchObject({
-      outputPath: 'annotations.json',
-      exportProfile: 'pts_dataset_v1',
-      videoId: 7,
-      centerKey: 'center-a',
-      segmentIds: [11, 12],
-      exportVideos: false,
-      exportFrames: true,
-      transcodeQuality: 23,
-      transcodeExt: 'jpg'
+      output_dir: 'video_7_annotated',
+      output_path: 'annotations.json',
+      output_format: 'json',
+      export_profile: 'pts_dataset_v1',
+      video_id: 7,
+      center_key: 'center-a',
+      all_centers: false,
+      segment_ids: [11, 12],
+      use_export_flags: false,
+      only_validated: true,
+      export_videos: false,
+      export_frames: true,
+      transcode_frames: true,
+      transcode_quality: 23,
+      transcode_ext: 'jpg'
     })
-    expect(payload).not.toHaveProperty('segment_ids')
+    expect(payload).not.toHaveProperty('segmentIds')
+    expect(buildAnnotationExportRequest({ ...options, useExportFlags: true }).segment_ids).toBe(
+      null
+    )
   })
 
   it('rejects malformed annotation-backfill responses instead of reporting zero work', () => {

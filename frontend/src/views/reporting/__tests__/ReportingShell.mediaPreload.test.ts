@@ -95,6 +95,7 @@ const hoisted = vi.hoisted(() => {
       importBundleFolders: vi.fn(),
       loadBundles: vi.fn(),
       selectBundle: vi.fn(),
+      selectReportingBundle: vi.fn(),
       setMedicalField: vi.fn()
     },
     timelineApi: {
@@ -173,7 +174,8 @@ vi.mock('@/api/axiosInstance', () => ({
     patch: hoisted.axiosApi.patch,
     post: hoisted.axiosApi.post
   },
-  r: (value: string) => value
+  r: (value: string) => value,
+  dtypesApi: (value: string) => `/dtypes-api/${value}`
 }))
 
 vi.mock('@/api/findingsApi', () => ({
@@ -427,6 +429,14 @@ describe('ReportingShell media preload', () => {
 
   beforeEach(() => {
     vi.clearAllMocks()
+    hoisted.terminologyStore.bundles = []
+    hoisted.terminologyStore.selectReportingBundle.mockImplementation(function (this: typeof hoisted.terminologyStore, choice: { moduleName: string; version: string }) {
+      const found = this.bundles.find((bundle) => bundle.moduleName === choice.moduleName && bundle.version === choice.version)
+      if (!found) throw new Error('Die gewählte Terminologieversion ist nicht im Terminologieregister verfügbar.')
+      this.activeBundle = found
+      this.activeModuleName = found.moduleName
+      this.activeBundleKey = `${found.moduleName}@@${found.version}`
+    })
     vi.spyOn(window, 'confirm').mockReturnValue(true)
     Object.defineProperty(URL, 'createObjectURL', {
       configurable: true,
@@ -524,6 +534,13 @@ describe('ReportingShell media preload', () => {
       patientFindings: []
     })
     hoisted.axiosApi.get.mockImplementation((url: string) => {
+      if (url === '/dtypes-api/terminology/report-templates') {
+        return Promise.resolve({ data: { revision: 'catalog-v1', bundles: [{
+          moduleName: 'other_reporting', version: '2.0.0', isActive: false,
+          medicalField: 'gastroenterology', error: null,
+          templates: [{ name: 'colonoscopy_template', version: '1.0.0', examination: 'colonoscopy', nameDe: 'Koloskopie', nameEn: 'Colonoscopy' }]
+        }] } })
+      }
       if (url.includes('/decoded-stream/')) {
         const frame = Number(url.match(/\/frames\/(\d+)\//)?.[1])
         return Promise.resolve({
@@ -1273,12 +1290,12 @@ describe('ReportingShell media preload', () => {
     )
     expect(supersededLog?.[1]).toMatchObject({
       patientExaminationId: 314,
-      pinnedIdentity: null,
+      pinnedIdentity: 'report_template_examples@1.0.0',
       requestedIdentity: 'report_template_examples@1.0.0',
       responseIdentity: null,
       registryRevision: 'registry-sha-1',
       reasonCode: 'superseded',
-      supersessionReason: 'dag-context-changed'
+      supersessionReason: 'terminology-load-completed-after-context-change'
     })
     expect(supersededLog?.[1]?.evaluationId).toMatch(/^reporting-314-\d+$/)
   })
@@ -1434,15 +1451,9 @@ describe('ReportingShell media preload', () => {
     })
     expect(hoisted.reportTemplatesApi.fetchReportTemplatesByExamination).not.toHaveBeenCalled()
     expect(hoisted.reportTemplatesApi.fetchReportTemplateByName).not.toHaveBeenCalled()
-    expect(hoisted.reportDraftApi.fetchPatientExaminationDraft).toHaveBeenCalledWith(314)
-    expect(hoisted.flowRef.current.setRuntimeDraft).toHaveBeenCalledWith(
-      expect.objectContaining({
-        patientExaminationId: 314,
-        moduleName: '',
-        templateName: null,
-        verificationStatus: 'unverified'
-      })
-    )
+    expect(hoisted.reportDraftApi.fetchPatientExaminationDraft).not.toHaveBeenCalled()
+    expect(hoisted.flowRef.current.setRuntimeDraft).not.toHaveBeenCalled()
+    expect(wrapper.text()).toContain('Die gewählte Terminologieversion ist nicht im Terminologieregister verfügbar.')
     expect(wrapper.text()).toContain('Keine aktive Terminologie')
   })
 
@@ -1505,7 +1516,7 @@ describe('ReportingShell media preload', () => {
         .map((option) => option.text())
     ).not.toEqual(expect.arrayContaining([expect.stringContaining('colonoscopy_published')]))
     expect(wrapper.text()).toContain(
-      'Die Patientenuntersuchung #314 ist an report_template_examples@1.0.0 gebunden'
+      'Die gewählte Terminologieversion ist nicht im Terminologieregister verfügbar.'
     )
   })
 
@@ -1602,7 +1613,7 @@ describe('ReportingShell media preload', () => {
     expect(hoisted.reportTemplatesApi.fetchReportTemplatesByExamination).not.toHaveBeenCalled()
     expect(wrapper.get('[data-testid="report-template-select"]').text()).not.toContain('same_name')
     expect(wrapper.text()).toContain(
-      'Die Patientenuntersuchung #314 ist an report_template_examples@1.0.0 gebunden'
+      'Die gewählte Terminologieversion ist nicht im Terminologieregister verfügbar.'
     )
   })
 
@@ -2340,6 +2351,21 @@ describe('ReportingShell media preload', () => {
   })
 
   it('persists patient and examination as one patient examination before entering findings', async () => {
+    const originalGet = requireDefined(hoisted.axiosApi.get.getMockImplementation(), 'GET implementation')
+    hoisted.axiosApi.get.mockImplementation((url, ...args) => url === 'patient-examinations/401/'
+      ? Promise.resolve({ data: { id: 401, examination: { id: 9, name: 'colonoscopy' }, patient: { id: 42 }, knowledgeBaseModule: 'other_reporting', knowledgeBaseVersion: '2.0.0' } })
+      : originalGet(url, ...args))
+    hoisted.reportTemplatesApi.fetchReportTemplatesByExamination.mockResolvedValue([{
+      name: 'colonoscopy_template', examination: 'colonoscopy', identity: {
+        moduleName: 'other_reporting', knowledgeBaseVersion: '2.0.0', templateVersion: '1.0.0', templateHash: null, lifecycleStatus: 'published', readiness: null
+      }
+    }])
+
+    hoisted.terminologyStore.selectReportingBundle.mockImplementation(function (this: typeof hoisted.terminologyStore, choice: { moduleName: string; version: string }) {
+      this.activeBundle = { ...choice, medicalField: 'gastroenterology', isActive: false }
+      this.activeModuleName = choice.moduleName
+      this.activeBundleKey = `${choice.moduleName}@@${choice.version}`
+    })
     hoisted.routeRef.current = reactive({
       path: '/reporting',
       params: { patient_examination_id: '' }
@@ -2355,6 +2381,10 @@ describe('ReportingShell media preload', () => {
     expect(wrapper.find('[data-testid="resolved-patient-examination"]').exists()).toBe(false)
     await wrapper.get('[data-testid="patient-select"]').setValue('42')
     await wrapper.get('[data-testid="examination-select"]').setValue('9')
+    await flushPromises()
+    expect(wrapper.get('[data-testid="persist-patient-examination"]').attributes('disabled')).toBeDefined()
+    await wrapper.get('#new-examination-template').setValue('colonoscopy_template')
+    await wrapper.get('#new-examination-terminology').setValue('other_reporting@@2.0.0')
     await wrapper.get('[data-testid="persist-patient-examination"]').trigger('click')
     await flushPromises()
 
@@ -2367,8 +2397,8 @@ describe('ReportingShell media preload', () => {
       patientExamination: {
         patient: 42,
         examination: 'colonoscopy',
-        knowledgeBaseModule: 'report_template_examples',
-        knowledgeBaseVersion: '1.0.0'
+        knowledgeBaseModule: 'other_reporting',
+        knowledgeBaseVersion: '2.0.0'
       }
     })
     expect(hoisted.flowRef.current.setPatientExaminationContext).toHaveBeenCalledWith({
@@ -2377,6 +2407,10 @@ describe('ReportingShell media preload', () => {
       selectedExaminationId: 9,
       preserveTemplateSelection: true
     })
+    expect(hoisted.terminologyStore.selectReportingBundle).toHaveBeenCalledWith(expect.objectContaining({ moduleName: 'other_reporting', version: '2.0.0' }))
+    expect(hoisted.terminologyStore.selectBundle).not.toHaveBeenCalled()
+    expect(hoisted.flowRef.current.selectedTemplateName).toBe('colonoscopy_template')
+    expect(hoisted.flowRef.current.selectedKbModule).toBe('other_reporting')
     expect(hoisted.routerRef.current.push).toHaveBeenCalledWith('/reporting/401/findings')
   })
 
@@ -2773,19 +2807,9 @@ describe('ReportingShell media preload', () => {
     await flushPromises()
     expect(hoisted.reportTemplatesApi.fetchReportTemplatesByExamination).not.toHaveBeenCalled()
     expect(restored.text()).toContain(
-      'Die Patientenuntersuchung #314 ist an report_template_examples@1.0.0 gebunden'
+      'Die gewählte Terminologieversion ist nicht im Terminologieregister verfügbar.'
     )
-    expect(hoisted.runtimeLogger.warn).toHaveBeenCalledWith(
-      'evaluation-identity-mismatch',
-      expect.objectContaining({
-        patientExaminationId: 314,
-        pinnedIdentity: 'report_template_examples@1.0.0',
-        requestedIdentity: 'gastro_v2@2.0.0',
-        responseIdentity: 'report_template_examples@1.0.0',
-        registryRevision: 'registry-sha-1',
-        reasonCode: 'knowledge-base-identity-mismatch'
-      })
-    )
+    expect(hoisted.terminologyStore.selectReportingBundle).toHaveBeenCalledWith({ moduleName: 'report_template_examples', version: '1.0.0' })
     const rehydratedSelect = restored.get('[data-testid="terminology-bundle-select"]')
     expect((rehydratedSelect.element as HTMLSelectElement).value).toBe('gastro_v2@@2.0.0')
   })
@@ -2973,7 +2997,7 @@ describe('ReportingShell media preload', () => {
       .setValue(`${nextBundle.moduleName}@@${nextBundle.version}`)
     await flushPromises()
 
-    expect(hoisted.knowledgeBaseGraphApi.fetchExaminationReportingContext).not.toHaveBeenCalled()
+    expect(hoisted.knowledgeBaseGraphApi.fetchExaminationReportingContext).toHaveBeenCalledWith(originalBundle.moduleName, originalBundle.version, 'colonoscopy')
     expect(hoisted.flowRef.current.currentRuntimeDraft).toEqual(
       expect.objectContaining({
         moduleName: originalBundle.moduleName,
@@ -2981,9 +3005,8 @@ describe('ReportingShell media preload', () => {
         persistencePolicy: 'blocked_until_verified'
       })
     )
-    expect(wrapper.text()).toContain(
-      `ist an ${originalBundle.moduleName}@${originalBundle.version} gebunden`
-    )
+    expect(hoisted.terminologyStore.activeBundle).toMatchObject(originalBundle)
+    expect(wrapper.text()).not.toContain(`ist an ${originalBundle.moduleName}@${originalBundle.version} gebunden`)
   })
 
   it('prefers canonical German finding and classification labels over raw display names', async () => {
@@ -3080,7 +3103,7 @@ describe('ReportingShell media preload', () => {
 
   it('keeps catalog-based finding rendering isolated to the selected examination context', async () => {
     hoisted.reportTemplatesApi.fetchReportTemplatesByExamination.mockResolvedValue([])
-    hoisted.terminologyStore.filteredBundles = [
+    hoisted.terminologyStore.bundles = [
       {
         moduleName: 'report_template_examples',
         version: '1.0.0',
@@ -3100,7 +3123,7 @@ describe('ReportingShell media preload', () => {
     expect((bundle.element as HTMLSelectElement).value).toBe('report_template_examples@@1.0.0')
   })
 
-  it('does not mutate global terminology while rejecting a differently pinned restored draft', async () => {
+  it('resumes a persisted examination in its registered version without changing the registry default', async () => {
     const pinnedBundle: TerminologyBundleVersion = {
       moduleName: 'report_template_examples',
       version: '1.0.0',
@@ -3152,10 +3175,10 @@ describe('ReportingShell media preload', () => {
 
     expect(hoisted.terminologyStore.selectBundle).not.toHaveBeenCalled()
     expect(hoisted.terminologyStore.activeBundle).toEqual(
-      expect.objectContaining({ moduleName: 'other_reporting', version: '2.0.0' })
+      expect.objectContaining({ moduleName: 'report_template_examples', version: '1.0.0' })
     )
-    expect(wrapper.text()).toContain(
-      'Die Patientenuntersuchung #314 ist an report_template_examples@1.0.0 gebunden'
-    )
+    expect(hoisted.terminologyStore.selectReportingBundle).toHaveBeenCalledWith({ moduleName: 'report_template_examples', version: '1.0.0' })
+    expect(hoisted.terminologyStore.bundles.find((bundle) => bundle.isActive)?.moduleName).toBe('other_reporting')
+    expect(wrapper.text()).not.toContain('Die Patientenuntersuchung #314 ist an')
   })
 })

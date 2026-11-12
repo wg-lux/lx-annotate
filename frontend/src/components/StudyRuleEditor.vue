@@ -25,16 +25,21 @@
           <option value="follow_up">Kontrolle</option>
         </select></label
       >
-      <label class="col-md-3"
+      <label
+        class="col-md-3 concept-label"
+        data-concept-kind="classification"
         >Klassifikation<input
           v-model="predicate.classification"
-          class="form-control"
+          class="form-control concept-input"
           required
       /></label>
-      <label class="col-md-3"
+      <label
+        class="col-md-3 concept-label"
+        data-concept-kind="descriptor"
         >Deskriptor (optional)<input
-          v-model="predicate.descriptor"
-          class="form-control"
+          :value="predicate.descriptor ?? ''"
+          class="form-control concept-input"
+          @input="setDescriptor(predicate, $event)"
       /></label>
       <label class="col-md-3"
         >Operator<select
@@ -124,6 +129,9 @@
 import type { StudyPredicate, StudyRule } from '@/api/studyCohortApi'
 defineProps<{ label: string }>()
 const model = defineModel<StudyRule>({ required: true })
+function setDescriptor(predicate: StudyPredicate, event: Event): void {
+  if (event.target instanceof HTMLInputElement) predicate.descriptor = event.target.value || null
+}
 function numeric(predicate: StudyPredicate): boolean {
   return ['ge', 'gt', 'le', 'lt'].includes(predicate.operator)
 }

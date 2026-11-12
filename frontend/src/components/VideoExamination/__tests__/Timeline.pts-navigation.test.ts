@@ -163,4 +163,51 @@ describe('Timeline PTS navigation', () => {
     )
     expect(wrapper.emitted('seek')).toEqual([[ADJACENT_FRAME_PTS]])
   })
+
+  it.each(['success', 'failure'] as const)(
+    'ignores an old-video frame-step %s after selection changes',
+    async (outcome) => {
+      const store = useVideoStore()
+      const video = {
+        id: NAVIGATION_VIDEO_ID,
+        isAnnotated: false,
+        errorMessage: '',
+        segments: [],
+        videoUrl: '',
+        status: 'available' as const,
+        assignedUser: null,
+        duration: 2
+      }
+      store.setVideo(video)
+      let finishRequest!: () => void
+      const resolveFrame = vi.spyOn(store, 'resolveAdjacentFrameTimestamp')
+      resolveFrame.mockImplementationOnce(
+        () => new Promise((resolve, reject) => {
+          finishRequest = () => {
+            if (outcome === 'success') resolve(ADJACENT_FRAME_PTS)
+            else reject(new Error('Old video timeline is unavailable'))
+          }
+        })
+      )
+      const wrapper = mount(Timeline, {
+        props: { video: { duration: 2 }, currentTime: CURRENT_FRAME_PTS }
+      })
+
+      await wrapper.get('button[title="Ein Frame vor"]').trigger('click')
+      store.setVideo({ ...video, id: NAVIGATION_VIDEO_ID + 1 })
+      finishRequest()
+      await flushPromises()
+
+      expect(wrapper.emitted('seek')).toBeUndefined()
+      expect(wrapper.get('button[title="Ein Frame vor"]').attributes('disabled')).toBeUndefined()
+      resolveFrame.mockResolvedValueOnce(ADJACENT_FRAME_PTS)
+      await wrapper.get('button[title="Ein Frame vor"]').trigger('click')
+      await flushPromises()
+      expect(resolveFrame).toHaveBeenLastCalledWith(
+        NAVIGATION_VIDEO_ID + 1, CURRENT_FRAME_PTS, 1
+      )
+      expect(wrapper.emitted('seek')).toEqual([[ADJACENT_FRAME_PTS]])
+      wrapper.unmount()
+    }
+  )
 })

@@ -3,7 +3,12 @@
     <div class="d-flex flex-column flex-md-row justify-content-between gap-3 mb-4">
       <div>
         <div class="small text-uppercase text-muted fw-semibold">Patientenakte</div>
-        <h1 class="h3 mb-1">Medikation von {{ patientName }}</h1>
+        <h1
+          class="h3 mb-1 concept-label"
+          data-concept-kind="medication"
+        >
+          Medikation von {{ patientName }}
+        </h1>
         <p class="text-muted mb-0">Medikation und Medikationspläne aus den Fällen des Patienten.</p>
       </div>
       <nav
@@ -78,7 +83,12 @@
         </div>
         <div class="card-body row g-3">
           <div class="col-md-6">
-            <h3 class="h6">Medikation</h3>
+            <h3
+              class="h6 concept-label"
+              data-concept-kind="medication"
+            >
+              Medikation
+            </h3>
             <div
               v-if="patientCase.patientMedications.length"
               class="d-grid gap-2"
@@ -86,10 +96,11 @@
               <div
                 v-for="medicationId in patientCase.patientMedications"
                 :key="medicationId"
-                class="border rounded p-2 bg-light"
+                class="border rounded p-2 concept-panel"
+                data-concept-kind="medication"
                 data-testid="patient-medication-record"
               >
-                <strong>
+                <strong class="concept-label">
                   {{
                     medicationRecord(medicationId)?.medication ??
                     `Medikationsdatensatz #${medicationId}`
@@ -132,7 +143,12 @@
             >
           </div>
           <div class="col-md-6">
-            <h3 class="h6">Medikationspläne</h3>
+            <h3
+              class="h6 concept-label"
+              data-concept-kind="medication"
+            >
+              Medikationspläne
+            </h3>
             <div
               v-if="patientCase.patientMedicationSchedules.length"
               class="d-grid gap-2"
@@ -140,10 +156,11 @@
               <div
                 v-for="scheduleId in patientCase.patientMedicationSchedules"
                 :key="scheduleId"
-                class="border rounded p-2 bg-light"
+                class="border rounded p-2 concept-panel"
+                data-concept-kind="medication"
                 data-testid="patient-medication-schedule"
               >
-                <strong>Medikationsplan #{{ scheduleId }}</strong>
+                <strong class="concept-label">Medikationsplan #{{ scheduleId }}</strong>
                 <div
                   v-if="scheduleRecord(scheduleId)"
                   class="small text-muted mt-1"

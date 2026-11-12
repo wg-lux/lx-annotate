@@ -1,6 +1,9 @@
 <template>
   <div class="row g-3">
-    <div class="col-md-4">
+    <div
+      class="col-md-4 concept-panel"
+      data-concept-kind="finding"
+    >
       <label class="form-label form-label-sm">Befund</label>
       <select
         :value="finding.finding"
@@ -70,7 +73,8 @@
     <div
       v-for="(classification, classificationIndex) in finding.classifications"
       :key="classificationIndex"
-      class="row g-2 align-items-end mb-2"
+      class="row g-2 align-items-end mb-2 concept-panel"
+      data-concept-kind="classification"
     >
       <div class="col-md-8">
         <label class="form-label form-label-sm">Klassifikation</label>

@@ -5,10 +5,20 @@ import {
   createTerminologyBundleArchive,
   createTerminologyBundleArchives,
   fetchTerminologyBundles,
+  fetchTerminologyReportTemplates,
   selectTerminologyBundle
 } from '@/api/terminologyApi'
 
 const hoisted = vi.hoisted(() => ({ get: vi.fn(), post: vi.fn() }))
+
+it('discovers templates for an examination without activating a terminology bundle', async () => {
+  const catalog = { revision: 'revision-1', bundles: [] }
+  hoisted.get.mockResolvedValueOnce({ data: catalog })
+  expect(await fetchTerminologyReportTemplates('upper_gi')).toEqual(catalog)
+  expect(hoisted.get).toHaveBeenCalledWith('/dtypes-api/terminology/report-templates', {
+    params: { examination: 'upper_gi' }
+  })
+})
 
 vi.mock('@/api/axiosInstance', () => ({
   default: { get: hoisted.get, post: hoisted.post },

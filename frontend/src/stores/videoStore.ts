@@ -10,11 +10,11 @@ import { useToastStore } from './toastStore'
 import { endpoints } from '@/types/api/endpoints'
 import {
   buildSegmentTimestampPayload,
-  getAdjacentFrameBoundary,
+  getFrameOffsetBoundary,
   parseVideoFrameNeighborhood,
   type FrameStepDirection,
-  type VideoFrameBoundary,
-  type VideoFrameNeighborhood,
+  requireFrameOffset,
+  requirePresentationTimestamp,
   requireSegmentTimestampRange
 } from '@/utils/segmentTimeline'
 import { createRuntimeLogger } from '@/utils/runtimeLogger'
@@ -739,14 +739,6 @@ const DEFAULT_FPS = 50
 const FIVE_SECOND_SEGMENT_DURATION = 5 // 5 Sekunden für Shift-Klick
 const FRAME_NEIGHBORHOOD_RADIUS = 12
 
-type FrameNavigationCache = Pick<
-  VideoFrameNeighborhood,
-  'videoId' | 'timelineVersion' | 'timestampMapping' | 'frames'
-> & {
-  activeFrameNumber: number
-  activeTimestamp: number
-}
-
 let nextDraftId = -1
 
 // ===================================================================
@@ -781,30 +773,6 @@ export const useVideoStore = defineStore('video', () => {
   )
   const isSavingSegments = ref(false)
   const hasRawVideoFile = ref<boolean | null>(null)
-  let frameNavigationCache: FrameNavigationCache | null = null
-
-  function resetFrameNavigationCache(): void {
-    frameNavigationCache = null
-  }
-
-  function resolveCachedAdjacentFrame(
-    videoId: number,
-    timestamp: number,
-    direction: FrameStepDirection
-  ): VideoFrameBoundary | null {
-    const cache = frameNavigationCache
-    if (!cache || cache.videoId !== videoId || cache.activeTimestamp !== timestamp) {
-      return null
-    }
-    const targetFrameNumber = cache.activeFrameNumber + direction
-    const target = cache.frames.find((frame) => frame.frameNumber === targetFrameNumber) ?? null
-    if (target) {
-      cache.activeFrameNumber = target.frameNumber
-      cache.activeTimestamp = target.timestamp
-    }
-    return target
-  }
-
   function setSegmentAiDatasetId(value: string | number | null | undefined): void {
     const normalized = value == null ? '' : String(value).trim()
     segmentAiDatasetId.value = normalized || null
@@ -1419,7 +1387,6 @@ export const useVideoStore = defineStore('video', () => {
 
   function clearVideo(): void {
     cancelDraft()
-    resetFrameNavigationCache()
     currentVideo.value = null
     videoMeta.value = null
     resolvedVideoFps.value = null
@@ -1428,13 +1395,11 @@ export const useVideoStore = defineStore('video', () => {
 
   function setVideo(video: VideoAnnotation): void {
     cancelDraftOnVideoChange(video.id)
-    resetFrameNavigationCache()
     currentVideo.value = video
   }
 
   function setCurrentVideo(videoId: number): VideoAnnotation | null {
     cancelDraftOnVideoChange(videoId)
-    resetFrameNavigationCache()
     activeVideoId.value = videoId
     resolvedVideoFps.value = null
     const video = videoList.value.videos.find((v) => v.id === videoId) || null
@@ -1520,17 +1485,23 @@ export const useVideoStore = defineStore('video', () => {
     timestamp: number,
     direction: FrameStepDirection
   ): Promise<number | null> {
-    if (!Number.isFinite(timestamp) || timestamp < 0) {
-      throw new RangeError('Frame navigation timestamp must be finite and non-negative')
-    }
-    const cachedFrame = resolveCachedAdjacentFrame(videoId, timestamp, direction)
-    if (cachedFrame) {
-      return cachedFrame.timestamp
+    return resolveFrameOffsetTimestamp(videoId, timestamp, direction)
+  }
+
+  async function resolveFrameOffsetTimestamp(
+    videoId: number,
+    timestamp: number,
+    offset: number
+  ): Promise<number | null> {
+    requirePresentationTimestamp(timestamp)
+    requireFrameOffset(offset)
+    if (Math.abs(offset) > 50) {
+      throw new RangeError('Frame offset exceeds the supported neighborhood radius of 50')
     }
     const response: AxiosResponse<unknown> = await axiosInstance.get(
       r(endpoints.media.videoFrameNeighborhood(videoId)),
       {
-        params: { timestamp, radius: FRAME_NEIGHBORHOOD_RADIUS },
+        params: { timestamp, radius: Math.max(FRAME_NEIGHBORHOOD_RADIUS, Math.abs(offset)) },
         suppressErrorToast: true
       } as AxiosRequestConfig & { suppressErrorToast: true }
     )
@@ -1538,20 +1509,7 @@ export const useVideoStore = defineStore('video', () => {
     if (neighborhood.videoId !== videoId) {
       throw new TypeError('Frame neighborhood belongs to a different video')
     }
-    frameNavigationCache = {
-      videoId: neighborhood.videoId,
-      timelineVersion: neighborhood.timelineVersion,
-      timestampMapping: neighborhood.timestampMapping,
-      frames: neighborhood.frames,
-      activeFrameNumber: neighborhood.current.frameNumber,
-      activeTimestamp: neighborhood.current.timestamp
-    }
-    const adjacentFrame = getAdjacentFrameBoundary(neighborhood, direction)
-    if (adjacentFrame) {
-      frameNavigationCache.activeFrameNumber = adjacentFrame.frameNumber
-      frameNavigationCache.activeTimestamp = adjacentFrame.timestamp
-    }
-    return adjacentFrame?.timestamp ?? null
+    return getFrameOffsetBoundary(neighborhood, offset)?.timestamp ?? null
   }
 
   function applyPositiveMetadataNumber(
@@ -2494,7 +2452,6 @@ export const useVideoStore = defineStore('video', () => {
     options: { sourceKind?: SegmentSourceKind; knownFps?: number } = {}
   ): Promise<void> {
     cancelDraftOnVideoChange(videoId)
-    resetFrameNavigationCache()
     logger.debug('video.load-started')
     activeVideoId.value = videoId
 
@@ -2632,6 +2589,7 @@ export const useVideoStore = defineStore('video', () => {
     fetchVideoMetadata,
     fetchVideoFps,
     resolveAdjacentFrameTimestamp,
+    resolveFrameOffsetTimestamp,
     fetchVideoUrl,
     fetchAllSegments,
     fetchAllVideos,

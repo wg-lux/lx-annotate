@@ -21,7 +21,89 @@ export interface StudyRule {
   mode: 'all' | 'any'
   predicates: StudyPredicate[]
 }
+export interface StudyNumericVariable {
+  name: string
+  role: StudyPredicate['role']
+  classification: string
+  descriptor: string
+}
+export interface StudyInference {
+  name: string
+  method: 'welch_t_test' | 'paired_t_test' | 'linear_regression'
+  outcome: string
+  predictors: string[]
+  pairedVariable: string | null
+  groups: string[]
+  alpha: number
+  missing: 'error' | 'complete_case'
+}
+export interface StudyInferenceResult {
+  name: string
+  method: StudyInference['method']
+  alpha: number
+  observations: number
+  missingObservations: number
+  degreesOfFreedom: number
+  rSquared: number | null
+  groupCounts: { group: string; count: number }[]
+  estimates: {
+    term: string
+    estimate: number
+    standardError: number
+    statistic: number
+    pValue: number
+    confidenceLow: number
+    confidenceHigh: number
+  }[]
+}
+export type StudyPlotState = 'positive' | 'negative' | 'missing' | 'conflicting' | 'ineligible' | 'eligibility_unknown'
+export interface StudyPlotLabel {
+  name: string
+  source: 'endpoint' | 'image_annotation' | 'video_annotation'
+  reference: string
+}
+export interface StudyPlotResult {
+  labels: StudyPlotLabel[]
+  variables: string[]
+  points: { group: string; values: { name: string; value: number | null }[]; labels: { name: string; state: StudyPlotState }[] }[]
+  total: number
+  omitted: number
+  independent: boolean
+  confidence: number
+  rates: { group: string; label: string; positive: number; negative: number; unknown: number; rate: number | null; low: number | null; high: number | null }[]
+}
+export interface StudyCategorical {
+  name: string
+  method: 'fisher_exact' | 'chi_square' | 'diagnostic_accuracy'
+  endpoint: string
+  reference: string | null
+  groups: string[]
+  design: 'cohort' | 'case_control' | null
+  alpha: number
+  missing: 'error' | 'complete_case'
+}
+export interface StudyCategoricalResult {
+  name: string
+  method: StudyCategorical['method']
+  endpoint: string
+  reference: string | null
+  design: StudyCategorical['design']
+  alpha: number
+  observations: number
+  excluded: number
+  rows: string[]
+  columns: string[]
+  table: number[][]
+  statistic: number | null
+  p: number | null
+  df: number | null
+  estimates: { term: string; value: number | null; low: number | null; high: number | null; interval: 'conditional_exact' | 'katz_log' | 'wilson'; note: string }[]
+}
 export interface StudyAnalysisDefinition {
+  categorical?: StudyCategorical[]
+  plots?: { labels: StudyPlotLabel[]; limit?: number } | null
+  variables?: StudyNumericVariable[]
+  inference?: StudyInference[]
   schemaVersion: '1'
   name: string
   module: string
@@ -39,8 +121,30 @@ export interface StudyAnalysisDefinition {
   }[]
 }
 
+/**
+ * Study-owned spaCy matcher rules. The UI only passes them through; the server
+ * restores upper-case pattern keys after the snake/camel case conversion.
+ */
+export interface StudyFindingTextRule {
+  module: string
+  version: string
+  finding: string
+  presence: 'present' | 'absent' | 'uncertain'
+  pattern: Record<string, unknown>[]
+}
+export interface StudyClassificationTextRule {
+  module: string
+  version: string
+  finding: string
+  classification: string
+  choice: string
+  pattern: Record<string, unknown>[]
+}
+
 export interface StudyMetadata {
   analysisDefinitions?: StudyAnalysisDefinition[]
+  textExtraction?: StudyFindingTextRule[]
+  classificationTextExtraction?: StudyClassificationTextRule[]
   participatingCenters: { centerKey: string; name: string }[]
   ageGroups: { name: string; minimumAge: number; maximumAge: number | null }[]
   terminologyRequirements: { module: string; version: string }[]
@@ -59,6 +163,11 @@ export function emptyStudyMetadata(): StudyMetadata {
 function metadataPayload(metadata: StudyMetadata) {
   return {
     ...(metadata.analysisDefinitions ? { analysis_definitions: metadata.analysisDefinitions } : {}),
+    // Saving from the page must not silently drop rules authored in the study YAML.
+    ...(metadata.textExtraction ? { text_extraction: metadata.textExtraction } : {}),
+    ...(metadata.classificationTextExtraction
+      ? { classification_text_extraction: metadata.classificationTextExtraction }
+      : {}),
     participating_centers: metadata.participatingCenters.map((center) => ({
       center_key: center.centerKey,
       name: center.name
@@ -81,6 +190,7 @@ export interface SavedStudyCohort {
   datasetIds: number[]
   updatedAt: string
   studyMetadata?: StudyMetadata
+  importedExaminationCount?: number
 }
 
 export interface StudyCohortDefinition {
@@ -157,6 +267,9 @@ export async function linkDatasetStudyCohort(
 }
 
 export interface StudyDatasetStatistics {
+  categorical?: StudyCategoricalResult[]
+  plots?: StudyPlotResult | null
+  inference?: StudyInferenceResult[]
   schemaVersion: '1'
   analysisName: string
   packageMismatchRecordCount: number

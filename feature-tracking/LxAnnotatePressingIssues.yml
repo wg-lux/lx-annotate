@@ -17,6 +17,71 @@ source_documents:
   disposition: reference
   note: Cross-repository runtime and LuxNix deployment contract.
 definition_of_done:
+- id: background_video_timeline_recovery
+  category: operations
+  title: Workers recover verifiable missing video timelines and report blockers
+  acceptance:
+  - Full default-database migrations automatically invoke the backend backfill command with apply after
+    schema success, including no-op schema upgrades. Read-only, fake, prune, targeted and non-default
+    database migrations do not trigger it; failures propagate to the caller.
+  - A periodic maintenance scan uses the backend read-only timeline report and queues candidates individually
+    on ffmpeg_media, outside web requests and startup gates.
+  - Each worker reclassifies its video and delegates all writes to the backend timeline backfill; hash
+    verification, writer admission, per-video locking and atomic rollback remain authoritative.
+  - Wholly missing presentation timestamps are recovered from the canonical transcoded anonymized processed
+    video when raw media is unavailable. Actual variable-rate timestamps, existing frame identities and
+    segment boundaries are preserved; encrypted processed media remains ciphertext at rest.
+  - Ready videos and duplicate deliveries do not rewrite coordinates. Blocked videos are reported with
+    their reasons and remain untouched; failed applications fail the task and can be reconsidered by a
+    later scan without a rapid retry loop.
+  - Tests cover scan dispatch, broker failure, encrypted-media recovery, duplicate delivery, hash-mismatch
+    rollback, wrong keys, tampering, loader failure cleanup, active-writer deferral, changed eligibility,
+    and production queue routing.
+  - Production activation requires a published endoreg-db release containing timeline_backfill, an updated
+    dependency pin, a reviewed read-only report and observed host worker recovery.
+  required: true
+  verification:
+    kind: manual
+    instructions: Run tests/system/test_video_timeline_tasks.py and tests/system/test_production_celery_routing.py
+      against the backend release; review the initial host report and namespaced worker journals.
+    timeout_seconds: 600
+  assessment:
+    status: blocked
+    evidence:
+    - kind: code
+      reference: lx_annotate/tasks.py
+    - kind: document
+      reference: docs/guides/segment-annotation-workflow.md
+    - kind: command
+      reference: 'PYTHONPATH=/home/admin/endoreg-db:. .devenv/state/venv/bin/python -m pytest tests/system/test_video_timeline_tasks.py
+        tests/system/test_production_celery_routing.py tests/hub/test_tasks.py -q: 44 passed'
+    - kind: review
+      reference: Scoped Ruff and formatting passed; Pyright with the backend source in extraPaths reported
+        0 errors and 0 warnings; python scripts/lint_structure.py and tracker validate passed.
+    - kind: command
+      reference: '.devenv/state/venv/bin/python -m pytest tests/system/test_video_timeline_tasks.py tests/system/test_production_celery_routing.py
+        tests/hub/test_tasks.py -q: 51 passed against installed endoreg-db 1.8.2'
+    - kind: review
+      reference: 'pyright lx_annotate/tasks.py: 0 errors, 0 warnings; scoped Ruff lint and format checks
+        passed; python scripts/lint_structure.py passed'
+    - kind: code
+      reference: lx_annotate/management/commands/migrate.py
+    - kind: command
+      reference: '.devenv/state/venv/bin/python -m pytest tests/system/test_video_timeline_tasks.py tests/system/test_console_scripts_contract.py
+        tests/system/test_production_celery_routing.py -q: 59 passed'
+    - kind: command
+      reference: '.devenv/state/venv/bin/python -m pytest tests/system/test_video_timeline_tasks.py -q:
+        25 passed including automatic migration recovery, no-op upgrade idempotence, administrative exclusions,
+        schema failure and backfill exit status 3'
+    note: Automatic full default-database migrate invokes the backend backfill with apply after schema
+      success, including no-op upgrades. Backend CommandError failures propagate with exit 3, excluded
+      from LuxNix legacy-history repair. Installed endoreg-db 1.8.2 passed 59 integration/CLI/routing
+      tests and a final 25-test timeline suite including exit status 3. The application hook still needs
+      release in the selected deployed wheel. User reports gc-10 1.7.7 rollout is in progress; read-only
+      inspection during rollout observed prior LX-Annotate 1.7.5 and endoreg-db 1.8.0. Host recovery remains
+      unverified. No production approval.
+    assessed_by: codex-pts-backfill-20261110
+    assessed_at: '2026-11-10T17:12:04.091050Z'
 - id: empty_watcher_scan_cost_and_recovery
   category: operations
   title: Empty watcher scans avoid expensive initialization without losing intake or recovery
@@ -312,7 +377,7 @@ definition_of_done:
     instructions: Inspect CI jobs and execute the clean-checkout quality workflow.
     timeout_seconds: 1200
   assessment:
-    status: verified
+    status: blocked
     evidence:
     - kind: code
       reference: .github/workflows/ci-cd.yml
@@ -329,11 +394,33 @@ definition_of_done:
     - kind: command
       reference: npm --prefix frontend run test:unit -- --run; lint; type-check; build (82 files, 418
         tests; passed)
-    note: CI now enforces backend and frontend tests, MyPy, Ruff lint and formatting, ESLint, Vue type
-      checking, a production build, and a 75% backend coverage floor. The release-published wheel lane
-      runs the complete backend suite including slow/video-marked tests before protected publication.
-    assessed_by: codex-root-lxannotate
-    assessed_at: '2026-08-03T10:33:16.510116Z'
+    - kind: test
+      reference: tests/privacy/test_encrypted_storage.py
+    - kind: test
+      reference: tests/api/test_api_integration.py
+    - kind: test
+      reference: tests/migrations/test_application_persistence_move.py
+    - kind: test
+      reference: tests/views/video/test_video_timeline.py
+    - kind: test
+      reference: tests/system/test_openapi_type_generation.py
+    - kind: document
+      reference: docs/guides/encrypted-storage-process.md
+    note: '2026-11-05 test-environment stabilization: private disposable encryption key files replace
+      inline/module-import keys; test settings isolate host credentials; native libmagic is supplied by
+      devenv and Linux CI lanes; center tests exercise persisted authorization. Full backend run before
+      final fixes: 1575 passed, 11 failed, 7 skipped, 2 teardown errors. Targeted fixes then passed all
+      296 hub/training tests across initial and affected-file runs; migration+timeline rerun passed 12
+      with one timeline failure and no teardown errors; subprocess/settings/encryption/OpenAPI rerun passed
+      28 with one schema failure. Two unresolved blockers: test_legacy_cfr_video_resolves_timestamps_without_frame_rows
+      expects fallback but the installed backend requires canonical media/hash for timestamp backfill;
+      test_drf_schema_has_unambiguous_operations_and_patient_parameters reports duplicate annotated-export
+      job/file operation IDs. Preserve fail-closed runtime contracts and fix shared backend/API contracts
+      through their source owner. Structure lint, scoped Ruff and formatting, readiness YAML validation,
+      and seven release-workflow tests passed. Remote CI/frontend gates and a second full-suite run after
+      final fixes were not performed; older clean-checkout acceptance is not current.'
+    assessed_by: codex-center-encryption-20261105
+    assessed_at: '2026-11-05T12:09:18.149887Z'
 - id: frontend_ownership_boundaries
   category: operations
   title: Large frontend workflows have bounded components and stores

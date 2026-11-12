@@ -256,16 +256,19 @@ def test_processed_file_is_required_and_must_be_usable(monkeypatch) -> None:
         _require_processed_file(SimpleNamespace(), field_name="processed_file")
 
 
-def test_non_anonymized_status_is_rejected() -> None:
-    eligible = {
-        AnonymizationState.ANONYMIZED,
+@pytest.mark.parametrize("status", list(AnonymizationState))
+def test_only_finished_anonymization_phases_are_transfer_eligible(
+    status: AnonymizationState,
+) -> None:
+    # "anonymized" is an in-progress status in the native engine and must not leave the site.
+    if status in {
         AnonymizationState.DONE_PROCESSING_ANONYMIZATION,
         AnonymizationState.VALIDATED,
-    }
-    ineligible = next(status for status in AnonymizationState if status not in eligible)
-
+    }:
+        _require_eligible_anonymization_status(status, kind="video")
+        return
     with pytest.raises(ValueError, match="requires anonymized state"):
-        _require_eligible_anonymization_status(ineligible, kind="video")
+        _require_eligible_anonymization_status(status, kind="video")
 
 
 @pytest.mark.parametrize(

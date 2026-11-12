@@ -118,13 +118,6 @@ vi.mock('@/stores/toastStore', () => ({
   useToastStore: () => requireToastStore()
 }))
 
-vi.mock('@/stores/videoStore', () => ({
-  useVideoStore: () => ({
-    fetchAllSegments: vi.fn().mockResolvedValue(undefined),
-    allSegments: []
-  })
-}))
-
 vi.mock('@/composables/useDebug', () => ({
   useDebug: () => ({ isDebug: false })
 }))
@@ -190,8 +183,7 @@ function mountComponent(props = { fileId: 5, mediaType: 'pdf' }) {
         RouterLink: {
           props: ['to'],
           template: '<a :data-to="typeof to === \'string\' ? to : JSON.stringify(to)"><slot /></a>'
-        },
-        OutsideTimelineComponent: true
+        }
       }
     }
   })
@@ -790,6 +782,11 @@ describe('AnonymizationValidationComponent', () => {
       return element
     })
     expect(videoElements).toHaveLength(2)
+    expect(wrapper.find('.outside-timeline-container').exists()).toBe(false)
+    expect(wrapper.text()).not.toContain('Segment-Annotation prüfen')
+    expect(hoisted.axiosGet.mock.calls.some(([url]) => String(url).includes('/segments/'))).toBe(
+      false
+    )
     for (const element of videoElements) {
       expect(element.getAttribute('preload')).toBe('none')
       expect(element.getAttribute('src')).toBeNull()

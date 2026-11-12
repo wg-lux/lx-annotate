@@ -27,6 +27,12 @@ from lx_dtypes.stats import evaluate_study_dataset, validate_study_analysis
 from lx_dtypes.stats.study_linkage import assemble_coloreg_analysis_units
 from lx_dtypes.terminology.terminology_service import TerminologyError
 
+from .study_plot_labels import study_plot_labels, validate_plot_labels
+
+
+def _names(value: str | list[str]) -> list[str]:
+    return [value] if isinstance(value, str) else value
+
 
 def validate_study_terminology(metadata: StudyMetadata) -> None:
     try:
@@ -47,9 +53,26 @@ def validate_study_terminology(metadata: StudyMetadata) -> None:
                     case unreachable:
                         assert_never(unreachable)
         for definition in metadata.analysis_definitions:
+            if definition.plots:
+                validate_plot_labels(definition.plots)
             validate_study_analysis(
                 definition, packages[(definition.module, definition.version)]
             )
+        for rule in metadata.text_extraction:
+            packages[(rule.module, rule.version)].get_finding(rule.finding)
+        for rule in metadata.classification_text_extraction:
+            package = packages[(rule.module, rule.version)]
+            finding = package.get_finding(rule.finding)
+            classification = package.get_classification(rule.classification)
+            package.get_classification_choice(rule.choice)
+            if rule.classification not in _names(finding.classifications):
+                raise ValueError(
+                    "Text extraction classification is not defined for its finding"
+                )
+            if rule.choice not in _names(classification.classification_choices):
+                raise ValueError(
+                    "Text extraction choice is not defined for its classification"
+                )
     except PackageValidationError as error:
         raise ValueError("Study terminology package validation failed") from error
     except (TerminologyError, KeyError) as error:
@@ -137,7 +160,10 @@ def apply_study_eligibility(
 
 
 def evaluate_study_records(
-    cases: QuerySet[PatientExamination], metadata: StudyMetadata
+    cases: QuerySet[PatientExamination],
+    metadata: StudyMetadata,
+    *,
+    video_ids: set[int] | None = None,
 ) -> dict[str, object]:
     """Read canonical persisted ledgers; evaluation never accepts browser records."""
     if not metadata.analysis_definitions:
@@ -187,7 +213,13 @@ def evaluate_study_records(
             else None
         )
         statistics = evaluate_study_dataset(
-            definition, package_records, knowledge_base, units=units
+            definition,
+            package_records,
+            knowledge_base,
+            units=units,
+            annotation_labels=study_plot_labels(cases, definition.plots, video_ids)
+            if definition.plots
+            else None,
         )
         evaluated_records.update(str(record.uuid) for record in package_records)
         analyses.append(

@@ -91,7 +91,7 @@ make-migrations: check-repo check-tools
 	cd "$(REPO_DIR)" && $(DEVENV_RUN) python manage.py makemigrations
 
 package-migrations: check-repo check-tools ## Validate migration state with isolated package settings
-	cd "$(REPO_DIR)" && DJANGO_SETTINGS_MODULE=lx_annotate.settings.settings_test $(DEVENV_RUN) python manage.py makemigrations
+	cd "$(REPO_DIR)" && DJANGO_SETTINGS_MODULE=lx_annotate.settings.settings_test $(DEVENV_RUN) python manage.py makemigrations --check --dry-run --noinput
 
 migrate: check-repo check-tools ## Apply database migrations (only when migration files changed)
 	@$(MKDIR_P) "$(CACHE_DIR)"

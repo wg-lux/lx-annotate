@@ -172,6 +172,15 @@ export const endpoints = {
     exportAnnotatedJobStart: 'media/videos/export-annotated/jobs/start/',
     exportAnnotatedJobValidate: 'media/videos/export-annotated/jobs/validate/',
     exportAnnotatedJob: (jobId: UUID) => `media/videos/export-annotated/jobs/${pathId(jobId)}/`,
+    exportAnnotatedJobFiles: (jobId: UUID) =>
+      `media/videos/export-annotated/jobs/${pathId(jobId)}/files/`,
+    exportAnnotatedJobFile: (jobId: UUID, path: string) =>
+      `media/videos/export-annotated/jobs/${pathId(jobId)}/files/${path
+        .split('/')
+        .map(encodeURIComponent)
+        .join('/')}`,
+    exportAnnotatedJobArchive: (jobId: UUID) =>
+      `media/videos/export-annotated/jobs/${pathId(jobId)}/archive.zip`,
 
     videoCorrection: (pk: Id) => `media/videos/video-correction/${pathId(pk)}`,
     videoCorrectionAnonymization: (pk: Id) =>

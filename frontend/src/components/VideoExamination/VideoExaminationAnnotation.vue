@@ -574,7 +574,7 @@
                     </summary>
                     <div class="mt-1 shortcuts-body">
                       O = Labelauswahl · ↑/↓ = Label wechseln · Enter = Label übernehmen · F =
-                      Vollbild · , / . = Frame zurück/vor · K / L = 5s zurück/vor · Ctrl/Cmd + C =
+                      Vollbild · , / . = Frame zurück/vor · K / L = 2s zurück/vor · Ctrl/Cmd + C =
                       Segment kopieren · Ctrl/Cmd + V = Segment einfügen · Ctrl/Cmd + Z = Löschen
                       rückgängig · Delete/Backspace = Segment löschen · Rechtsklick auf Segment =
                       Start/Ende tippen · + = Segment-Start · - = Segment-Ende · Esc = Abbrechen
@@ -664,26 +664,6 @@
                     :button-label="rerunPredictionButtonLabel"
                     @rerun="rerunPredictionSegmentsForSelectedVideo"
                   />
-
-                  <!-- Simple progress bar as fallback -->
-                  <div
-                    ref="timelineRef"
-                    class="simple-timeline-track mt-2"
-                    @click="handleTimelineClick"
-                  >
-                    <div
-                      class="progress-bar"
-                      :style="{ width: `${(currentTime / duration) * 100}%` }"
-                    ></div>
-                    <!-- Examination markers on timeline -->
-                    <div
-                      v-for="marker in examinationMarkers"
-                      :key="marker.id"
-                      class="examination-marker"
-                      :style="{ left: `${(marker.timestamp / duration) * 100}%` }"
-                      :title="`Untersuchung bei ${formatTime(marker.timestamp)}`"
-                    ></div>
-                  </div>
                 </div>
               </div>
             </div>
@@ -1400,7 +1380,6 @@ const activeValidationIndicatorVideoId = computed(
 const videoRef = ref<HTMLVideoElement | null>(null)
 const videoContainerRef = ref<HTMLElement | null>(null)
 const labelSelectRef = ref<HTMLSelectElement | null>(null)
-const timelineRef = ref<HTMLElement | null>(null)
 const videoDropdownRef = ref<HTMLElement | null>(null)
 const isVideoDropdownOpen = ref<boolean>(false)
 const videoDropdownSearch = ref<string>('')
@@ -2252,12 +2231,6 @@ onMounted(async () => {
     void loadSegmentAiDatasetOptions()
     if (dropdownLoaded) {
       pollExistingSegmentCleanupVideos()
-
-      if (selectedVideoId.value !== null) {
-        videoStore.setCurrentVideo(selectedVideoId.value)
-        await waitForLoadingOrder()
-        await loadSelectedVideo(selectedVideoId.value)
-      }
     }
   } catch {
     showErrorMessage('Fehler beim Laden der Daten. Bitte Seite neu laden.')
@@ -2485,19 +2458,6 @@ const handleTimeUpdate = (): void => {
   if (videoRef.value) {
     currentTime.value = videoRef.value.currentTime
   }
-}
-
-const handleTimelineClick = (event: MouseEvent): void => {
-  if (!timelineRef.value || duration.value === 0) {
-    return
-  }
-
-  const rect = timelineRef.value.getBoundingClientRect()
-  const clickX = event.clientX - rect.left
-  const percentage = clickX / rect.width
-  const newTime = percentage * duration.value
-
-  seekToTime(newTime)
 }
 
 // TS2322-safe event handlers like VideoClassificationComponent
@@ -3819,14 +3779,19 @@ const isVideoValidated = (videoId: number): boolean => {
 
 // Fire loader whenever selectedVideoId changes programmatically.
 // Keep this after all setup bindings it can call; immediate watchers run during setup.
-watch(selectedVideoId, async (newId) => {
-  await waitForLoadingOrder()
-  if (typeof newId === 'number') {
-    videoStore.setCurrentVideo(newId)
-  }
+watch(
+  [selectedVideoId, isInitialLoading, videoDropdownLoadError],
+  async ([newId, loading, error]) => {
+    if (loading || error) return
+    await waitForLoadingOrder()
+    if (newId !== selectedVideoId.value) return
+    if (typeof newId === 'number') {
+      videoStore.setCurrentVideo(newId)
+    }
 
-  await loadSelectedVideo(newId)
-})
+    await loadSelectedVideo(newId)
+  }
+)
 
 watch(
   () => route.query.video,
@@ -3948,37 +3913,6 @@ const blackeningButtonLabel = computed(() =>
 
 .fullscreen-toggle:hover {
   background: rgba(0, 0, 0, 0.75);
-}
-
-.simple-timeline-track {
-  position: relative;
-  height: 20px;
-  background: #e9ecef;
-  border-radius: 10px;
-  cursor: pointer;
-  overflow: hidden;
-}
-
-.progress-bar {
-  height: 100%;
-  background: linear-gradient(90deg, #007bff, #0056b3);
-  border-radius: 10px;
-  transition: width 0.1s ease;
-}
-
-.examination-marker {
-  position: absolute;
-  top: 0;
-  width: 3px;
-  height: 100%;
-  background: #dc3545;
-  cursor: pointer;
-  z-index: 2;
-}
-
-.examination-marker:hover {
-  background: #c82333;
-  width: 5px;
 }
 
 .timeline-wrapper {

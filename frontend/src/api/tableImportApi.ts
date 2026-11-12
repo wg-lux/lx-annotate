@@ -33,6 +33,94 @@ export async function read_table_mapping(id: string): Promise<string> {
   return (await axios.get<{ yaml: string }>(r(`${mapping_path}${id}/`))).data.yaml
 }
 
+export type TableEncoding = 'utf-8-sig' | 'utf-8' | 'cp1252'
+
+export interface TableSourceSettings {
+  delimiter: string
+  encoding: TableEncoding
+  sheet: string | null
+  headerRow: number
+}
+
+export interface TableColumnValues {
+  column: string
+  values: string[]
+  truncated: boolean
+}
+
+export interface TableMappingVocabulary {
+  knowledgeBase: { knowledgeBaseModule: string; knowledgeBaseVersion: string }
+  examinations: { name: string; findings: string[] }[]
+  findings: { name: string; classifications: string[] }[]
+  classifications: { name: string; choices: string[] }[]
+  genders: string[]
+}
+
+export type PrefillField =
+  | 'row_id'
+  | 'first_name'
+  | 'last_name'
+  | 'dob'
+  | 'gender'
+  | 'examination_date'
+  | 'examination'
+  | 'finding'
+
+export interface FieldSuggestion {
+  field: PrefillField
+  column: string
+  extractor: 'spacy_patient' | null
+  output: 'first_name' | 'last_name' | 'dob' | null
+  dateFormat: string | null
+}
+
+/** Column suggestions only; the backend never returns sampled cells. */
+export interface TablePrefill {
+  fields: FieldSuggestion[]
+  genderSpellings: { spelling: string; identifier: string }[]
+  patientLineColumn: string | null
+  patientLineDetection: 'found' | 'not_found' | 'not_needed' | 'unavailable'
+}
+
+export interface TableInspection {
+  sheets: string[]
+  sheetRequired: boolean
+  columns: string[]
+  rowCount: number
+  values: TableColumnValues[]
+  vocabulary: TableMappingVocabulary
+  prefill: TablePrefill | null
+}
+
+/**
+ * Reads headers and, for the named columns only, distinct cell values. The
+ * backend keeps nothing; values are needed to map them to KB identifiers.
+ */
+export async function inspect_table(
+  file: File,
+  source: TableSourceSettings,
+  valueColumns: string[] = [],
+  prefill = false
+): Promise<TableInspection> {
+  const form = new FormData()
+  form.append('file', file)
+  // FormData skips case conversion, so the options use the backend's names.
+  form.append(
+    'options',
+    JSON.stringify({
+      source: {
+        delimiter: source.delimiter,
+        encoding: source.encoding,
+        sheet: source.sheet,
+        header_row: source.headerRow
+      },
+      value_columns: valueColumns,
+      prefill
+    })
+  )
+  return (await axios.post<TableInspection>(r(`${mapping_path}inspect/`), form)).data
+}
+
 export async function import_study_table(
   cohort_id: number,
   mapping_id: string,

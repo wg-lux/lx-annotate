@@ -68,7 +68,16 @@ function bundleKey(bundle: Pick<TerminologyBundleVersion, 'moduleName' | 'versio
 
 export const useTerminologyStore = defineStore('terminology', () => {
   const bundles = ref<TerminologyBundleVersion[]>([])
-  const activeBundle = ref<TerminologyBundleVersion | null>(null)
+  const registryActiveBundle = ref<TerminologyBundleVersion | null>(null)
+  const reportingSelection = ref<Pick<TerminologyBundleVersion, 'moduleName' | 'version'> | null>(
+    null
+  )
+  const activeBundle = computed(() => {
+    const selected = reportingSelection.value
+    return selected
+      ? bundles.value.find((bundle) => bundleKey(bundle) === bundleKey(selected)) || null
+      : registryActiveBundle.value
+  })
   const registryRevision = ref<string | null>(null)
   const loading = ref(false)
   const selecting = ref(false)
@@ -99,7 +108,11 @@ export const useTerminologyStore = defineStore('terminology', () => {
         return
       }
       bundles.value = response.bundles
-      activeBundle.value = response.active
+      registryActiveBundle.value = response.active
+      if (reportingSelection.value && !activeBundle.value) {
+        error.value =
+          'Die gewählte Terminologieversion ist nicht mehr im Terminologieregister verfügbar.'
+      }
       registryRevision.value = response.revision
       lastSelectionCounts.value = null
     } catch (caught: unknown) {
@@ -108,7 +121,7 @@ export const useTerminologyStore = defineStore('terminology', () => {
       }
       if (axios.isAxiosError(caught) && caught.response?.status === 404) {
         bundles.value = []
-        activeBundle.value = null
+        registryActiveBundle.value = null
         registryRevision.value = null
         lastSelectionCounts.value = null
         return
@@ -150,7 +163,8 @@ export const useTerminologyStore = defineStore('terminology', () => {
       loadGeneration += 1
       loading.value = false
       registryRevision.value = response.revision
-      activeBundle.value = response.active
+      registryActiveBundle.value = response.active
+      reportingSelection.value = null
       lastSelectionCounts.value = response.counts
       bundles.value = bundles.value.map((candidate) => ({
         ...candidate,
@@ -254,9 +268,22 @@ export const useTerminologyStore = defineStore('terminology', () => {
     return bundles.value.find((bundle) => bundleKey(bundle) === key) || null
   }
 
+  function selectReportingBundle(bundle: Pick<TerminologyBundleVersion, 'moduleName' | 'version'>) {
+    const registered = findBundleByKey(bundleKey(bundle))
+    if (!registered) {
+      throw new Error(
+        'Die gewählte Terminologieversion ist nicht im Terminologieregister verfügbar.'
+      )
+    }
+    reportingSelection.value = { moduleName: registered.moduleName, version: registered.version }
+    error.value = null
+    lastSelectionCounts.value = null
+  }
+
   return {
     bundles,
     activeBundle,
+    registryActiveBundle,
     registryRevision,
     loading,
     selecting,
@@ -278,6 +305,7 @@ export const useTerminologyStore = defineStore('terminology', () => {
     importBundleFolders,
     loadBundles,
     selectBundle,
+    selectReportingBundle,
     setMedicalField
   }
 })

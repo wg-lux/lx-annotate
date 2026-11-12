@@ -9,6 +9,7 @@ from django.utils import timezone
 from endoreg_db.models import VideoFile
 from endoreg_db.models.media.operation_lease import MediaOperationLease
 from endoreg_db.models.media.video.video_processing import VideoProcessingHistory
+from endoreg_db.services.hub.deployment import hub_mode_enabled
 from endoreg_db.services.streaming.hls_media import delete_video_hls_artifacts
 from endoreg_db.utils.file_operations import safe_delete_field_file
 from endoreg_db.utils.hashs import get_file_hash
@@ -21,6 +22,21 @@ from .hub_export_audit import emit_hub_export_audit_event
 
 class HubExportCleanupBlocked(RuntimeError):
     """Raised when local reclamation cannot prove every safety precondition."""
+
+
+class HubExportCleanupForbiddenOnHub(RuntimeError):
+    """The hub holds the only processed master; sender reclamation never runs there.
+
+    Deliberately not a ``HubExportCleanupBlocked``: batch reaping must abort,
+    not skip the job and continue.
+    """
+
+
+def _require_sender_deployment() -> None:
+    if hub_mode_enabled():
+        raise HubExportCleanupForbiddenOnHub(
+            "Local processed-video reclamation is forbidden on a central hub.",
+        )
 
 
 @dataclass(frozen=True, slots=True)
@@ -39,7 +55,7 @@ def configured_local_cleanup_policy() -> str:
         getattr(
             settings,
             "LX_ANNOTATE_HUB_EXPORT_LOCAL_CLEANUP_POLICY",
-            OutboundHubTransferJob.LocalCleanupPolicy.RETAIN_PROCESSED_MEDIA,
+            OutboundHubTransferJob.LocalCleanupPolicy.ELIGIBLE_AFTER_VERIFIED_APPLY,
         )
         or "",
     ).strip()
@@ -191,9 +207,10 @@ def cleanup_verified_local_processed_video(
 
     Dry-run is the default. Apply uses a durable ``cleaning`` marker before the
     storage mutation so a worker restart can finish clearing model state after
-    an already completed audited deletion.
+    an already completed audited deletion. It refuses to run on a central hub.
     """
 
+    _require_sender_deployment()
     with transaction.atomic():
         outbound_job = (
             OutboundHubTransferJob.objects.select_for_update(of=("self",))
@@ -307,12 +324,23 @@ def cleanup_verified_local_processed_video(
         )
 
 
+@dataclass(frozen=True, slots=True)
+class HubExportReapSummary:
+    results: tuple[HubExportCleanupResult, ...]
+    blocked_job_ids: tuple[str, ...]
+
+
 def reap_verified_local_processed_videos(
     *,
     source_node_key: str,
     limit: int = 100,
     apply: bool = False,
-) -> list[HubExportCleanupResult]:
+) -> HubExportReapSummary:
+    """Reap a bounded batch; a blocked job is reported and stays eligible.
+
+    Every job is revalidated by ``cleanup_verified_local_processed_video``, so
+    one job's lease, receipt or digest problem never stops the others.
+    """
     if limit <= 0 or limit > 1000:
         raise ValueError("limit must be between 1 and 1000")
     job_ids = list(
@@ -326,11 +354,26 @@ def reap_verified_local_processed_videos(
         .order_by("local_cleanup_eligible_at", "pk")
         .values_list("pk", flat=True)[:limit],
     )
-    return [
-        cleanup_verified_local_processed_video(
-            outbound_job_id=str(job_id),
-            source_node_key=source_node_key,
-            apply=apply,
-        )
-        for job_id in job_ids
-    ]
+    results: list[HubExportCleanupResult] = []
+    blocked_job_ids: list[str] = []
+    for job_id in job_ids:
+        try:
+            results.append(
+                cleanup_verified_local_processed_video(
+                    outbound_job_id=str(job_id),
+                    source_node_key=source_node_key,
+                    apply=apply,
+                )
+            )
+        except HubExportCleanupBlocked as exc:
+            blocked_job_ids.append(str(job_id))
+            emit_hub_export_audit_event(
+                "hub_export.local_cleanup_blocked",
+                outbound_job_id=str(job_id),
+                source_node_key=source_node_key,
+                detail=str(exc),
+            )
+    return HubExportReapSummary(
+        results=tuple(results),
+        blocked_job_ids=tuple(blocked_job_ids),
+    )

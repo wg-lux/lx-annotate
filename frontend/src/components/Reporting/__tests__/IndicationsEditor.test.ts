@@ -24,6 +24,8 @@ describe('IndicationsEditor', () => {
     })
 
     const selects = wrapper.findAll('select')
+    expect(wrapper.get('[data-concept-kind="indication"]').text()).toContain('Untersuchungsindikation')
+    expect(wrapper.get('[data-concept-kind="indication_choice"]').text()).toContain('Indikationsauswahl')
     await selects[0].setValue('2')
 
     const events = wrapper.emitted('update-row')

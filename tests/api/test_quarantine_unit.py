@@ -89,37 +89,37 @@ def test_quarantine_limit_is_safe_and_bounded(raw_limit: str | None, expected: i
 
 
 @pytest.mark.parametrize(
-    ("quarantine_item", "allowed_center_id", "expected"),
+    ("quarantine_item", "allowed_center_ids", "expected"),
     [
         (None, None, True),
-        (None, -1, False),
-        (None, 7, False),
-        (SimpleNamespace(source_upload_job=None), 7, False),
+        (None, frozenset(), False),
+        (None, frozenset({7}), False),
+        (SimpleNamespace(source_upload_job=None), frozenset({7}), False),
         (
             SimpleNamespace(
                 source_upload_job=SimpleNamespace(source_center_id=7),
             ),
-            7,
+            frozenset({7}),
             True,
         ),
         (
             SimpleNamespace(
                 source_upload_job=SimpleNamespace(source_center_id=8),
             ),
-            7,
+            frozenset({7}),
             False,
         ),
     ],
 )
 def test_quarantine_visibility_fails_closed_outside_center_scope(
     quarantine_item: SimpleNamespace | None,
-    allowed_center_id: int | None,
+    allowed_center_ids: frozenset[int] | None,
     expected: bool,
 ) -> None:
     assert (
         _visible_in_center_scope(
             quarantine_item,
-            allowed_center_id=allowed_center_id,
+            allowed_center_ids=allowed_center_ids,
         )
         is expected
     )
@@ -186,7 +186,7 @@ def test_quarantine_inventory_reports_configured_path_errors(
         lambda: [directory],
     )
     monkeypatch.setattr(
-        "lx_annotate.views.quarantine.resolve_allowed_center_id",
+        "lx_annotate.views.quarantine.resolve_allowed_center_ids",
         lambda _user: None,
     )
 
@@ -210,11 +210,11 @@ def test_quarantine_inventory_skips_rejected_entries(client, monkeypatch) -> Non
         lambda: [directory],
     )
     monkeypatch.setattr(
-        "lx_annotate.views.quarantine._quarantine_item_for_entry",
-        lambda _entry: None,
+        "lx_annotate.views.quarantine._quarantine_items_for_entries",
+        lambda _entries: {},
     )
     monkeypatch.setattr(
-        "lx_annotate.views.quarantine.resolve_allowed_center_id",
+        "lx_annotate.views.quarantine.resolve_allowed_center_ids",
         lambda _user: None,
     )
 

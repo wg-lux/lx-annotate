@@ -721,3 +721,326 @@ def test_read_role_cannot_mutate_cohorts_and_debug_grants_no_role(
     assert (
         client.get("/endoreg-api/media/studies/case-export/options/").status_code == 403
     )
+
+
+@pytest.mark.parametrize(
+    "method", ["welch_t_test", "paired_t_test", "linear_regression"]
+)
+def test_configured_inference_save_reload_yaml_and_execute(
+    setup_cohorts, monkeypatch, method
+):
+    from uuid import uuid4
+
+    from lx_dtypes.models.interface.KnowledgeBase import KnowledgeBase
+    from lx_dtypes.utils.study_setup_yaml import parse_study_setup_yaml
+
+    client, _, center, _ = setup_cohorts
+    variables = ["x", "y", "z"]
+    kb = KnowledgeBase.model_validate(
+        {
+            "config": {"name": "research", "version": "1.0.0"},
+            "examination": {
+                "cohort-examination": {
+                    "name": "cohort-examination",
+                    "findings": ["lesion"],
+                }
+            },
+            "finding": {
+                "lesion": {"name": "lesion", "classifications": variables + ["arm"]}
+            },
+            "classification": {
+                **{
+                    name: {"name": name, "classification_choices": [name]}
+                    for name in variables
+                },
+                "arm": {"name": "arm", "classification_choices": ["a", "b"]},
+            },
+            "classification_choice": {
+                **{
+                    name: {"name": name, "classification_choice_descriptors": [name]}
+                    for name in variables
+                },
+                "a": {"name": "a"},
+                "b": {"name": "b"},
+            },
+            "classification_choice_descriptor": {
+                name: {"name": name, "numeric_min": -100.0, "numeric_max": 100.0}
+                for name in variables
+            },
+        }
+    )
+    monkeypatch.setattr(
+        "lx_annotate.services.study_eligibility.load_registered_package",
+        lambda module, *, version: kb,
+    )
+    datasets = []
+    for i, (x, y, z) in enumerate(
+        zip(
+            [1.0, 2.0, 3.0, 4.0, 5.0, 6.0],
+            [2.0, 3.0, 7.0, 4.0, 8.0, 11.0],
+            [2.0, 0.0, 1.0, 3.0, 0.0, 2.0],
+            strict=True,
+        )
+    ):
+        dataset = AIDataSet.objects.create(name=f"inference-{i}")
+        datasets.append(dataset.pk)
+        examination, _ = add_video(center, dataset)
+        finding_id, group_id = str(uuid4()), str(uuid4())
+        choices = [
+            {
+                "classification": "arm",
+                "classification_choice": "a" if i < 3 else "b",
+                "patient_finding_classifications": group_id,
+            }
+        ]
+        for name, value in zip(variables, [x, y, z], strict=True):
+            choice_id = str(uuid4())
+            choices.append(
+                {
+                    "uuid": choice_id,
+                    "classification": name,
+                    "classification_choice": name,
+                    "patient_finding_classifications": group_id,
+                    "patient_finding_classification_choice_descriptors": [
+                        {
+                            "classification_choice_descriptor": name,
+                            "descriptor_value": value,
+                            "patient_finding_classification_choice": choice_id,
+                        }
+                    ],
+                }
+            )
+        PatientExamination.objects.filter(pk=examination.pk).update(
+            knowledge_base_module="research",
+            knowledge_base_version="1.0.0",
+            dtypes_record={
+                "uuid": str(examination.uuid),
+                "patient": str(examination.patient_id),
+                "examination": "cohort-examination",
+                "knowledge_base_module": "research",
+                "knowledge_base_version": "1.0.0",
+                "patient_findings": [
+                    {
+                        "uuid": finding_id,
+                        "finding": "lesion",
+                        "patient_examination": "cohort-examination",
+                        "patient_finding_classifications": [
+                            {
+                                "uuid": group_id,
+                                "patient_finding": finding_id,
+                                "patient_finding_classification_choices": choices,
+                            }
+                        ],
+                    }
+                ],
+            },
+        )
+    config = {"name": "configured", "method": method, "outcome": "y"}
+    config.update(
+        {"groups": ["a", "b"]}
+        if method == "welch_t_test"
+        else {"paired_variable": "x"}
+        if method == "paired_t_test"
+        else {"predictors": ["x", "z"]}
+    )
+    analysis = {
+        "name": "numeric",
+        "module": "research",
+        "version": "1.0.0",
+        "unit_finding": "lesion",
+        "status": "ready",
+        "groups": [
+            {
+                "name": arm,
+                "rule": {
+                    "predicates": [
+                        {"classification": "arm", "operator": "eq", "value": arm}
+                    ]
+                },
+            }
+            for arm in ["a", "b"]
+        ],
+        "variables": [
+            {"name": name, "classification": name, "descriptor": name}
+            for name in variables
+        ],
+        "inference": [config],
+    }
+    analysis["endpoints"] = [
+        {
+            "name": name,
+            "positive": {
+                "predicates": [
+                    {
+                        "classification": name,
+                        "descriptor": name,
+                        "operator": "ge",
+                        "value": 4.0,
+                    }
+                ]
+            },
+            "negative": {
+                "predicates": [
+                    {
+                        "classification": name,
+                        "descriptor": name,
+                        "operator": "lt",
+                        "value": 4.0,
+                    }
+                ]
+            },
+        }
+        for name in ["x", "y"]
+    ]
+    analysis["categorical"] = [
+        {
+            "name": "binary",
+            "method": "fisher_exact",
+            "endpoint": "y",
+            "groups": ["a", "b"],
+            "design": "cohort",
+        },
+        {
+            "name": "diagnostic",
+            "method": "diagnostic_accuracy",
+            "endpoint": "y",
+            "reference": "x",
+        },
+    ]
+    analysis["plots"] = {
+        "labels": [
+            {
+                "name": "Image label",
+                "source": "image_annotation",
+                "reference": "cohort-label",
+            },
+            {
+                "name": "Video label",
+                "source": "video_annotation",
+                "reference": "cohort-label",
+            },
+        ],
+        "limit": 2,
+    }
+    data = definition(datasets)
+    data["study_metadata"] = {
+        "terminology_requirements": [{"module": "research", "version": "1.0.0"}],
+        "analysis_definitions": [analysis],
+    }
+    saved = client.post(BASE, data, format="json")
+    assert saved.status_code == 201, saved.data
+    url = f"{BASE}{saved.data['id']}/"
+    reloaded = client.get(url)
+    assert (
+        reloaded.data["study_metadata"]["analysis_definitions"][0]["inference"][0][
+            "method"
+        ]
+        == method
+    )
+    parsed = parse_study_setup_yaml(client.get(f"{url}definition/").content.decode())
+    assert (
+        parsed.cohorts[0].study_metadata.analysis_definitions[0].inference[0].method
+        == method
+    )
+    response = client.post(f"{url}statistics/", {}, format="json")
+    assert response.status_code == 200, response.data
+    plots = response.data["analyses"][0]["plots"]
+    assert len(plots["points"]) == 2 and plots["total"] == 6 and plots["omitted"] == 4
+    assert all(point["labels"][0]["state"] == "positive" for point in plots["points"])
+    assert all(point["labels"][1]["state"] == "missing" for point in plots["points"])
+    assert parsed.cohorts[0].study_metadata.analysis_definitions[0].plots.limit == 2
+    validation = client.post(
+        "/endoreg-api/media/studies/setup-import/",
+        {"yaml": client.get(f"{url}definition/").content.decode(), "mode": "validate"},
+        format="json",
+    )
+    assert validation.status_code == 200, validation.data
+    categorical = response.data["analyses"][0]["categorical"]
+    assert categorical[0]["table"] == [[1, 2], [3, 0]]
+    assert categorical[1]["table"] == [[3, 1], [0, 2]]
+    assert categorical[1]["estimates"][0]["value"] == 1.0
+    assert (
+        parsed.cohorts[0]
+        .study_metadata.analysis_definitions[0]
+        .categorical[1]
+        .reference
+        == "x"
+    )
+    assert (
+        reloaded.data["study_metadata"]["analysis_definitions"][0]["categorical"]
+        == parsed.cohorts[0]
+        .study_metadata.analysis_definitions[0]
+        .model_dump(mode="json")["categorical"]
+    )
+    result = response.data["analyses"][0]["inference"][0]
+    assert result["method"] == method
+    assert result["observations"] == 6
+    assert result["missing_observations"] == 0
+    if method == "welch_t_test":
+        assert result["group_counts"] == [
+            {"group": "a", "count": 3},
+            {"group": "b", "count": 3},
+        ]
+    assert len(result["estimates"]) == (3 if method == "linear_regression" else 1)
+    assert 0 <= result["estimates"][0]["p_value"] <= 1
+
+
+def test_plot_annotation_evidence_is_scoped_and_missing_is_not_negative(setup_cohorts):
+    from endoreg_db.models import LabelVideoSegment, LabelVideoSegmentState
+    from lx_dtypes.models.contracts.study_analysis import StudyPlotConfiguration
+
+    from lx_annotate.services.study_plot_labels import (
+        study_plot_labels,
+        validate_plot_labels,
+    )
+
+    _, _, center, datasets = setup_cohorts
+    first, video = add_video(center, datasets[0])
+    second, other = add_video(center, datasets[1])
+    config = StudyPlotConfiguration.model_validate(
+        {
+            "labels": [
+                {
+                    "name": "image",
+                    "source": "image_annotation",
+                    "reference": "cohort-label",
+                },
+                {
+                    "name": "video",
+                    "source": "video_annotation",
+                    "reference": "cohort-label",
+                },
+            ]
+        }
+    )
+    cases = PatientExamination.objects.filter(pk__in=[first.pk, second.pk])
+    ImageClassificationAnnotation.objects.filter(frame__video=video).update(value=False)
+    result = study_plot_labels(cases, config, {video.pk})
+    assert result == {str(first.uuid): {"image": "negative"}}
+    segment = LabelVideoSegment.objects.create(
+        video_file=video,
+        label=Label.objects.get(name="cohort-label"),
+        start_frame_number=0,
+        end_frame_number=1,
+    )
+    # Segment creation invalidates publication evidence; model the subsequently
+    # published processed generation before checking its annotation projection.
+    VideoState.objects.filter(pk=video.state_id).update(processed_file_sha256="a" * 64)
+    assert "video" not in study_plot_labels(cases, config, {video.pk})[str(first.uuid)]
+    LabelVideoSegmentState.objects.filter(origin=segment).update(is_validated=True)
+    assert (
+        study_plot_labels(cases, config, {video.pk})[str(first.uuid)]["video"]
+        == "positive"
+    )
+    assert str(second.uuid) not in study_plot_labels(cases, config, {video.pk})
+    assert (
+        study_plot_labels(
+            PatientExamination.objects.filter(pk=first.pk), config, {other.pk}
+        )
+        == {}
+    )
+    VideoState.objects.filter(pk=video.state_id).update(anonymization_validated=False)
+    assert study_plot_labels(cases, config, {video.pk}) == {}
+    config.labels[0].reference = "not-provisioned"
+    with pytest.raises(ValueError, match="dataloader"):
+        validate_plot_labels(config)

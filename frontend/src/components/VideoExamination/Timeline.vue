@@ -1230,10 +1230,11 @@ const stepFrame = async (direction: -1 | 1): Promise<void> => {
       props.currentTime ?? 0,
       direction
     )
-    if (nextTimestamp !== null) {
+    if (frameNavigationVideoId.value === videoId && nextTimestamp !== null) {
       emit('seek', nextTimestamp)
     }
   } catch (error) {
+    if (frameNavigationVideoId.value !== videoId) return
     frameNavigationUnavailable.value = true
     logger.error('frame-navigation.failed', error)
     toast.error({ text: 'Framegenaue Navigation ist für dieses Video nicht verfügbar.' })

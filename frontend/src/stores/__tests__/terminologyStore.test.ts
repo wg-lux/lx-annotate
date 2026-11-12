@@ -34,6 +34,38 @@ describe('terminologyStore', () => {
     setActivePinia(createPinia())
   })
 
+  it('selects a reporting version locally and preserves it across registry reloads', async () => {
+    const primary = { moduleName: 'reporting', version: '1', medicalField: null, isActive: true }
+    const other = { ...primary, version: '2', isActive: false }
+    hoisted.fetchTerminologyBundles.mockResolvedValue({
+      revision: 'registry-1',
+      active: primary,
+      bundles: [primary, other]
+    })
+    const terminology = useTerminologyStore()
+    await terminology.loadBundles()
+    terminology.selectReportingBundle(other)
+    await terminology.loadBundles()
+    expect(terminology.activeBundle).toEqual(other)
+    expect(terminology.registryRevision).toBe('registry-1')
+    expect(terminology.bundles[0]?.isActive).toBe(true)
+    expect(terminology.bundles[1]?.isActive).toBe(false)
+    expect(hoisted.selectTerminologyBundle).not.toHaveBeenCalled()
+    expect(() => {
+      terminology.selectReportingBundle({ moduleName: 'unknown', version: '1' })
+    }).toThrow('nicht im Terminologieregister verfügbar')
+    expect(terminology.activeBundle).toEqual(other)
+
+    hoisted.fetchTerminologyBundles.mockResolvedValue({
+      revision: 'registry-2',
+      active: primary,
+      bundles: [primary]
+    })
+    await terminology.loadBundles()
+    expect(terminology.activeBundle).toBeNull()
+    expect(terminology.error).toContain('nicht mehr im Terminologieregister verfügbar')
+  })
+
   it('treats a missing registry as an empty setup state', async () => {
     hoisted.fetchTerminologyBundles.mockRejectedValue({
       isAxiosError: true,

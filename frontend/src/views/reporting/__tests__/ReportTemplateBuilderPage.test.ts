@@ -205,7 +205,7 @@ describe('ReportTemplateBuilderPage publication integration', () => {
       await flushPromises()
       const download = wrapper
         .findAll('button')
-        .find((button) => button.text() === 'Studienpaket herunterladen')
+        .find((button) => button.text() === 'Berichtsvorlagenpaket herunterladen')
       if (!download) throw new Error('Download button missing')
       if (changed) {
         expect(wrapper.find('[data-testid="config.yaml"]').exists()).toBe(false)

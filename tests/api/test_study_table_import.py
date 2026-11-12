@@ -239,3 +239,102 @@ def test_validate_and_import_reject_missing_snapshot_atomically(table_context):
         assert not StudyCollectionEntry.objects.exists()
         assert set(AIDataSet.objects.values_list("pk", flat=True)) == existing_datasets
         assert not cohort.datasets.exists()
+
+
+ASSISTANT_CSV = (
+    "id;first;last;dob;sex;date;finding\n"
+    "1;Erika;Mustermann;01.02.1980;w;10.01.2026;Polyp\n"
+    "2;Max;Mustermann;03.04.1975;m;11.01.2026;\n"
+    "3;Anna;Beispiel;05.06.1990;w;12.01.2026;Polyp\n"
+).encode()
+
+
+def test_assistant_mapping_imports_patient_rows(table_context):
+    """The mapping assistant saves JSON; every patient row becomes an examination."""
+    import json
+    from datetime import date
+
+    from endoreg_db.models.medical.patient.patient_examination import (
+        PatientExamination,
+    )
+    from endoreg_db.models.medical.patient.patient_finding import PatientFinding
+
+    client, _, center, cohort, _ = table_context
+    Gender.objects.get_or_create(name="male")
+    document = {
+        "schema_version": "1.0",
+        "mapping_id": "3c8f1e52-7d0a-4b5e-a2f1-6b9d0c4e8a77",
+        "name": "Assistant patient rows",
+        "knowledge_base": {
+            "knowledge_base_module": "dgvs_reporting",
+            "knowledge_base_version": "0.1.0",
+        },
+        "source": {"delimiter": ";", "encoding": "utf-8-sig", "header_row": 1},
+        "row_id": {"columns": ["id"]},
+        "first_name": {"columns": ["first"]},
+        "last_name": {"columns": ["last"]},
+        "dob": {"columns": ["dob"], "date_format": "%d.%m.%Y"},
+        "examination_date": {"columns": ["date"], "date_format": "%d.%m.%Y"},
+        "gender": {"columns": ["sex"], "values": {"m": "male", "w": "female"}},
+        "examination": {"value": "colonoscopy"},
+        "findings": {
+            "finding_1": {
+                "finding": {
+                    "columns": ["finding"],
+                    "values": {"Polyp": "colon_polyp"},
+                    "required": False,
+                },
+                "classifications": {},
+            }
+        },
+    }
+    saved = client.post(
+        MAPPINGS, {"yaml": json.dumps(document, indent=2)}, format="json"
+    )
+    assert saved.status_code == 201, saved.data
+
+    def send(mode):
+        return client.post(
+            f"{COHORTS}{cohort.pk}/table-import/",
+            {
+                "file": SimpleUploadedFile(
+                    "export.csv", ASSISTANT_CSV, content_type="text/csv"
+                ),
+                "mapping_id": saved.data["id"],
+                "center_id": str(center.pk),
+                "mode": mode,
+            },
+            format="multipart",
+        )
+
+    validation = send("validate")
+    assert validation.status_code == 200, validation.data
+    assert validation.data["rows"] == 3
+    assert not PatientExamination.objects.exists()
+
+    imported = send("import")
+    assert imported.status_code == 200, imported.data
+    assert imported.data["created"] == 3
+    examinations = PatientExamination.objects.filter(
+        pk__in=imported.data["patient_examination_ids"]
+    ).order_by("date_start")
+    assert [item.date_start for item in examinations] == [
+        date(2026, 1, 10),
+        date(2026, 1, 11),
+        date(2026, 1, 12),
+    ]
+    assert {item.examination.name for item in examinations} == {"colonoscopy"}
+    assert [item.patient.gender.name for item in examinations] == [
+        "female",
+        "male",
+        "female",
+    ]
+    assert (
+        PatientFinding.objects.filter(
+            patient_examination__in=examinations, finding__name="colon_polyp"
+        ).count()
+        == 2
+    )
+    assert cohort.datasets.get().examinations.count() == 3
+    for response in (validation, imported):
+        assert "Mustermann" not in str(response.data)

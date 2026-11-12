@@ -12,7 +12,11 @@ from django.contrib.auth.models import User
 from django.core.files.base import ContentFile
 from endoreg_db.models import Center, NetworkNode, RawPdfFile, RawPdfState
 from endoreg_db.models.state.anonymization import AnonymizationState
-from endoreg_db.utils.file_operations import atomic_write_file, safe_delete_field_file
+from endoreg_db.utils.file_operations import (
+    atomic_write_file,
+    safe_delete_field_file,
+    safe_unlink_file,
+)
 from endoreg_db.utils.paths import get_runtime_paths
 
 from lx_annotate.hub.hub_export_jobs import (
@@ -283,6 +287,7 @@ def test_fresh_report_integrity_check_rejects_unreadable_content(
 def test_report_hash_rejects_invalid_ciphertext_without_plaintext_artifacts(
     reviewed_report: RawPdfFile,
     monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
     failure: str,
 ) -> None:
     path = Path(reviewed_report.processed_file.path)
@@ -290,6 +295,7 @@ def test_report_hash_rejects_invalid_ciphertext_without_plaintext_artifacts(
     assert ciphertext.startswith(b"LXENC01\n")
     staging = get_runtime_paths().transcoding
     before = set(staging.rglob("*"))
+    wrong_key_file = tmp_path / "wrong-master.key"
 
     try:
         with monkeypatch.context() as change:
@@ -299,12 +305,14 @@ def test_report_hash_rejects_invalid_ciphertext_without_plaintext_artifacts(
                     content=(ciphertext[:-1] + bytes([ciphertext[-1] ^ 1]),),
                 )
             elif failure == "wrong_key":
-                change.setenv(
-                    "LX_ANNOTATE_MASTER_KEY",
-                    base64.urlsafe_b64encode(b"1" * 32).decode("ascii"),
+                atomic_write_file(
+                    destination=wrong_key_file,
+                    content=(base64.urlsafe_b64encode(b"1" * 32),),
+                    file_mode=0o600,
                 )
+                change.setenv("LX_ANNOTATE_MASTER_KEY_FILE", str(wrong_key_file))
             else:
-                change.delenv("LX_ANNOTATE_MASTER_KEY")
+                change.delenv("LX_ANNOTATE_MASTER_KEY_FILE")
 
             assert (
                 report_hub_export_blocked_reason(
@@ -313,6 +321,7 @@ def test_report_hash_rejects_invalid_ciphertext_without_plaintext_artifacts(
                 == "processed media unreadable"
             )
     finally:
+        safe_unlink_file(wrong_key_file, missing_ok=True)
         if failure == "tampered":
             atomic_write_file(destination=path, content=(ciphertext,))
 

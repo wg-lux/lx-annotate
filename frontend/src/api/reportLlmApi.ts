@@ -99,10 +99,21 @@ export async function generateLlmReport(
   request: LlmReportRequest,
   signal: AbortSignal
 ): Promise<string> {
-  const response = await axiosInstance.post<unknown>(r('reporting/llm/generate/'), request, {
-    signal,
-    timeout: 135_000
-  })
+  const response = await axiosInstance.post<unknown>(
+    r('reporting/llm/generate/'),
+    {
+      ...request,
+      graph: {
+        identity: request.graph.identity,
+        contextId: request.graph.contextId,
+        examinationName: request.graph.examinationName
+      }
+    },
+    {
+      signal,
+      timeout: 135_000
+    }
+  )
   const data = response.data
   if (
     !data ||

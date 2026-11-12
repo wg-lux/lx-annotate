@@ -561,6 +561,23 @@ export type paths = {
         patch?: never;
         trace?: never;
     };
+    "/dtypes-api/terminology/report-templates": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List Report Template Catalog */
+        get: operations["lx_dtypes_django_api_terminology_routes_list_report_template_catalog"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/dtypes-api/validators/{module_name}/{validator_kind}/{validator_name}/validate": {
         parameters: {
             query?: never;
@@ -1015,6 +1032,44 @@ export type components = {
             value?: components["schemas"]["ValidationScalar"] | null;
             /** Values */
             values?: components["schemas"]["ValidationScalar"][];
+        };
+        /** ReportTemplateCatalogBundle */
+        ReportTemplateCatalogBundle: {
+            /** Error */
+            error?: string | null;
+            /**
+             * Is Active
+             * @default false
+             */
+            is_active: boolean;
+            /** Medical Field */
+            medical_field?: string | null;
+            /** Module Name */
+            module_name: string;
+            /** Templates */
+            templates: components["schemas"]["ReportTemplateCatalogTemplate"][];
+            /** Version */
+            version: string;
+        };
+        /** ReportTemplateCatalogResponse */
+        ReportTemplateCatalogResponse: {
+            /** Bundles */
+            bundles: components["schemas"]["ReportTemplateCatalogBundle"][];
+            /** Revision */
+            revision: string;
+        };
+        /** ReportTemplateCatalogTemplate */
+        ReportTemplateCatalogTemplate: {
+            /** Examination */
+            examination: string;
+            /** Name */
+            name: string;
+            /** Name De */
+            name_de?: string | null;
+            /** Name En */
+            name_en?: string | null;
+            /** Version */
+            version: string | null;
         };
         /** SaveReportTemplateRequest */
         SaveReportTemplateRequest: {
@@ -1857,6 +1912,28 @@ export interface operations {
                     "application/json": {
                         [key: string]: unknown;
                     };
+                };
+            };
+        };
+    };
+    lx_dtypes_django_api_terminology_routes_list_report_template_catalog: {
+        parameters: {
+            query?: {
+                examination?: string | null;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ReportTemplateCatalogResponse"];
                 };
             };
         };

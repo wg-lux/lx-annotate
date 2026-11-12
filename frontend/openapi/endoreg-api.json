@@ -3378,6 +3378,221 @@
         "title": "FindingTypeReference",
         "type": "object"
       },
+      "FrameAnnotationExportCenterOption": {
+        "properties": {
+          "center_key": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "center_key",
+          "name"
+        ],
+        "type": "object"
+      },
+      "FrameAnnotationExportJob": {
+        "properties": {
+          "all_centers": {
+            "type": "boolean"
+          },
+          "center_key": {
+            "nullable": true,
+            "type": "string"
+          },
+          "config": {
+            "additionalProperties": {},
+            "type": "object"
+          },
+          "created_at": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "error": {
+            "type": "string"
+          },
+          "finished_at": {
+            "format": "date-time",
+            "nullable": true,
+            "type": "string"
+          },
+          "id": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "output_dir": {
+            "type": "string"
+          },
+          "requested_by": {
+            "type": "string"
+          },
+          "result": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/FrameAnnotationExportJobResult"
+              }
+            ],
+            "nullable": true
+          },
+          "started_at": {
+            "format": "date-time",
+            "nullable": true,
+            "type": "string"
+          },
+          "status": {
+            "$ref": "#/components/schemas/FrameAnnotationExportJobStatusEnum"
+          }
+        },
+        "required": [
+          "all_centers",
+          "center_key",
+          "config",
+          "created_at",
+          "error",
+          "finished_at",
+          "id",
+          "output_dir",
+          "requested_by",
+          "result",
+          "started_at",
+          "status"
+        ],
+        "type": "object"
+      },
+      "FrameAnnotationExportJobList": {
+        "properties": {
+          "all_centers_allowed": {
+            "type": "boolean"
+          },
+          "center_options": {
+            "items": {
+              "$ref": "#/components/schemas/FrameAnnotationExportCenterOption"
+            },
+            "type": "array"
+          },
+          "results": {
+            "items": {
+              "$ref": "#/components/schemas/FrameAnnotationExportJob"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "all_centers_allowed",
+          "center_options",
+          "results"
+        ],
+        "type": "object"
+      },
+      "FrameAnnotationExportJobResult": {
+        "properties": {
+          "exported_frame_count": {
+            "type": "integer"
+          },
+          "exported_video_count": {
+            "type": "integer"
+          },
+          "frame_output_dir": {
+            "nullable": true,
+            "type": "string"
+          },
+          "output_path": {
+            "type": "string"
+          },
+          "row_count": {
+            "type": "integer"
+          },
+          "video_output_dir": {
+            "nullable": true,
+            "type": "string"
+          }
+        },
+        "required": [
+          "exported_frame_count",
+          "exported_video_count",
+          "frame_output_dir",
+          "output_path",
+          "row_count",
+          "video_output_dir"
+        ],
+        "type": "object"
+      },
+      "FrameAnnotationExportJobStatusEnum": {
+        "description": "* `queued` - queued\n* `running` - running\n* `completed` - completed\n* `failed` - failed\n* `lost` - lost",
+        "enum": [
+          "queued",
+          "running",
+          "completed",
+          "failed",
+          "lost"
+        ],
+        "type": "string"
+      },
+      "FrameAnnotationExportRunFile": {
+        "properties": {
+          "path": {
+            "type": "string"
+          },
+          "size": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "path",
+          "size"
+        ],
+        "type": "object"
+      },
+      "FrameAnnotationExportRunFiles": {
+        "properties": {
+          "files": {
+            "items": {
+              "$ref": "#/components/schemas/FrameAnnotationExportRunFile"
+            },
+            "type": "array"
+          },
+          "job_id": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "output_dir": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "files",
+          "job_id",
+          "output_dir"
+        ],
+        "type": "object"
+      },
+      "FrameAnnotationExportValidation": {
+        "properties": {
+          "all_centers": {
+            "type": "boolean"
+          },
+          "center_key": {
+            "nullable": true,
+            "type": "string"
+          },
+          "config": {
+            "additionalProperties": {},
+            "type": "object"
+          },
+          "output_dir": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "all_centers",
+          "center_key",
+          "config",
+          "output_dir"
+        ],
+        "type": "object"
+      },
       "Gender": {
         "description": "Serializer für Gender-Modell",
         "properties": {
@@ -3403,6 +3618,33 @@
           "id",
           "name"
         ],
+        "type": "object"
+      },
+      "GenderAliasReference": {
+        "additionalProperties": false,
+        "description": "A source-data spelling of a gender; its identity is the normalized spelling.",
+        "properties": {
+          "gender": {
+            "$ref": "#/components/schemas/CatalogIdentity"
+          },
+          "name": {
+            "maxLength": 255,
+            "minLength": 1,
+            "title": "Name",
+            "type": "string"
+          },
+          "record_type": {
+            "const": "gender_alias",
+            "default": "gender_alias",
+            "title": "Record Type",
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "gender"
+        ],
+        "title": "GenderAliasReference",
         "type": "object"
       },
       "GenderReference": {
@@ -4011,6 +4253,90 @@
         "title": "MaterialReference",
         "type": "object"
       },
+      "MedicationDosingSchedule": {
+        "additionalProperties": false,
+        "description": "BMP-compatible dosing scheme.\n\nEither the 4 day-segment quantities (``morning``/``noon``/``evening``/``night``,\noptionally with a ``weekday`` for once-weekly dosing), or ``free_text`` — never\nboth. An entirely empty instance (\"no dosing info recorded\") is also legal, since\nBMP does not require a dosing scheme on every medication entry.",
+        "properties": {
+          "evening": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Evening"
+          },
+          "free_text": {
+            "anyOf": [
+              {
+                "maxLength": 20,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Free Text"
+          },
+          "morning": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Morning"
+          },
+          "night": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Night"
+          },
+          "noon": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Noon"
+          },
+          "weekday": {
+            "anyOf": [
+              {
+                "maximum": 7,
+                "minimum": 1,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Weekday"
+          }
+        },
+        "title": "MedicationDosingSchedule",
+        "type": "object"
+      },
       "MedicationIndicationReference": {
         "additionalProperties": false,
         "properties": {
@@ -4189,6 +4515,212 @@
         "title": "MedicationReference",
         "type": "object"
       },
+      "MedicationRowCompoundCreate": {
+        "additionalProperties": false,
+        "properties": {
+          "entry": {
+            "$ref": "#/components/schemas/MedicationScheduleCompoundEntry"
+          },
+          "kind": {
+            "const": "compound",
+            "default": "compound",
+            "title": "Kind",
+            "type": "string"
+          }
+        },
+        "required": [
+          "entry"
+        ],
+        "title": "MedicationRowCompoundCreate",
+        "type": "object"
+      },
+      "MedicationRowFreeTextCreate": {
+        "additionalProperties": false,
+        "properties": {
+          "entry": {
+            "$ref": "#/components/schemas/MedicationScheduleFreeTextLine"
+          },
+          "kind": {
+            "const": "free_text",
+            "default": "free_text",
+            "title": "Kind",
+            "type": "string"
+          }
+        },
+        "required": [
+          "entry"
+        ],
+        "title": "MedicationRowFreeTextCreate",
+        "type": "object"
+      },
+      "MedicationRowRefAggregateCreate": {
+        "additionalProperties": false,
+        "description": "A medication-table row referencing an inline medication by list index.",
+        "properties": {
+          "kind": {
+            "const": "medication",
+            "default": "medication",
+            "title": "Kind",
+            "type": "string"
+          },
+          "medication_index": {
+            "minimum": 0,
+            "title": "Medication Index",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "medication_index"
+        ],
+        "title": "MedicationRowRefAggregateCreate",
+        "type": "object"
+      },
+      "MedicationScheduleBlockAggregateCreate": {
+        "additionalProperties": false,
+        "properties": {
+          "heading": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/MedicationScheduleHeading"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
+          },
+          "rows": {
+            "items": {
+              "discriminator": {
+                "mapping": {
+                  "compound": "#/components/schemas/MedicationRowCompoundCreate",
+                  "free_text": "#/components/schemas/MedicationRowFreeTextCreate",
+                  "medication": "#/components/schemas/MedicationRowRefAggregateCreate"
+                },
+                "propertyName": "kind"
+              },
+              "oneOf": [
+                {
+                  "$ref": "#/components/schemas/MedicationRowRefAggregateCreate"
+                },
+                {
+                  "$ref": "#/components/schemas/MedicationRowFreeTextCreate"
+                },
+                {
+                  "$ref": "#/components/schemas/MedicationRowCompoundCreate"
+                }
+              ]
+            },
+            "maxItems": 45,
+            "minItems": 1,
+            "title": "Rows",
+            "type": "array"
+          }
+        },
+        "required": [
+          "rows"
+        ],
+        "title": "MedicationScheduleBlockAggregateCreate",
+        "type": "object"
+      },
+      "MedicationScheduleCompoundEntry": {
+        "additionalProperties": false,
+        "description": "Rezeptureintrag: a compounded-preparation entry with an optional bound note.",
+        "properties": {
+          "bound_note": {
+            "anyOf": [
+              {
+                "maxLength": 200,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Bound Note"
+          },
+          "text": {
+            "maxLength": 200,
+            "minLength": 1,
+            "title": "Text",
+            "type": "string"
+          }
+        },
+        "required": [
+          "text"
+        ],
+        "title": "MedicationScheduleCompoundEntry",
+        "type": "object"
+      },
+      "MedicationScheduleFreeTextLine": {
+        "additionalProperties": false,
+        "description": "Freitextzeile: a free-text line not tied to any medication entry.",
+        "properties": {
+          "text": {
+            "maxLength": 200,
+            "minLength": 1,
+            "title": "Text",
+            "type": "string"
+          }
+        },
+        "required": [
+          "text"
+        ],
+        "title": "MedicationScheduleFreeTextLine",
+        "type": "object"
+      },
+      "MedicationScheduleHeading": {
+        "additionalProperties": false,
+        "description": "Zwischenüberschrift: a controlled code or free text, never both.",
+        "properties": {
+          "code": {
+            "anyOf": [
+              {
+                "enum": [
+                  411,
+                  412,
+                  413,
+                  414,
+                  415,
+                  416,
+                  417,
+                  418,
+                  419,
+                  421,
+                  422,
+                  423,
+                  424,
+                  425
+                ],
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Code"
+          },
+          "text": {
+            "anyOf": [
+              {
+                "maxLength": 50,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Text"
+          }
+        },
+        "title": "MedicationScheduleHeading",
+        "type": "object"
+      },
       "MedicationScheduleReference": {
         "additionalProperties": false,
         "properties": {
@@ -4254,6 +4786,37 @@
           "intake_times"
         ],
         "title": "MedicationScheduleReference",
+        "type": "object"
+      },
+      "MedicationSubstance": {
+        "additionalProperties": false,
+        "description": "One active substance of a medication entry.\n\nBMP allows up to 3 of these per medication entry (``<W>``); order is\nsignificant and must match the order of strengths on the printed plan.",
+        "properties": {
+          "name": {
+            "maxLength": 80,
+            "minLength": 1,
+            "title": "Name",
+            "type": "string"
+          },
+          "strength": {
+            "anyOf": [
+              {
+                "maxLength": 15,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Strength"
+          }
+        },
+        "required": [
+          "name"
+        ],
+        "title": "MedicationSubstance",
         "type": "object"
       },
       "ModeEnum": {
@@ -4799,9 +5362,53 @@
             "default": null,
             "title": "Active"
           },
+          "bound_note": {
+            "anyOf": [
+              {
+                "maxLength": 200,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Bound Note"
+          },
           "dosage": {
             "$ref": "#/components/schemas/JsonValue",
             "default": null
+          },
+          "dosage_form": {
+            "anyOf": [
+              {
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Dosage Form"
+          },
+          "dosage_form_code": {
+            "anyOf": [
+              {
+                "maxLength": 10,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Dosage Form Code"
+          },
+          "dosing": {
+            "$ref": "#/components/schemas/MedicationDosingSchedule"
           },
           "end_at": {
             "anyOf": [
@@ -4817,19 +5424,11 @@
             "title": "End At"
           },
           "intake_times": {
-            "anyOf": [
-              {
-                "items": {
-                  "type": "string"
-                },
-                "type": "array"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "default": null,
-            "title": "Intake Times"
+            "items": {
+              "type": "string"
+            },
+            "title": "Intake Times",
+            "type": "array"
           },
           "medication": {
             "anyOf": [
@@ -4847,6 +5446,7 @@
           "medication_indication": {
             "anyOf": [
               {
+                "maxLength": 50,
                 "minLength": 1,
                 "type": "string"
               },
@@ -4856,6 +5456,32 @@
             ],
             "default": null,
             "title": "Medication Indication"
+          },
+          "notes": {
+            "anyOf": [
+              {
+                "maxLength": 80,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Notes"
+          },
+          "pzn": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Pzn"
           },
           "start_at": {
             "anyOf": [
@@ -4870,6 +5496,14 @@
             "default": null,
             "title": "Start At"
           },
+          "substances": {
+            "items": {
+              "$ref": "#/components/schemas/MedicationSubstance"
+            },
+            "maxItems": 3,
+            "title": "Substances",
+            "type": "array"
+          },
           "unit": {
             "anyOf": [
               {
@@ -4882,6 +5516,19 @@
             ],
             "default": null,
             "title": "Unit"
+          },
+          "unit_code": {
+            "anyOf": [
+              {
+                "pattern": "^[#0-9a-v]$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Unit Code"
           }
         },
         "title": "PatientMedicationUpdate",
@@ -5545,10 +6192,20 @@
           "active": {
             "title": "Active"
           },
+          "bound_note": {
+            "title": "Bound Note"
+          },
           "created_at": {
             "title": "Created At"
           },
           "dosage": {},
+          "dosage_form": {
+            "title": "Dosage Form"
+          },
+          "dosage_form_code": {
+            "title": "Dosage Form Code"
+          },
+          "dosing": {},
           "end_at": {
             "title": "End At"
           },
@@ -5564,11 +6221,20 @@
           "medication_indication": {
             "title": "Medication Indication"
           },
+          "notes": {
+            "title": "Notes"
+          },
           "patient": {
             "title": "Patient"
           },
+          "pzn": {
+            "title": "Pzn"
+          },
           "start_at": {
             "title": "Start At"
+          },
+          "substances": {
+            "title": "Substances"
           },
           "tags": {
             "title": "Tags"
@@ -5576,13 +6242,15 @@
           "unit": {
             "title": "Unit"
           },
+          "unit_code": {
+            "title": "Unit Code"
+          },
           "uuid": {
             "title": "Uuid"
           }
         },
         "required": [
-          "patient",
-          "medication"
+          "patient"
         ],
         "title": "PatientMedication",
         "type": "object"
@@ -5595,9 +6263,53 @@
             "title": "Active",
             "type": "boolean"
           },
+          "bound_note": {
+            "anyOf": [
+              {
+                "maxLength": 200,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Bound Note"
+          },
           "dosage": {
             "$ref": "#/components/schemas/JsonValue",
             "default": null
+          },
+          "dosage_form": {
+            "anyOf": [
+              {
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Dosage Form"
+          },
+          "dosage_form_code": {
+            "anyOf": [
+              {
+                "maxLength": 10,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Dosage Form Code"
+          },
+          "dosing": {
+            "$ref": "#/components/schemas/MedicationDosingSchedule"
           },
           "end_at": {
             "anyOf": [
@@ -5620,11 +6332,6 @@
             "type": "array"
           },
           "medication": {
-            "minLength": 1,
-            "title": "Medication",
-            "type": "string"
-          },
-          "medication_indication": {
             "anyOf": [
               {
                 "minLength": 1,
@@ -5635,7 +6342,47 @@
               }
             ],
             "default": null,
+            "title": "Medication"
+          },
+          "medication_indication": {
+            "anyOf": [
+              {
+                "maxLength": 50,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
             "title": "Medication Indication"
+          },
+          "notes": {
+            "anyOf": [
+              {
+                "maxLength": 80,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Notes"
+          },
+          "pzn": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Pzn"
           },
           "start_at": {
             "anyOf": [
@@ -5650,6 +6397,14 @@
             "default": null,
             "title": "Start At"
           },
+          "substances": {
+            "items": {
+              "$ref": "#/components/schemas/MedicationSubstance"
+            },
+            "maxItems": 3,
+            "title": "Substances",
+            "type": "array"
+          },
           "unit": {
             "anyOf": [
               {
@@ -5662,17 +6417,34 @@
             ],
             "default": null,
             "title": "Unit"
+          },
+          "unit_code": {
+            "anyOf": [
+              {
+                "pattern": "^[#0-9a-v]$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Unit Code"
           }
         },
-        "required": [
-          "medication"
-        ],
         "title": "PatientMedicationCreate",
         "type": "object"
       },
       "PatientMedicationScheduleAggregateCreate": {
         "additionalProperties": false,
         "properties": {
+          "blocks": {
+            "items": {
+              "$ref": "#/components/schemas/MedicationScheduleBlockAggregateCreate"
+            },
+            "title": "Blocks",
+            "type": "array"
+          },
           "medication_indices": {
             "items": {
               "type": "integer"
@@ -5994,7 +6766,7 @@
           "status": {
             "allOf": [
               {
-                "$ref": "#/components/schemas/StatusEnum"
+                "$ref": "#/components/schemas/ProvenanceRecoveryStatusEnum"
               }
             ],
             "readOnly": true
@@ -6014,6 +6786,14 @@
           "video_id"
         ],
         "type": "object"
+      },
+      "ProvenanceRecoveryStatusEnum": {
+        "description": "* `preview` - preview\n* `recovered` - recovered",
+        "enum": [
+          "preview",
+          "recovered"
+        ],
+        "type": "string"
       },
       "QualificationReference": {
         "additionalProperties": false,
@@ -6221,6 +7001,7 @@
             "finding_intervention_type": "#/components/schemas/FindingInterventionTypeReference",
             "finding_type": "#/components/schemas/FindingTypeReference",
             "gender": "#/components/schemas/GenderReference",
+            "gender_alias": "#/components/schemas/GenderAliasReference",
             "information_source": "#/components/schemas/InformationSourceReference",
             "information_source_type": "#/components/schemas/InformationSourceTypeReference",
             "lab_value": "#/components/schemas/LabValueReference",
@@ -6341,6 +7122,9 @@
           },
           {
             "$ref": "#/components/schemas/GenderReference"
+          },
+          {
+            "$ref": "#/components/schemas/GenderAliasReference"
           },
           {
             "$ref": "#/components/schemas/InformationSourceReference"
@@ -6547,6 +7331,7 @@
         "type": "object"
       },
       "ReportFrameCandidatesResponse": {
+        "additionalProperties": false,
         "properties": {
           "frames": {
             "items": {
@@ -7189,14 +7974,6 @@
         ],
         "title": "SingleCategoricalValueDistributionReference",
         "type": "object"
-      },
-      "StatusEnum": {
-        "description": "* `preview` - preview\n* `recovered` - recovered",
-        "enum": [
-          "preview",
-          "recovered"
-        ],
-        "type": "string"
       },
       "TagReference": {
         "additionalProperties": false,
@@ -9248,7 +10025,7 @@
     },
     "/endoreg-api/media/annotations/frames/bulk-upsert/": {
       "post": {
-        "description": "Bulk upsert endpoint for frame-level annotations.\n\nAccepted payload formats:\n1) List payload:\n   [\n     {frame_id, label_id, information_source_name, ...},\n     ...\n   ]\n2) Object payload:\n   {\n     \"video_id\": 123,  # optional safety check\n     \"annotations\": [{...}, {...}]\n   }",
+        "description": "Bulk upsert endpoint for frame-level annotations.\n\nAccepted payload formats:\n1) list payload:\n   [\n     {frame_id, label_id, information_source_name, ...},\n     ...\n   ]\n2) Object payload:\n   {\n     \"video_id\": 123,  # optional safety check\n     \"annotations\": [{...}, {...}]\n   }",
         "operationId": "media_annotations_frames_bulk_upsert_create",
         "responses": {
           "200": {
@@ -9437,7 +10214,7 @@
     },
     "/endoreg-api/media/pdfs/sensitive-metadata/": {
       "get": {
-        "description": "GET /api/media/pdfs/sensitive-metadata/\n\nList sensitive metadata for reports only.\nReplaces legacy /api/pdf/sensitivemeta/list/",
+        "description": "GET /api/media/pdfs/sensitive-metadata/\n\nlist sensitive metadata for reports only.\nReplaces legacy /api/pdf/sensitivemeta/list/",
         "operationId": "media_pdfs_sensitive_metadata_list",
         "responses": {
           "200": {
@@ -9935,7 +10712,7 @@
     },
     "/endoreg-api/media/sensitive-metadata/": {
       "get": {
-        "description": "GET /api/media/sensitive-metadata/\n\nList all sensitive metadata (combined reports and Videos).\nSupports filtering by content_type, status, etc.\n\nQuery parameters:\n- content_type: 'pdf' | 'video' (optional)\n- verified: Filter by verification status\n- ordering: Sort field\n- search: Search in patient names",
+        "description": "GET /api/media/sensitive-metadata/\n\nlist all sensitive metadata (combined reports and Videos).\nSupports filtering by content_type, status, etc.\n\nQuery parameters:\n- content_type: 'pdf' | 'video' (optional)\n- verified: Filter by verification status\n- ordering: Sort field\n- search: Search in patient names",
         "operationId": "media_sensitive_metadata_retrieve",
         "responses": {
           "200": {
@@ -10003,6 +10780,20 @@
       "post": {
         "description": "Base class that supplies the mandatory fallback schema metadata.",
         "operationId": "media_studies_table_mappings_create",
+        "responses": {
+          "200": {
+            "description": "No response body"
+          }
+        },
+        "tags": [
+          "media"
+        ]
+      }
+    },
+    "/endoreg-api/media/studies/table-mappings/inspect/": {
+      "post": {
+        "description": "Headers, distinct cells and KB identifiers for authoring a mapping.\n\nThe upload is read in memory and discarded; nothing is persisted or logged.\nDistinct values come only from columns the caller names, which are the\ncolumns they map to terminology.",
+        "operationId": "media_studies_table_mappings_inspect_create",
         "responses": {
           "200": {
             "description": "No response body"
@@ -10173,9 +10964,234 @@
         ]
       }
     },
+    "/endoreg-api/media/videos/export-annotated/jobs/": {
+      "get": {
+        "description": "Base class that supplies the mandatory fallback schema metadata.",
+        "operationId": "media_videos_export_annotated_jobs_list",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FrameAnnotationExportJobList"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "tags": [
+          "media"
+        ]
+      }
+    },
+    "/endoreg-api/media/videos/export-annotated/jobs/start/": {
+      "post": {
+        "description": "Base class that supplies the mandatory fallback schema metadata.",
+        "operationId": "media_videos_export_annotated_jobs_start_create",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/FrameAnnotationExportJob"
+              }
+            },
+            "application/x-www-form-urlencoded": {
+              "schema": {
+                "$ref": "#/components/schemas/FrameAnnotationExportJob"
+              }
+            },
+            "multipart/form-data": {
+              "schema": {
+                "$ref": "#/components/schemas/FrameAnnotationExportJob"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FrameAnnotationExportJob"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "tags": [
+          "media"
+        ]
+      }
+    },
+    "/endoreg-api/media/videos/export-annotated/jobs/validate/": {
+      "post": {
+        "description": "Base class that supplies the mandatory fallback schema metadata.",
+        "operationId": "media_videos_export_annotated_jobs_validate_create",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/FrameAnnotationExportValidation"
+              }
+            },
+            "application/x-www-form-urlencoded": {
+              "schema": {
+                "$ref": "#/components/schemas/FrameAnnotationExportValidation"
+              }
+            },
+            "multipart/form-data": {
+              "schema": {
+                "$ref": "#/components/schemas/FrameAnnotationExportValidation"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FrameAnnotationExportValidation"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "tags": [
+          "media"
+        ]
+      }
+    },
+    "/endoreg-api/media/videos/export-annotated/jobs/{job_id}/": {
+      "get": {
+        "description": "Base class that supplies the mandatory fallback schema metadata.",
+        "operationId": "media_videos_export_annotated_jobs_retrieve",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "job_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FrameAnnotationExportJob"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "tags": [
+          "media"
+        ]
+      }
+    },
+    "/endoreg-api/media/videos/export-annotated/jobs/{job_id}/archive.zip": {
+      "get": {
+        "description": "Base class that supplies the mandatory fallback schema metadata.",
+        "operationId": "media_videos_export_annotated_jobs_archive.zip_retrieve",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "job_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "No response body"
+          }
+        },
+        "tags": [
+          "media"
+        ]
+      }
+    },
+    "/endoreg-api/media/videos/export-annotated/jobs/{job_id}/files/": {
+      "get": {
+        "description": "Base class that supplies the mandatory fallback schema metadata.",
+        "operationId": "media_videos_export_annotated_jobs_files_list",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "job_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FrameAnnotationExportRunFiles"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "tags": [
+          "media"
+        ]
+      }
+    },
+    "/endoreg-api/media/videos/export-annotated/jobs/{job_id}/files/{relative_path}": {
+      "get": {
+        "description": "Base class that supplies the mandatory fallback schema metadata.",
+        "operationId": "media_videos_export_annotated_jobs_files_retrieve",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "job_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "relative_path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "No response body"
+          }
+        },
+        "tags": [
+          "media"
+        ]
+      }
+    },
     "/endoreg-api/media/videos/label-sets/list/": {
       "get": {
-        "description": "List annotation label groups as LabelSet records.",
+        "description": "list annotation label groups as LabelSet records.",
         "operationId": "media_videos_label_sets_list_retrieve",
         "responses": {
           "200": {
@@ -10189,7 +11205,7 @@
     },
     "/endoreg-api/media/videos/labels/list/": {
       "get": {
-        "description": "List all annotation labels used for video segments.",
+        "description": "list all annotation labels used for video segments.",
         "operationId": "media_videos_labels_list_retrieve",
         "responses": {
           "200": {
@@ -10203,7 +11219,7 @@
     },
     "/endoreg-api/media/videos/masks/": {
       "get": {
-        "description": "List or create immutable device mask profiles.",
+        "description": "list or create immutable device mask profiles.",
         "operationId": "media_videos_masks_retrieve",
         "responses": {
           "200": {
@@ -10222,7 +11238,7 @@
         ]
       },
       "post": {
-        "description": "List or create immutable device mask profiles.",
+        "description": "list or create immutable device mask profiles.",
         "operationId": "media_videos_masks_create",
         "requestBody": {
           "content": {
@@ -10263,7 +11279,7 @@
     },
     "/endoreg-api/media/videos/prediction-models/list/": {
       "get": {
-        "description": "List locally registered video prediction ModelMeta records and known\nHugging Face defaults that can be materialized on demand.",
+        "description": "list locally registered video prediction ModelMeta records and known\nHugging Face defaults that can be materialized on demand.",
         "operationId": "media_videos_prediction_models_list_retrieve",
         "responses": {
           "200": {
@@ -12139,7 +13155,7 @@
     },
     "/endoreg-api/patient-examinations/list/": {
       "get": {
-        "description": "List PatientExamination instances with filtering.\nGET /api/examinations/list/\n\nQuery parameters:\n- patient_id: Filter by patient ID\n- examination_name: Filter by examination name\n- limit: Number of results (default 20)\n- offset: Pagination offset (default 0)",
+        "description": "list PatientExamination instances with filtering.\nGET /api/examinations/list/\n\nQuery parameters:\n- patient_id: Filter by patient ID\n- examination_name: Filter by examination name\n- limit: Number of results (default 20)\n- offset: Pagination offset (default 0)",
         "operationId": "patient_examinations_list_list",
         "responses": {
           "200": {
@@ -12884,7 +13900,7 @@
     },
     "/endoreg-api/patients/{id}/medical-terminology/": {
       "get": {
-        "description": "List canonical medication, laboratory and unit definitions for entry.",
+        "description": "list canonical medication, laboratory and unit definitions for entry.",
         "operationId": "patients_medical_terminology_retrieve",
         "parameters": [
           {
@@ -13057,8 +14073,7 @@
                 "$ref": "#/components/schemas/PatientMedicationCreate"
               }
             }
-          },
-          "required": true
+          }
         },
         "responses": {
           "200": {

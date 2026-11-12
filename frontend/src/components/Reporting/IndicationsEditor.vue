@@ -58,7 +58,10 @@
       :key="idx"
       class="row g-2 align-items-end mb-2"
     >
-      <div class="col-md-5">
+      <div
+        class="col-md-5 concept-panel"
+        data-concept-kind="indication"
+      >
         <label class="form-label">Untersuchungsindikation</label>
         <select
           class="form-select"
@@ -76,7 +79,10 @@
           </option>
         </select>
       </div>
-      <div class="col-md-5">
+      <div
+        class="col-md-5 concept-panel"
+        data-concept-kind="indication_choice"
+      >
         <label class="form-label">Indikationsauswahl (optional)</label>
         <select
           class="form-select"

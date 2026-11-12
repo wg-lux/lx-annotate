@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import base64
 import os
+from collections.abc import Iterator
 
 import pytest
 
@@ -56,9 +57,21 @@ def pytest_configure(config):
 
 
 @pytest.fixture
-def master_key(monkeypatch) -> bytes:
-    key = b"0" * 32
-    encoded = base64.urlsafe_b64encode(key).decode("ascii")
-    monkeypatch.setenv("LX_ANNOTATE_MASTER_KEY", encoded)
-    monkeypatch.delenv("LX_ANNOTATE_MASTER_KEY_FILE", raising=False)
-    return key
+def master_key(monkeypatch, tmp_path) -> Iterator[bytes]:
+    """Use the production private-file contract with disposable test material."""
+    from endoreg_db.utils.file_operations import atomic_write_file, safe_unlink_file
+
+    key = os.urandom(32)
+    key_file = tmp_path / "master.key"
+    atomic_write_file(
+        destination=key_file,
+        content=(base64.urlsafe_b64encode(key),),
+        file_mode=0o600,
+    )
+    monkeypatch.delenv("LX_ANNOTATE_MASTER_KEY", raising=False)
+    monkeypatch.delenv("LX_ANNOTATE_MASTER_KEYRING_FILE", raising=False)
+    monkeypatch.setenv("LX_ANNOTATE_MASTER_KEY_FILE", str(key_file))
+    try:
+        yield key
+    finally:
+        safe_unlink_file(key_file)

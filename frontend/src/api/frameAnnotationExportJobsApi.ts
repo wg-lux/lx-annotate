@@ -72,6 +72,17 @@ export interface FrameAnnotationExportValidation {
   allCenters: boolean
 }
 
+export interface FrameAnnotationExportJobFile {
+  path: string
+  size: number
+}
+
+export interface FrameAnnotationExportJobFileList {
+  jobId: UUID
+  outputDir: string
+  files: FrameAnnotationExportJobFile[]
+}
+
 export const ACTIVE_EXPORT_JOB_STATUSES: readonly FrameAnnotationExportJobStatus[] = [
   'queued',
   'running'
@@ -216,6 +227,72 @@ export async function fetchFrameAnnotationExportJob(
     r(endpoints.media.exportAnnotatedJob(jobId))
   )
   return data
+}
+
+// The listing names the paths the browser writes into a user-chosen folder, so
+// only a run-relative POSIX path with plain segments is accepted.
+export function isSafeExportRunPath(path: string): boolean {
+  if (path === '' || path.startsWith('/') || path.includes('\\') || path.includes('\0')) {
+    return false
+  }
+  return path.split('/').every((part) => part !== '' && part !== '.' && part !== '..')
+}
+
+const isRecord = (value: unknown): value is Record<string, unknown> =>
+  value !== null && typeof value === 'object' && !Array.isArray(value)
+
+/** Validate the run file listing; malformed or unsafe entries fail loudly. */
+export function parseFrameAnnotationExportJobFiles(
+  value: unknown
+): FrameAnnotationExportJobFileList {
+  if (
+    !isRecord(value) ||
+    typeof value.jobId !== 'string' ||
+    typeof value.outputDir !== 'string' ||
+    !isSafeExportRunPath(value.outputDir) ||
+    value.outputDir.includes('/') ||
+    !Array.isArray(value.files)
+  ) {
+    throw new TypeError('Die Dateiliste des Exports hat ein ungültiges Format.')
+  }
+  const files = value.files.map((entry: unknown): FrameAnnotationExportJobFile => {
+    if (
+      !isRecord(entry) ||
+      typeof entry.path !== 'string' ||
+      !isSafeExportRunPath(entry.path) ||
+      typeof entry.size !== 'number' ||
+      !Number.isInteger(entry.size) ||
+      entry.size < 0
+    ) {
+      throw new TypeError('Die Dateiliste des Exports enthält einen ungültigen Eintrag.')
+    }
+    return { path: entry.path, size: entry.size }
+  })
+  if (new Set(files.map((file) => file.path)).size !== files.length) {
+    throw new TypeError('Die Dateiliste des Exports enthält doppelte Pfade.')
+  }
+  return { jobId: value.jobId, outputDir: value.outputDir, files }
+}
+
+export async function fetchFrameAnnotationExportJobFiles(
+  jobId: UUID
+): Promise<FrameAnnotationExportJobFileList> {
+  const { data } = await axiosInstance.get<unknown>(
+    r(endpoints.media.exportAnnotatedJobFiles(jobId))
+  )
+  return parseFrameAnnotationExportJobFiles(data)
+}
+
+export async function fetchFrameAnnotationExportJobFile(jobId: UUID, path: string): Promise<Blob> {
+  const { data } = await axiosInstance.get<Blob>(
+    r(endpoints.media.exportAnnotatedJobFile(jobId, path)),
+    { responseType: 'blob' }
+  )
+  return data
+}
+
+export function frameAnnotationExportJobArchiveUrl(jobId: UUID): string {
+  return r(endpoints.media.exportAnnotatedJobArchive(jobId))
 }
 
 export async function validateFrameAnnotationExport(

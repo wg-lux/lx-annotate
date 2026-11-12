@@ -1,0 +1,168 @@
+schema_version: '1.0'
+id: study_report_text_extraction
+name: Study Report Text Extraction
+description: Let a saved study cohort extract findings and classification choices from anonymized report
+  text with its own rules, have people confirm them as findings with server-derived provenance, and export
+  them through the existing study ledger.
+owners:
+- lx-annotate maintainers
+- endoreg-db maintainers
+- lx-dtypes maintainers
+production_critical: true
+tracking:
+  state: active
+  history: []
+source_documents: []
+definition_of_done:
+- id: study_owned_rules
+  category: requirements
+  title: Extraction rules belong to the saved study definition
+  acceptance:
+  - Rules reference only findings declared by the cohort and exact declared terminology versions.
+  - Classification rules resolve against the finding and classification in the registered package.
+  - Empty rule lists keep existing setup digests and package snapshots unchanged.
+  - Pattern keys are canonicalized so browser case conversion cannot change saved rules.
+  required: true
+  verification:
+    kind: manual
+    instructions: Run lx-dtypes study metadata contract tests and lx-annotate study text extraction tests.
+    timeout_seconds: 300
+  assessment:
+    status: verified
+    evidence:
+    - kind: test
+      reference: '2026-10-29: lx-dtypes test_study_metadata.py and test_study_text_extraction.py pass
+        (20 + 2), including undeclared finding/version rejection, digest stability and key canonicalization;
+        lx-annotate test_rules_require_cohort_declared_finding_and_valid_choice passes.'
+    assessed_by: claude-study-text-extraction-20261029
+    assessed_at: '2026-10-29T10:00:00Z'
+- id: evidence_not_findings
+  category: data_integrity
+  title: Extraction stores evidence only and reads anonymized text
+  acceptance:
+  - Extraction runs only on explicit request from the cohort owner against the saved definition.
+  - Only validated anonymized report text of pseudonymous candidate examinations is read.
+  - Evidence is immutable, bound to the definition digest, and revalidated against report text and terminology.
+  - Classification choices attach only to a present finding in the same sentence.
+  required: true
+  verification:
+    kind: manual
+    instructions: Run lx-annotate tests/api/test_study_text_extraction.py and endoreg-db tests/services/test_text_finding_approval.py.
+    timeout_seconds: 300
+  assessment:
+    status: verified
+    evidence:
+    - kind: test
+      reference: '2026-10-29: 7 lx-annotate study text extraction tests and 4 endoreg-db approval/attachment
+        tests pass against source endoreg-db and lx-dtypes via PYTHONPATH.'
+    assessed_by: claude-study-text-extraction-20261029
+    assessed_at: '2026-10-29T10:00:00Z'
+- id: explicit_approval_provenance
+  category: security
+  title: Findings are created only by explicit approval with server-derived provenance
+  acceptance:
+  - The server recomputes the suggestion and rejects unknown instances, non-present findings and unsuggested
+    classifications.
+  - PatientFinding.source and source_report are set by the server; clients cannot choose them.
+  - Approval reuses shared finding and classification validation and is idempotent.
+  - The ledger tags non-manual findings so study Excel and hub exports carry provenance.
+  required: true
+  verification:
+    kind: manual
+    instructions: Run the approval tests in both repositories and the ledger builder tagging test.
+    timeout_seconds: 300
+  assessment:
+    status: verified
+    evidence:
+    - kind: test
+      reference: '2026-10-29: forged instance, forged choice, absent finding and client-supplied source
+        are rejected; approval stores report_text provenance, classifications and a source:report_text
+        ledger tag; manual findings stay untagged.'
+    assessed_by: claude-study-text-extraction-20261029
+    assessed_at: '2026-10-29T10:00:00Z'
+- id: review_ui
+  category: functionality
+  title: Study cohort page offers extraction and review
+  acceptance:
+  - Extraction and review are disabled until the study definition is saved.
+  - Absent or uncertain mentions are visible but cannot be approved.
+  - Saving the cohort from the page keeps rules authored in YAML.
+  required: true
+  verification:
+    kind: manual
+    instructions: Run frontend vitest for StudyTextExtraction, studyTextExtractionApi, studyCohortApi
+      and StudyCohortPage, plus vue-tsc and scoped ESLint; then accept in a browser.
+    timeout_seconds: 300
+  assessment:
+    status: in_progress
+    evidence:
+    - kind: test
+      reference: '2026-10-29: 29 focused frontend tests pass; vue-tsc (app and vitest) and scoped ESLint
+        pass.'
+    note: Browser acceptance with a real study and the installed spaCy model has not been performed.
+    assessed_by: claude-study-text-extraction-20261029
+    assessed_at: '2026-10-29T10:00:00Z'
+- id: workflow_documented
+  category: documentation
+  title: Authoring, scope, review and export are documented
+  acceptance:
+  - The study definitions guide documents rule authoring, extraction scope, evidence, review limits and
+    approval effects.
+  - The endoreg-db finding extraction document describes the approval primitive and provenance.
+  required: true
+  verification:
+    kind: manual
+    instructions: Review docs/guides/study-definitions.yml text_extraction and endoreg-db docs/report_finding_extraction.md
+      against the implementation.
+    timeout_seconds: 300
+  assessment:
+    status: verified
+    evidence:
+    - kind: document
+      reference: docs/guides/study-definitions.yml text_extraction section; endoreg-db docs/report_finding_extraction.md
+        study cohort section.
+    assessed_by: claude-study-text-extraction-20261029
+    assessed_at: '2026-10-29T10:00:00Z'
+- id: regression_coverage
+  category: testing
+  title: Regression coverage spans all three repositories
+  acceptance:
+  - Contract, extraction, approval, ledger tagging, API and component behavior have focused tests.
+  - Existing study, report import and finding suites still pass or have documented pre-existing failures.
+  required: true
+  verification:
+    kind: manual
+    instructions: Run the focused suites listed in the other criteria plus the existing lx-annotate study
+      suites, endoreg-db report suites and related lx-dtypes tests.
+    timeout_seconds: 300
+  assessment:
+    status: verified
+    evidence:
+    - kind: test
+      reference: '2026-10-29: lx-annotate study suites 75 passed (incl. new tests); lx-dtypes related
+        tests 211 passed, 1 skipped; endoreg-db report suites 109 passed, 42 skipped, 5 failed. The same
+        5 import-pipeline tests fail on an unmodified HEAD worktree (pre-existing).'
+    - kind: test
+      reference: '2026-11-02: 37 study extraction/cohort API tests passed with local lx-dtypes and endoreg-db
+        sources; includes unauthenticated write rejection. Full lx-annotate Pyright: 0 errors, 0 warnings.
+        Full endoreg-db Pyright: 0 errors, 2 pre-existing warnings.'
+    note: 'Typfehler an den Report-Text-Aufrufen behoben: konkreter persistierter Benutzer an der API-Grenze
+      validiert und generierte Fremdschluesselattribute im Backend typisiert. Bestehende Regressionsevidenz
+      bleibt erhalten. Keine Migration und kein Deployment.'
+    assessed_by: codex-study-config-20261030
+    assessed_at: '2026-11-02T09:04:11.441101Z'
+- id: backend_rollout
+  category: operations
+  title: The application consumes the coordinated backend packages
+  acceptance:
+  - lx-dtypes and endoreg-db builds containing the contracts and migrations 0115/0116 are packaged and
+    installed.
+  - Clinical rules for a real study are authored and reviewed by a clinician.
+  required: true
+  verification:
+    kind: manual
+    instructions: Confirm installed package versions and applied migrations on the target host.
+    timeout_seconds: 300
+  assessment:
+    status: not_assessed
+    evidence: []

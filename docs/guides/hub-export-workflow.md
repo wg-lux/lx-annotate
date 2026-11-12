@@ -245,6 +245,30 @@ For the initial implementation, the mark should be per resource. Bulk marking
 is allowed as a UI convenience, but it must be implemented as repeated
 per-resource state changes, not as a separate domain concept.
 
+### Automatic staging after export validation
+
+A video is staged automatically when an authenticated operator completes the
+final validation step (`mark-ready-for-export`). After that approval commits,
+endoreg-db sends `video_ready_for_export_committed`. lx-annotate
+(`lx_annotate/hub/hub_export_staging.py`) dispatches the
+`lx_annotate.stage_ready_video_for_hub_transfer` task on the hub-transfer
+queue. The task:
+
+- loads the approving operator and records them as `marked_by`; an inactive or
+  missing operator is never replaced by a service identity
+- locks the video row and stages only if `ready_for_export` is still set and
+  the approved processed-file digest still matches the current generation
+- requires exactly one active central hub and an active site node
+- reuses the regular marking path, so center scope, fresh processed-media
+  verification and the configured local cleanup policy apply unchanged
+- is idempotent: an existing job for the same video and hub is left as is
+
+Queueing still follows `LX_ANNOTATE_HUB_EXPORT_AUTO_QUEUE`; with it disabled
+the job remains `marked` for operator review. Every skipped approval emits a
+`hub_export.auto_stage_skipped` audit event with one of the outcomes
+`approver_unavailable`, `sender_not_configured`, `approval_superseded` or
+`not_eligible`.
+
 ## Eligible Resources
 
 Video candidate eligibility and operator marking are separate states. A video
@@ -483,7 +507,7 @@ LX_ANNOTATE_HUB_SOURCE_NODE_SECRET_FILE=/run/secrets/hub-node-secret
 LX_ANNOTATE_HUB_EXPORT_AUTO_QUEUE=false
 LX_ANNOTATE_HUB_EXPORT_REQUEST_TIMEOUT_SECONDS=21600
 LX_ANNOTATE_HUB_EXPORT_STALE_AFTER_SECONDS=25200
-LX_ANNOTATE_HUB_EXPORT_LOCAL_CLEANUP_POLICY=retain_processed_media
+LX_ANNOTATE_HUB_EXPORT_LOCAL_CLEANUP_POLICY=eligible_after_verified_apply
 ```
 
 Use the node-specific
@@ -581,17 +605,15 @@ The sender must record:
 
 Sender-side cleanup is separate from hub receive-side cleanup.
 
-The operational default is conservative:
-
-- retain local processed artifacts after verified hub apply
-
-An optional sender-side policy may mark local processed artifacts as
-cleanup-eligible only after the hub has returned a successful terminal state.
+The default policy is `eligible_after_verified_apply`: a local processed
+artifact becomes cleanup-eligible only after the hub has returned a verified
+successful terminal state. A deployment that must keep site copies sets
+`retain_processed_media`. An unrecognized value falls back to retention.
 
 Allowed sender policies:
 
+- `eligible_after_verified_apply` (default)
 - `retain_processed_media`
-- `eligible_after_verified_apply`
 
 This policy must never delete local artifacts before the sender has a verified
 successful hub outcome.
@@ -601,8 +623,8 @@ job. Reconciliation must validate and persist the same receipt; an `applied`
 status without a matching receipt is an integrity failure and cannot authorize
 cleanup.
 
-Local reclamation remains a separate bounded operator action. Dry-run is the
-default:
+Reclamation runs on the schedule described below. The operator command uses the
+same reaper and is a dry run unless `--apply` is given:
 
 ```bash
 lx-annotate-manage reap_verified_hub_exports \
@@ -617,7 +639,35 @@ or processing histories, writes a durable `cleaning` marker, deletes through
 the audited endoreg-db storage wrapper, clears the local `processed_file`
 reference, and records `cleaned`. It never removes raw media. Processed reports
 remain eligible but are not reaped because they do not yet have an equivalent
-lease boundary.
+lease boundary. A job whose preconditions fail is listed under `blocked_jobs`,
+stays `eligible`, and makes the command exit non-zero after the other jobs ran.
+
+### Scheduled verified reaping
+
+Unless the policy is `retain_processed_media`, Celery beat schedules
+`lx_annotate.reap_verified_local_processed_videos` every 15 minutes on the
+maintenance queue. Each run calls the same `reap_verified_local_processed_videos`
+as the command, with apply, for at most 25 eligible video jobs and the active
+site node as source identity; without an active site node the task fails. A
+blocked job (active lease, receipt mismatch, changed digest) is reported as a
+`hub_export.local_cleanup_blocked` audit event and retried next run without
+stopping the other jobs. Raw media and processed reports are never removed.
+
+A central hub (`ENDOREG_DEPLOYMENT_ROLE=central_hub`) holds the only processed
+master, so this schedule is never registered there. As a hard stop,
+`cleanup_verified_local_processed_video`, the single deletion point used by
+the task and the command, raises `HubExportCleanupForbiddenOnHub` on a hub and
+aborts the whole run.
+
+On the hub side, the endoreg-db reapers do not remove a current master either:
+
+- Generation cleanup deletes only superseded generations. It is blocked while
+  any `VideoFile.processed_file` or storage placement still references that
+  generation.
+- The upload-source and staging reapers refuse paths that a processed file
+  references.
+- Storage rotation and rekey cleanup delete an old copy only after a verified
+  replacement placement exists.
 
 ## Central Hub AI Availability
 
