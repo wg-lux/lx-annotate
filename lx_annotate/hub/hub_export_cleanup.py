@@ -3,6 +3,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 
 from django.conf import settings
+from django.contrib.auth.base_user import AbstractBaseUser
 from django.db import transaction
 from django.db.models.fields.files import FieldFile
 from django.utils import timezone
@@ -10,6 +11,9 @@ from endoreg_db.models import VideoFile
 from endoreg_db.models.media.operation_lease import MediaOperationLease
 from endoreg_db.models.media.video.video_processing import VideoProcessingHistory
 from endoreg_db.services.hub.deployment import hub_mode_enabled
+from endoreg_db.services.runtime.status_writers import (
+    set_outbound_local_cleanup_status,
+)
 from endoreg_db.services.streaming.hls_media import delete_video_hls_artifacts
 from endoreg_db.utils.file_operations import safe_delete_field_file
 from endoreg_db.utils.hashs import get_file_hash
@@ -18,6 +22,81 @@ from lx_dtypes.models.contracts.hub_media_envelope import HubMediaEnvelopeReceip
 
 from ..models import OutboundHubTransferJob
 from .hub_export_audit import emit_hub_export_audit_event
+
+
+def request_local_video_cleanup(
+    *,
+    outbound_job_id: str,
+    requested_by: AbstractBaseUser,
+    allowed_center_ids: frozenset[int] | None,
+) -> None:
+    """Explicitly reclaim all site files after fresh authenticated hub verification."""
+    from endoreg_db.services.hub.transfer_cleanup import cleanup_transferred_video_files
+    from rest_framework.exceptions import PermissionDenied
+
+    from .hub_export_jobs import (
+        get_default_source_node,
+        require_normal_sender_target_hub,
+    )
+    from .hub_export_worker import (
+        fetch_remote_transfer_status,
+        resolve_hub_request_timeout_seconds,
+        resolve_outbound_node_secret,
+    )
+
+    _require_sender_deployment()
+    if not requested_by.is_authenticated:
+        raise PermissionDenied("An authenticated operator is required.")
+    job = OutboundHubTransferJob.objects.select_related(
+        "video_file", "source_center", "target_node"
+    ).get(pk=outbound_job_id)
+    if job.video_file is None:
+        raise ValueError("Only video transfers support local file cleanup.")
+    if allowed_center_ids is not None and (
+        job.source_center_id not in allowed_center_ids
+        or job.video_file.center_id not in allowed_center_ids
+    ):
+        raise PermissionDenied("Video is outside the assigned center scope.")
+    if job.local_files_cleanup_completed_at is not None:
+        return
+    if (
+        job.local_status != job.LocalStatus.COMPLETED
+        or job.remote_transfer_status != "applied"
+    ):
+        raise ValueError("The hub transfer must complete before local cleanup.")
+    source = get_default_source_node()
+    if source is None or source.owning_center != job.source_center:
+        raise ValueError("The active sender does not own this transfer.")
+    if job.target_node_id != require_normal_sender_target_hub().pk:
+        raise ValueError("The transfer target differs from the configured hub.")
+    job.full_clean()
+    receipt = HubMediaEnvelopeReceipt.model_validate(job.envelope_receipt)
+    if receipt.source_node_key != source.node_key:
+        raise ValueError("The receipt identifies another source node.")
+    remote = fetch_remote_transfer_status(
+        outbound_job=job,
+        source_node=source,
+        secret=resolve_outbound_node_secret(source_node_key=source.node_key),
+        request_timeout_s=resolve_hub_request_timeout_seconds(),
+        verify_media=True,
+    )
+    if (
+        remote.get("media_verified") is not True
+        or remote.get("transfer_status") != "applied"
+        or remote.get("id") != job.remote_transfer_id
+        or HubMediaEnvelopeReceipt.model_validate(remote.get("envelope_receipt"))
+        != receipt
+    ):
+        raise ValueError(
+            "The hub did not verify the transferred video; local files were retained."
+        )
+    cleanup_transferred_video_files(outbound_job_id=outbound_job_id, receipt=receipt)
+    emit_hub_export_audit_event(
+        "hub_export.local_files_removed",
+        outbound_job=job,
+        source_node_key=source.node_key,
+        request_user=requested_by,
+    )
 
 
 class HubExportCleanupBlocked(RuntimeError):
@@ -73,27 +152,31 @@ def apply_completed_export_cleanup_policy(
     *,
     source_node_key: str,
 ) -> OutboundHubTransferJob:
-    if (
+    if outbound_job.local_cleanup_status in {
+        outbound_job.LocalCleanupStatus.CLEANING,
+        outbound_job.LocalCleanupStatus.CLEANED,
+    }:
+        return outbound_job
+    eligible = (
         outbound_job.local_cleanup_policy
         == OutboundHubTransferJob.LocalCleanupPolicy.ELIGIBLE_AFTER_VERIFIED_APPLY
-    ):
-        outbound_job.local_cleanup_status = (
-            OutboundHubTransferJob.LocalCleanupStatus.ELIGIBLE
-        )
-        outbound_job.local_cleanup_eligible_at = timezone.now()
-    else:
-        outbound_job.local_cleanup_status = (
-            OutboundHubTransferJob.LocalCleanupStatus.RETAINED
-        )
-        outbound_job.local_cleanup_eligible_at = None
-
-    outbound_job.save(
-        update_fields=[
-            "local_cleanup_status",
-            "local_cleanup_eligible_at",
-            "updated_at",
-        ],
     )
+    with transaction.atomic():
+        # The endoreg-db writer locks the row and applies the native cleanup table.
+        set_outbound_local_cleanup_status(
+            outbound_job,
+            OutboundHubTransferJob.LocalCleanupStatus.ELIGIBLE.value
+            if eligible
+            else OutboundHubTransferJob.LocalCleanupStatus.RETAINED.value,
+        )
+        outbound_job.local_cleanup_eligible_at = timezone.now() if eligible else None
+        outbound_job.save(
+            update_fields=[
+                "local_cleanup_status",
+                "local_cleanup_eligible_at",
+                "updated_at",
+            ],
+        )
     emit_hub_export_audit_event(
         "hub_export.local_cleanup_policy_applied",
         outbound_job=outbound_job,
@@ -251,8 +334,8 @@ def cleanup_verified_local_processed_video(
                 applied=False,
                 storage_object_deleted=False,
             )
-        outbound_job.local_cleanup_status = (
-            OutboundHubTransferJob.LocalCleanupStatus.CLEANING
+        set_outbound_local_cleanup_status(
+            outbound_job, OutboundHubTransferJob.LocalCleanupStatus.CLEANING.value
         )
         outbound_job.save(update_fields=["local_cleanup_status", "updated_at"])
 
@@ -298,8 +381,8 @@ def cleanup_verified_local_processed_video(
         video.processed_file.name = ""
         video.save(update_fields=["processed_file", "date_modified"])
 
-        outbound_job.local_cleanup_status = (
-            OutboundHubTransferJob.LocalCleanupStatus.CLEANED
+        set_outbound_local_cleanup_status(
+            outbound_job, OutboundHubTransferJob.LocalCleanupStatus.CLEANED.value
         )
         outbound_job.local_cleanup_completed_at = timezone.now()
         outbound_job.save(

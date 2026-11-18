@@ -215,10 +215,11 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
 import ReportTemplateFindingEditor from './ReportTemplateFindingEditor.vue'
-import type {
-  ReportTemplateBuilderField,
-  ReportTemplateBuilderFinding,
-  ReportTemplateBuilderSection
+import {
+  MEDICATION_SECTION_MODULE,
+  type ReportTemplateBuilderField,
+  type ReportTemplateBuilderFinding,
+  type ReportTemplateBuilderSection
 } from '@/api/reportTemplateBuilderApi'
 const sections = defineModel<ReportTemplateBuilderSection[]>({ required: true })
 defineProps<{
@@ -258,6 +259,7 @@ const availablePresets = computed(() => {
     { type: 'logo', label: 'Logo' },
     { type: 'patient_info', label: 'Patienteninfo' },
     { type: 'clinic_address', label: 'Klinikadresse' },
+    { type: 'medications', label: 'Medikation' },
     { type: 'findings', label: 'Findings-Section' }
   ].filter(
     (preset) =>
@@ -319,8 +321,26 @@ function createSection(
         { key: 'first_name', label: 'Vorname', source: 'patient', required: false },
         { key: 'last_name', label: 'Nachname', source: 'patient', required: false },
         { key: 'patient_birth_date', label: 'Geburtsdatum', source: 'patient', required: false },
-        { key: 'patient_gender', label: 'Geschlecht', source: 'patient', required: false }
+        { key: 'patient_gender', label: 'Geschlecht', source: 'patient', required: false },
+        {
+          key: 'indication',
+          label: 'Indikation',
+          source: 'patient_examination',
+          required: false
+        }
       ],
+      findings: []
+    }
+  }
+
+  if (sectionType === 'medications') {
+    // References the shared lx_dtypes section; it owns its fields and findings.
+    return {
+      id: uid('section'),
+      sectionType,
+      name: MEDICATION_SECTION_MODULE,
+      description: '',
+      fields: [],
       findings: []
     }
   }
@@ -417,6 +437,9 @@ function sectionDescriptionPlaceholder(section: ReportTemplateBuilderSection): s
   if (section.sectionType === 'patient_info') {
     return 'Optionaler Einführungstext für die Patientensektion'
   }
+  if (section.sectionType === 'medications') {
+    return 'Wird nicht übernommen: Inhalt stammt aus dem gemeinsamen Medikationsabschnitt'
+  }
   return 'Beschreibung der Befundsektion'
 }
 
@@ -434,6 +457,13 @@ function renderSectionPreview(section: ReportTemplateBuilderSection): string {
   }
   if (section.sectionType === 'clinic_address') {
     return section.description || 'Klinikadresse / Briefkopf'
+  }
+  if (section.sectionType === 'medications') {
+    return [
+      '## Medikation',
+      '- Aktuelle Medikation: {{ patient.medications }}',
+      `- Befunde zur Untersuchungsmedikation aus „${MEDICATION_SECTION_MODULE}“`
+    ].join('\n')
   }
   return [
     `## ${section.name || 'Befunde'}`,

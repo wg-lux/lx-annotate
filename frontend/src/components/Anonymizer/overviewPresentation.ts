@@ -1,3 +1,5 @@
+import type { Patient } from '@/types/patient'
+import { media_file_name, patient_display_name } from '@/utils/patientIdentity'
 import type {
   AiPredictionStatus,
   AnonymizationPhase,
@@ -44,27 +46,42 @@ const getDocumentTypeLabel = (documentType?: string | null) => {
   return documentTypeLabels[normalized] || `Dokumenttyp: ${normalized}`
 }
 
-const getPdfPatientLabel = (file: FileItem) => {
-  if (typeof file.pseudoPatientId === 'number') {
-    return `Pseudo-Patient ${String(file.pseudoPatientId)}`
+export const getFileDisplayName = (file: FileItem): string =>
+  media_file_name(file.filename, file.mediaType, file.id)
+
+export const getFilePatientContext = (
+  file: FileItem,
+  files: readonly FileItem[],
+  patient?: Patient
+): string => {
+  if (file.quarantined || file.importOnly) return ''
+  const patient_id = file.pseudoPatientId
+  const parts = [
+    typeof patient_id === 'number'
+      ? `${patient_display_name(patient?.id === patient_id && patient.isRealPerson !== true ? patient : { id: patient_id })} · Patienten-ID: ${String(patient_id)}`
+      : 'Patient noch nicht zugeordnet',
+    typeof file.pseudoExaminationId === 'number'
+      ? `Untersuchung #${String(file.pseudoExaminationId)}`
+      : 'Untersuchung noch nicht zugeordnet',
+    getDocumentTypeLabel(file.documentType)
+  ]
+  if (typeof patient_id === 'number') {
+    const related = files.filter(
+      (other) =>
+        !other.quarantined &&
+        !other.importOnly &&
+        other.pseudoPatientId === patient_id &&
+        !(other.id === file.id && other.mediaType === file.mediaType)
+    )
+    const video_count = related.filter((other) => other.mediaType === 'video').length
+    const report_count = related.filter((other) => other.mediaType === 'pdf').length
+    if (related.length) {
+      parts.push(
+        `Weitere geladene Medien dieses Patienten: ${String(video_count)} Videos, ${String(report_count)} Befunde`
+      )
+    }
   }
-  return ''
-}
-
-export const getFileDisplayName = (file: FileItem) => {
-  if (file.mediaType !== 'pdf' || file.quarantined) {
-    return file.filename
-  }
-
-  const labelParts = [getPdfPatientLabel(file), getDocumentTypeLabel(file.documentType)].filter(
-    Boolean
-  )
-
-  if (labelParts.length > 0) {
-    return labelParts.join(' - ')
-  }
-
-  return file.filename || `PDF-ID: ${String(file.id)}`
+  return parts.filter(Boolean).join(' · ')
 }
 
 export const getFileIdLabel = (file: FileItem) => {

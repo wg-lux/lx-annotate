@@ -1244,7 +1244,8 @@
               "logo",
               "patient_info",
               "clinic_address",
-              "findings"
+              "findings",
+              "medications"
             ],
             "title": "Section Type",
             "type": "string"

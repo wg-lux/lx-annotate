@@ -39,6 +39,7 @@ vi.mock('@/api/reportTemplatesApi', () => ({
 }))
 
 vi.mock('@/api/reportTemplateBuilderApi', () => ({
+  MEDICATION_SECTION_MODULE: 'report_medications',
   buildReportTemplatePackage: hoisted.buildPackage,
   saveReportTemplateDefinition: hoisted.saveDefinition,
   fetchReportTemplateReadiness: hoisted.fetchReadiness,

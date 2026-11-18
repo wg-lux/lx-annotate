@@ -121,12 +121,39 @@ describe('ReportTemplateValidationPanel', () => {
     expect(text).toContain('1 Pflichtangabe(n) fehlen noch')
     expect(text).toContain('1 Vorlagenregel(n) benötigen Ihre Aufmerksamkeit')
     expect(text).toContain('Nachzutragen: size_mm')
-    expect(text).toContain('missing_required_intervention')
+    expect(text).not.toContain('missing_required_intervention')
     expect(text).toContain('zum Befund')
     expect(text).not.toContain('missing_data_requirement')
     expect(wrapper.find('a[href="#finding-esophagus_polyp"]').exists()).toBe(true)
     expect(
       wrapper.get('[data-testid="validation-technical-details"]').attributes('open')
     ).toBeUndefined()
+  })
+  it('uses readable concept labels and keeps rule identifiers out of headings', () => {
+    const result = buildRuntimeResult()
+    result.issues = []
+    const wrapper = mount(ReportTemplateValidationPanel, {
+      props: {
+        result,
+        displayLabels: {
+          esophagus_polyp: 'Ösophaguspolyp',
+          size_mm: 'Größe',
+          lst: 'Wuchsform',
+          biopsy: 'Biopsie'
+        }
+      }
+    })
+    expect(wrapper.text()).toContain('Ösophaguspolyp')
+    expect(wrapper.text()).toContain('Biopsie')
+    expect(wrapper.text()).toContain('Fehlende Pflicht-Klassifikationen: Wuchsform')
+    for (const name of [
+      'esophagus_polyp',
+      'size_mm',
+      'biopsy_required_when_large',
+      'minimum_polyp_documentation',
+      'polyp_has_lst_if_large'
+    ]) {
+      expect(wrapper.text()).not.toContain(name)
+    }
   })
 })

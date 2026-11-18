@@ -74,9 +74,53 @@ compiler appear as clinical choices. An empty result or load error requires an
 explicitly provisioned usable package, rather than a substituted template.
 
 Existing examinations retain their knowledge-base identity. Their template
-selector loads templates within that pinned context; selecting another package
-requires a new examination. Discovery does not change the active terminology
-registry. The read contract is `GET /dtypes-api/terminology/report-templates`;
+selector loads templates within that pinned context. To replace the template or
+resolve a terminology mismatch, use the prominent **Überschreiben** button beside
+**Berichtsvorlage**, select a published template and its exact package/version,
+and confirm **Auswahl übernehmen und überschreiben**. This explicitly updates
+the existing examination's terminology binding; it does not change the registry
+default or historical reports. Cancellation leaves the draft and binding intact.
+The action checks the examination context and draft revision before updating the
+binding. Backend errors remain visible. If preparation fails after the binding
+was saved, the message explicitly reports that partial result; retry preparation
+before continuing. The binding update and draft save use separate API requests.
+
+Template replacement retains the clinical findings (including medication
+findings) and indication selections, while resetting section notes, generated
+text, and the active historical report association. Review the retained entries
+against the new terminology before finalizing. Generated report text includes
+findings outside the template's assigned sections under **Weitere Befunde**, so
+switching templates does not hide those clinical entries.
+
+Selected indications follow the template. A section that declares the canonical
+`indication` field (source `patient_examination`, as the shipped DGVS template
+does) renders them in that section under the field's label. Only a template
+without that field receives the standalone **Indikationen** section. The
+builder's **Patienteninfo** preset includes this field, matching the
+`lx_dtypes` builder default; remove it there to keep the standalone section.
+
+A section with `section_kind: medications` that declares the `medications`
+field (source `patient`, as in the shared `report_medications` package) shows
+the patient's active medication list from the medical-ledger API in the report
+editor and renders it in that section of the generated text, next to the
+section's examination medication findings. The list is read-only context: it
+is not copied into examination findings, and inactive entries are omitted. If
+the ledger cannot be loaded, the editor shows an error with a retry action and
+the generated text omits the list rather than stating that no medication
+exists. Templates without this section do not request the ledger.
+
+In `ReportTemplateBuilderPage`, the **Medikation** section preset adds that
+section once per template. It is a reference to the shared `report_medications`
+section, which owns its field and findings, so the builder offers nothing to
+edit and the package preview adds `report_medications` to the dependencies
+automatically. Saving into an installed module requires that module's
+`config.yaml` to declare the same dependency. The section kind and the builder
+preset both require an `lx-dtypes` release that contains them; an older
+installed release rejects the preset with a visible validation error.
+Separately recorded medical-ledger medication and laboratory rows still follow
+the explicit examination-revision snapshot workflow described above.
+
+Discovery does not change the active terminology registry. The read contract is `GET /dtypes-api/terminology/report-templates`;
 template loading continues to use exact module/version routes.
 
 Standalone study setup documents describe datasets, cohorts and analyses. They

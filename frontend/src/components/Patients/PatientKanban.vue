@@ -48,7 +48,7 @@
             class="patient-heading"
             @click="$emit('select', row.patient)"
           >
-            {{ row.patient.firstName }} {{ row.patient.lastName }} · #{{ row.patient.id }}
+            {{ patient_display_name(row.patient) }} · #{{ row.patient.id }}
           </button>
           <template v-if="row.case">
             <p class="small my-2">Fall {{ row.case.caseId }}</p>
@@ -56,6 +56,18 @@
               {{ row.case.patientExaminations.length }} Untersuchungen ·
               {{ row.case.documents.length }} Dokumente
             </p>
+            <ul
+              v-if="row.case.documents.length"
+              class="small ps-3"
+            >
+              <li
+                v-for="document in row.case.documents"
+                :key="`${document.mediaType}:${document.id}`"
+              >
+                {{ media_file_name(document.fileName, document.mediaType, document.id) }} ·
+                Untersuchung #{{ document.patientExaminationId }}
+              </li>
+            </ul>
             <p
               v-if="row.case.isDeleted"
               class="text-muted"
@@ -102,6 +114,7 @@
 </template>
 
 <script setup lang="ts">
+import { media_file_name, patient_display_name } from '@/utils/patientIdentity'
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
 import { fetchPatientCases, type PatientCase } from '@/api/casesApi'
 import { patientService } from '@/api/patientService'
@@ -125,7 +138,7 @@ let timer: ReturnType<typeof setTimeout> | undefined
 const filteredRows = computed(() => {
   const search = props.searchTerm.trim().toLocaleLowerCase('de')
   return rows.value.filter((row) =>
-    `${row.patient.firstName} ${row.patient.lastName} ${row.patient.email ?? ''} ${String(row.patient.id)} ${row.case?.caseId ?? ''}`
+    `${patient_display_name(row.patient)} ${row.patient.email ?? ''} ${String(row.patient.id)} ${row.case?.caseId ?? ''}`
       .toLocaleLowerCase('de')
       .includes(search)
   )

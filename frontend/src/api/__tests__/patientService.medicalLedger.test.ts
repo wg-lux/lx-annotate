@@ -99,6 +99,38 @@ describe('patientService medical ledger writes', () => {
     await expect(patientService.getPatients()).resolves.toEqual([patient])
   })
 
+  it('loads every patient page through the authorized endpoint only', async () => {
+    const first = { id: 7, firstName: 'Ada', lastName: 'Beispiel' }
+    const second = { ...first, id: 8 }
+    hoisted.axios.get
+      .mockResolvedValueOnce({
+        data: { count: 2, results: [first], next: 'https://untrusted.example/patients/?page=2' }
+      })
+      .mockResolvedValueOnce({ data: { count: 2, results: [second], next: null } })
+    await expect(patientService.getPatients()).resolves.toEqual([first, second])
+    expect(hoisted.axios.get).toHaveBeenNthCalledWith(2, '/endoreg-api/patients/?page=2')
+  })
+
+  it.each(['cycle', 'duplicate', 'incomplete'])(
+    'rejects %s patient pagination',
+    async (failure) => {
+      const patient = { id: 7, firstName: 'Ada', lastName: 'Beispiel' }
+      if (failure === 'incomplete') {
+        hoisted.axios.get.mockResolvedValueOnce({
+          data: { count: 2, results: [patient], next: null }
+        })
+      } else {
+        hoisted.axios.get
+          .mockResolvedValueOnce({ data: { results: [patient], next: '?page=2' } })
+          .mockResolvedValueOnce({
+            data: { results: failure === 'duplicate' ? [patient] : [], next: '?page=2' }
+          })
+      }
+      await expect(patientService.getPatients()).rejects.toThrow(/pagination|incomplete/)
+      expect(hoisted.axios.get.mock.calls.length).toBeLessThanOrEqual(2)
+    }
+  )
+
   it('rejects malformed patient lists instead of treating them as empty', async () => {
     vi.stubEnv('VITE_ENABLE_TEST_LOGS', 'true')
     const consoleError = vi.spyOn(console, 'error').mockImplementation(() => undefined)

@@ -27,7 +27,7 @@
           :key="video.id"
           :value="video.id"
         >
-          📹 {{ video.original_file_name || 'Video Nr. ' + video.id }}
+          📹 {{ video_file_name(video.id) }} · {{ video_patient_context(video.id) }}
           {{ getVideoStatusIndicator(video.id) }}
           | Center: {{ video.centerName || 'Unbekannt' }} | Processor:
           {{ video.processorName || 'Unbekannt' }}
@@ -39,6 +39,21 @@
       >
         {{ noVideosMessage }}
       </small>
+
+      <p
+        v-if="patient_store.error"
+        class="text-warning"
+        role="status"
+      >
+        Patientennamen konnten nicht geladen werden. Die Patienten-ID bleibt sichtbar.
+      </p>
+      <p
+        v-if="selectedVideoId"
+        class="small"
+        data-test="selected-patient-context"
+      >
+        {{ video_file_name(selectedVideoId) }} · {{ video_patient_context(selectedVideoId) }}
+      </p>
 
       <VideoExportDownloads
         v-if="selectedVideoId"
@@ -335,6 +350,9 @@ import type { ExportMessage } from '@/types/exportMessage'
 import { formatTime as formatTimeHelper } from '@/utils/timeHelpers'
 import { useToastStore } from '@/stores/toastStore'
 import { useAnonymizationStore } from '@/stores/anonymizationStore'
+import { usePatientStore } from '@/stores/patientStore'
+import { media_file_name } from '@/utils/patientIdentity'
+import { getFilePatientContext } from '@/components/Anonymizer/overviewPresentation'
 import { createRuntimeLogger } from '@/utils/runtimeLogger'
 import { storeToRefs } from 'pinia'
 import {
@@ -367,6 +385,22 @@ const videoStore = useVideoStore()
 const toast = useToastStore()
 const anonymizationStore = useAnonymizationStore()
 const { overview } = storeToRefs(anonymizationStore)
+const patient_store = usePatientStore()
+const video_overview = (id: number) =>
+  overview.value.find(
+    (file) => file.mediaType === 'video' && file.id === id && !file.importOnly && !file.quarantined
+  )
+const video_file_name = (id: number): string =>
+  media_file_name(video_overview(id)?.filename, 'video', id)
+const video_patient_context = (id: number): string => {
+  const file = video_overview(id)
+  if (!file) return 'Patientenzuordnung nicht verfügbar'
+  return getFilePatientContext(
+    file,
+    overview.value,
+    patient_store.patients.find((patient) => patient.id === file.pseudoPatientId)
+  )
+}
 const getTranslationForLabel = videoStore.getTranslationForLabel
 
 const updatingSegments = ref<Set<number>>(new Set())
@@ -554,6 +588,7 @@ onMounted(async () => {
     }
   }
 
+  await patient_store.fetchPatients()
   await autoSelectInitialVideo()
 })
 const selectedFormat = ref<'csv' | 'json'>('csv')

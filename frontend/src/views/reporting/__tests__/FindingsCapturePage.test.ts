@@ -743,7 +743,7 @@ describe('FindingsCapturePage runtime draft flow', () => {
 
     const finding = wrapper.get('#finding-esophagus_polyp')
     expect(finding.text()).toContain('Polyp size must be recorded.')
-    expect(finding.text()).toContain('Klassifikation "lst" prüfen.')
+    expect(finding.text()).toContain('Klassifikation "LST" prüfen.')
     expect(finding.text()).not.toContain('Unrelated finding issue.')
 
     hoisted.validateRuntime.mockResolvedValue({ ...result, ok: true, classificationValidators: [] })
@@ -753,7 +753,7 @@ describe('FindingsCapturePage runtime draft flow', () => {
     ).trigger('click')
     await flushPromises()
     expect(finding.text()).not.toContain('Polyp size must be recorded.')
-    expect(finding.text()).not.toContain('Klassifikation "lst" prüfen.')
+    expect(finding.text()).not.toContain('Klassifikation "LST" prüfen.')
   })
 
   it('revalidates when indication selections change without editing findings', async () => {

@@ -2,6 +2,7 @@ import { flushPromises, shallowMount } from '@vue/test-utils'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import camelcaseKeys from 'camelcase-keys'
 import { useVideoStore } from '@/stores/videoStore'
+import { usePatientStore } from '@/stores/patientStore'
 import { useAnonymizationStore } from '@/stores/anonymizationStore'
 import ExportAnnotations from '../ExportAnnotations.vue'
 
@@ -40,12 +41,56 @@ function listResponse(row: object) {
 describe('per-video export path boundary', () => {
   beforeEach(() => {
     vi.clearAllMocks()
+    vi.spyOn(usePatientStore(), 'fetchPatients').mockResolvedValue(undefined)
     listResponse(videoRow)
     vi.spyOn(useAnonymizationStore(), 'fetchOverview').mockResolvedValue([])
     vi.stubEnv('VITE_EXPORT_OUTPUT_DIR', '/srv/private/exports')
     vi.stubEnv('VITE_STORAGE_DIR', '/srv/private/storage')
   })
   afterEach(() => vi.unstubAllEnvs())
+
+  it('uses the same filename and patient context as the anonymization overview', async () => {
+    usePatientStore().patients = [
+      { id: 42, firstName: 'Established', lastName: 'Pseudonym', isRealPerson: false }
+    ]
+    useAnonymizationStore().overview = [
+      {
+        id: 7,
+        filename: 'video-7',
+        mediaType: 'video',
+        anonymizationStatus: 'validated',
+        anonymizationPhase: 'validated',
+        aiPredictionStatus: null,
+        annotationStatus: 'validated',
+        createdAt: '',
+        pseudoPatientId: 42,
+        pseudoExaminationId: 61
+      },
+      {
+        id: 8,
+        filename: 'report-8',
+        mediaType: 'pdf',
+        anonymizationStatus: 'validated',
+        anonymizationPhase: 'validated',
+        aiPredictionStatus: null,
+        annotationStatus: '',
+        createdAt: '',
+        pseudoPatientId: 42,
+        pseudoExaminationId: 61
+      }
+    ]
+    listResponse({ ...videoRow, original_file_name: 'different-source-name.mp4' })
+    const wrapper = shallowMount(ExportAnnotations, { props: { videoId: 7 } })
+    await flushPromises()
+    const context = wrapper.get('[data-test="selected-patient-context"]').text()
+    expect(context).toContain('video-7')
+    expect(context).toContain('Established Pseudonym')
+    expect(context).toContain('Patienten-ID: 42')
+    expect(context).toContain('Untersuchung #61')
+    expect(context).toContain('Weitere geladene Medien dieses Patienten: 0 Videos, 1 Befunde')
+    expect(wrapper.text()).not.toContain('different-source-name.mp4')
+    wrapper.unmount()
+  })
 
   it.each(['csv', 'json'])('starts an export job with the run folder for %s', async (format) => {
     api.post.mockResolvedValue({ data: queuedJob('video_7_annotated') })

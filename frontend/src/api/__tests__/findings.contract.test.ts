@@ -134,6 +134,26 @@ describe('findings contract normalization', () => {
     expect(getFindingCatalogLocalizedName(finding, 'en')).toBe('colon_polyp')
   })
 
+  it('preserves available human labels before internal names at every catalog level', () => {
+    const finding = normalizeFinding(
+      findingPayload({
+        nameDe: undefined,
+        name_en: 'Colon polyp',
+        classifications: [
+          classificationPayload({
+            nameDe: undefined,
+            name_en: 'Size',
+            choices: [choicePayload({ nameDe: undefined, name_en: 'Small' })]
+          })
+        ]
+      })
+    )
+    expect(getFindingCatalogLocalizedName(finding, 'de')).toBe('Colon polyp')
+    expect(finding.displayName).toBe('Colon polyp')
+    expect(finding.classifications[0]?.displayName).toBe('Size')
+    expect(finding.classifications[0]?.choices[0]?.displayName).toBe('Small')
+  })
+
   it('retains direct snake_case compatibility for contract-level fixtures', () => {
     const row = normalizePatientFindingRow({
       id: 3,

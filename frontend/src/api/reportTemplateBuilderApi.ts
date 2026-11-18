@@ -34,9 +34,12 @@ export type ReportTemplateBuilderFinding = {
   validator: ReportTemplateBuilderFindingValidator
 }
 
+/** lx_dtypes package and section that own the shared medication section. */
+export const MEDICATION_SECTION_MODULE = 'report_medications'
+
 export type ReportTemplateBuilderSection = {
   id: string
-  sectionType: 'logo' | 'patient_info' | 'clinic_address' | 'findings'
+  sectionType: 'logo' | 'patient_info' | 'clinic_address' | 'findings' | 'medications'
   name: string
   description: string
   fields: ReportTemplateBuilderField[]

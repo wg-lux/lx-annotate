@@ -92,6 +92,33 @@ describe('reporting shell presentation', () => {
 
     expect(getCoreConceptLocalizedName(concept, 'de')).toBe('Koloskopie')
     expect(getCoreConceptLocalizedName(concept, 'en')).toBe('Colonoscopy')
+    expect(
+      getCoreConceptLocalizedName({ name: 'colon_polyp' }, 'de', 'unknown', {
+        name: 'colon_polyp',
+        nameEn: 'Colon polyp'
+      })
+    ).toBe('Colon polyp')
+    expect(
+      getCoreConceptLocalizedName(
+        { name: 'colonoscopy', nameDe: 'colonoscopy', nameEn: 'Colonoscopy' },
+        'de'
+      )
+    ).toBe('Colonoscopy')
     expect(getCoreConceptLocalizedName({ name: 'colonoscopy' }, 'de')).toBe('colonoscopy')
+    expect(
+      getCoreConceptLocalizedName(
+        { name: 'colon_polyp', nameDe: '  ', nameEn: 'Colon polyp' },
+        'de'
+      )
+    ).toBe('Colon polyp')
+    expect(getCoreConceptLocalizedName({ name: 'colon_polyp', displayName: 'Polyp' }, 'de')).toBe(
+      'Polyp'
+    )
+    expect(
+      normalizePatientExaminationOption({
+        id: 3,
+        examination: { name: 'colon_exam', display_name: 'Koloskopie' }
+      })?.label
+    ).toBe('Koloskopie')
   })
 })

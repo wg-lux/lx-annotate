@@ -4,6 +4,7 @@ path: "frontend"
 parent: "../structure.yml"
 summary: "Vue clinical annotation, reporting, administration, and study interfaces."
 responsibilities:
+  - "Share canonical patient labels and safe media filenames across patient management, reporting, anonymization and export; match authorized local IDs only."
   - "Own semantic concept colors centrally in assets/custom-overrides.css; components declare concept kinds."
   - "Render workflows through router, views, components, and Pinia stores."
   - "Keep anonymization acceptance separate from segment review validation."
@@ -113,3 +114,21 @@ files:
   - src/components/StudyAnalysisEditor.test.ts
   - src/components/Export/StudyLedgerExchange.vue
   - src/components/Export/StudyLedgerExchange.test.ts
+  - src/utils/patientIdentity.ts
+  - src/utils/__tests__/patientIdentity.test.ts
+  - src/stores/patientStore.ts
+  - src/stores/__tests__/patientStore.reportingShell.test.ts
+  - src/components/Patients/PatientDashboard.vue
+  - src/components/Patients/PatientDetailView.vue
+  - src/components/Patients/PatientEditForm.vue
+  - src/components/Patients/PatientKanban.vue
+  - src/components/Reporting/ReportingMediaSelection.vue
+  - src/components/Reporting/ReportingMediaPreviewCards.vue
+  - src/components/Reporting/__tests__/ReportingMediaPreviewCards.test.ts
+  - src/views/reporting/ReportingShell.vue
+  - src/views/reporting/__tests__/ReportingShell.mediaPreload.test.ts
+  - src/components/Anonymizer/overviewPresentation.ts
+  - src/components/Anonymizer/AnonymizationOverviewComponent.vue
+  - src/components/Anonymizer/AnonymizationOverviewRow.vue
+  - src/components/Anonymizer/__tests__/AnonymizationOverviewComponent.test.ts
+  - src/components/Patients/__tests__/PatientKanban.test.ts

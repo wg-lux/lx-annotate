@@ -67,28 +67,29 @@ function addValidatorMessages<Validator extends FindingValidator>(
 }
 
 export function groupValidationMessages(
-  validation: ReportTemplateRuntimeValidationResult | null
+  validation: ReportTemplateRuntimeValidationResult | null,
+  label: (name: string) => string = (name) => name
 ): Map<string, string[]> {
   const grouped = new Map<string, Set<string>>()
   addValidatorMessages(
     grouped,
     validation?.findingsValidators ?? [],
-    (validator) => `Regel "${validator.name}" ist offen.`
+    () => 'Die Angaben zu diesem Befund sind noch unvollständig.'
   )
   addValidatorMessages(
     grouped,
     validation?.classificationValidators ?? [],
-    (validator) => `Klassifikation "${validator.classification}" prüfen.`
+    (validator) => `Klassifikation "${label(validator.classification)}" prüfen.`
   )
   addValidatorMessages(
     grouped,
     validation?.interventionValidators ?? [],
-    (validator) => `Intervention "${validator.intervention}" prüfen.`
+    (validator) => `Intervention "${label(validator.intervention)}" prüfen.`
   )
   addValidatorMessages(
     grouped,
     validation?.unitValidators ?? [],
-    (validator) => `Einheit "${validator.unit}" prüfen.`
+    (validator) => `Einheit "${label(validator.unit)}" prüfen.`
   )
   return new Map(Array.from(grouped, ([key, messages]) => [key, Array.from(messages)]))
 }
@@ -104,7 +105,10 @@ export function descriptorLabelsForSections(
     .flatMap((choice) => choice.descriptors)
   return new Map(
     descriptors.flatMap((descriptor) => {
-      const label = language === 'de' ? descriptor.nameDe : descriptor.nameEn
+      const label =
+        language === 'de'
+          ? descriptor.nameDe || descriptor.nameEn
+          : descriptor.nameEn || descriptor.nameDe
       return label ? [[normalizeKnowledgeKey(descriptor.name), label]] : []
     })
   )

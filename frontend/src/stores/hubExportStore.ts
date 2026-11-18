@@ -80,6 +80,7 @@ export interface HubExportItem {
   markedAt: string | null
   outboundJobId: string | null
   outboundStatus: string
+  localFilesRemoved?: boolean
   failureClass?:
     | 'configuration_rejection'
     | 'authorization_denial'

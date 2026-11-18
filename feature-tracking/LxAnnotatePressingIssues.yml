@@ -26,16 +26,23 @@ definition_of_done:
     database migrations do not trigger it; failures propagate to the caller.
   - A periodic maintenance scan uses the backend read-only timeline report and queues candidates individually
     on ffmpeg_media, outside web requests and startup gates.
-  - Each worker reclassifies its video and delegates all writes to the backend timeline backfill; hash
-    verification, writer admission, per-video locking and atomic rollback remain authoritative.
+  - Each worker reclassifies its video and delegates all writes to the backend timeline backfill; authenticated
+    decryption, writer admission, per-video locking and atomic rollback remain authoritative. Timestamp-only
+    recovery reuses imported identity without rehashing; media consumption retains its separate generation-integrity
+    checks.
   - Wholly missing presentation timestamps are recovered from the canonical transcoded anonymized processed
     video when raw media is unavailable. Actual variable-rate timestamps, existing frame identities and
     segment boundaries are preserved; encrypted processed media remains ciphertext at rest.
   - Ready videos and duplicate deliveries do not rewrite coordinates. Blocked videos are reported with
     their reasons and remain untouched; failed applications fail the task and can be reconsidered by a
     later scan without a rapid retry loop.
-  - Tests cover scan dispatch, broker failure, encrypted-media recovery, duplicate delivery, hash-mismatch
-    rollback, wrong keys, tampering, loader failure cleanup, active-writer deferral, changed eligibility,
+  - Partial timeline coordinates reconcile against decoded media without overwriting saved coordinates.
+    Training reads recover missing integer presentation timestamps after raw-media deletion. Conflicting
+    coordinates fail atomically, and nominal frame rate alone never establishes a missing timeline.
+  - Submitted segment ends beyond the canonical terminal boundary resolve to the last persisted presentation
+    timestamp in single and bulk validation; valid ends remain unchanged and collapsed ranges fail.
+  - Tests cover scan dispatch, broker failure, encrypted-media recovery, duplicate delivery, imported-identity
+    reuse, wrong keys, tampering, loader failure cleanup, active-writer deferral, changed eligibility,
     and production queue routing.
   - Production activation requires a published endoreg-db release containing timeline_backfill, an updated
     dependency pin, a reviewed read-only report and observed host worker recovery.
@@ -73,15 +80,19 @@ definition_of_done:
       reference: '.devenv/state/venv/bin/python -m pytest tests/system/test_video_timeline_tasks.py -q:
         25 passed including automatic migration recovery, no-op upgrade idempotence, administrative exclusions,
         schema failure and backfill exit status 3'
-    note: Automatic full default-database migrate invokes the backend backfill with apply after schema
-      success, including no-op upgrades. Backend CommandError failures propagate with exit 3, excluded
-      from LuxNix legacy-history repair. Installed endoreg-db 1.8.2 passed 59 integration/CLI/routing
-      tests and a final 25-test timeline suite including exit status 3. The application hook still needs
-      release in the selected deployed wheel. User reports gc-10 1.7.7 rollout is in progress; read-only
-      inspection during rollout observed prior LX-Annotate 1.7.5 and endoreg-db 1.8.0. Host recovery remains
-      unverified. No production approval.
-    assessed_by: codex-pts-backfill-20261110
-    assessed_at: '2026-11-10T17:12:04.091050Z'
+    - kind: test
+      reference: '2026-11-17: PYTHONPATH=/home/admin/endoreg-db:. .devenv/state/venv/bin/python -m pytest
+        tests/api/test_central_hub_training_access.py tests/system/test_video_timeline_tasks.py tests/views/video/test_video_timeline.py
+        tests/views/video/test_segments_crud.py tests/system/test_production_celery_routing.py -q: 85
+        passed. Scoped Ruff, structure lint and diff checks passed.'
+    note: Local source recovery now fills missing seconds, integer presentation timestamps, source evidence
+      and canonical history when decoded media agrees with saved coordinates. Training reads use the same
+      service. Single and bulk validation clamp submitted overlong ends to the last persisted presentation
+      timestamp; valid terminal ends remain unchanged and collapsed ranges fail. Verification uses /home/admin/endoreg-db
+      through PYTHONPATH. Installed endoreg-db remains unchanged; a backend release and host acceptance
+      are still required. No production approval.
+    assessed_by: codex-timeline-20261117
+    assessed_at: '2026-11-17T09:04:05.532201Z'
 - id: empty_watcher_scan_cost_and_recovery
   category: operations
   title: Empty watcher scans avoid expensive initialization without losing intake or recovery

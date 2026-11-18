@@ -22,6 +22,7 @@ function deferred<T>() {
 
 const hoisted = vi.hoisted(() => {
   let flowFixture: ReturnType<typeof buildFlowStore> | undefined
+  const sectionKind: { current: 'findings' | 'medications' } = { current: 'findings' }
   return {
     flowRef: {
       get current(): ReturnType<typeof buildFlowStore> {
@@ -35,6 +36,15 @@ const hoisted = vi.hoisted(() => {
       }
     },
     debugRef: { current: false },
+    sectionKind,
+    sectionFields: {
+      current: [] as Array<{
+        key: string
+        required: boolean
+        label: string | null
+        source: 'patient' | 'patient_examination' | 'history' | null
+      }>
+    },
     axiosApi: {
       get: vi.fn(),
       post: vi.fn<
@@ -89,7 +99,8 @@ vi.mock('@/composables/useDebug', () => ({
 vi.mock('@/api/axiosInstance', () => ({
   default: hoisted.axiosApi,
   dtypesApi: (path: string) => path,
-  r: (path: string) => path
+  r: (path: string) => path,
+  silentRequestConfig: (config: object = {}) => config
 }))
 
 vi.mock('@/api/knowledgeBaseGraphApi', () => ({
@@ -153,6 +164,8 @@ vi.mock('@/composables/reporting/useReportTemplates', () => ({
         position: 0,
         title: 'Examination Baseline',
         subtitle: 'Initial findings',
+        sectionKind: hoisted.sectionKind.current,
+        fields: hoisted.sectionFields.current,
         findings: [
           {
             finding: 'esophagus_polyp',
@@ -195,7 +208,10 @@ function buildFlowStore() {
     activeReportId: null as number | null,
     reportTextMode: 'generated',
     renderedReportText: '',
-    indications: [{ examinationIndicationId: null, indicationChoiceId: null }],
+    indications: [{ examinationIndicationId: null, indicationChoiceId: null }] as Array<{
+      examinationIndicationId: number | null
+      indicationChoiceId: number | null
+    }>,
     templateSectionDrafts,
     currentRuntimeDraft: {
       draftId: 'draft_42',
@@ -316,6 +332,8 @@ describe('ReportEditorPage draft-driven workflow', () => {
   beforeEach(() => {
     vi.clearAllMocks()
     hoisted.debugRef.current = false
+    hoisted.sectionFields.current = []
+    hoisted.sectionKind.current = 'findings'
     hoisted.flowRef.current = buildFlowStore()
     hoisted.router.go.mockReset()
     hoisted.templateControls.selectTemplateByName.mockResolvedValue({
@@ -477,6 +495,166 @@ describe('ReportEditorPage draft-driven workflow', () => {
     expect(wrapper.find('[data-concept-kind="examination"]').exists()).toBe(true)
     expect(wrapper.find('[data-concept-kind="finding"]').exists()).toBe(true)
     expect(wrapper.find('[data-concept-kind="classification"]').exists()).toBe(true)
+  })
+
+  it('includes selected indications and medication findings outside template sections in report text', async () => {
+    const flow = hoisted.flowRef.current
+    flow.indications = [{ examinationIndicationId: 7, indicationChoiceId: 88 }]
+    flow.currentRuntimeDraft.payload.patientFindings.push({
+      localId: 'medication-1',
+      finding: 'medication_administration',
+      classificationChoices: [],
+      interventions: []
+    })
+    const defaultGet = hoisted.axiosApi.get.getMockImplementation()
+    hoisted.axiosApi.get.mockImplementation((url: string, ...args: unknown[]) => {
+      if (url === 'examinations/9/indications/')
+        return Promise.resolve({
+          data: {
+            examination_indications: [{ id: 7, name_de: 'Vorsorge' }],
+            indication_choices: [{ id: 88, examination_indication_id: 7, name_de: 'Routine' }]
+          }
+        })
+      return defaultGet?.(url, ...args) as unknown
+    })
+    const wrapper = mountPage()
+    await flushPromises()
+    const save = requireDefined(
+      wrapper.findAll('button').find((button) => button.text().includes('Entwurf speichern')),
+      'save draft'
+    )
+    await save.trigger('click')
+    await flushPromises()
+    const submission = hoisted.axiosApi.post.mock.calls[0][1]
+    expect(submission.renderedText).toContain('## Indikationen')
+    expect(submission.renderedText).toContain('Vorsorge: Routine')
+    expect(submission.renderedText).toContain('Ösophaguspolyp')
+    expect(submission.renderedText).toContain('## Weitere Befunde')
+    expect(submission.renderedText).toContain('medication_administration')
+    expect(submission.indications).toEqual([{ examinationIndicationId: 7, indicationChoiceId: 88 }])
+    expect(submission.findings).toContainEqual({
+      finding: 'medication_administration',
+      classifications: [],
+      interventions: []
+    })
+  })
+
+  it('places indications in the template section that declares the indication field', async () => {
+    hoisted.sectionFields.current = [
+      {
+        key: 'indication',
+        label: 'Untersuchungsindikation',
+        required: true,
+        source: 'patient_examination'
+      }
+    ]
+    hoisted.flowRef.current.indications = [{ examinationIndicationId: 7, indicationChoiceId: 88 }]
+    const defaultGet = hoisted.axiosApi.get.getMockImplementation()
+    hoisted.axiosApi.get.mockImplementation((url: string, ...args: unknown[]) => {
+      if (url === 'examinations/9/indications/')
+        return Promise.resolve({
+          data: {
+            examination_indications: [{ id: 7, name_de: 'Vorsorge' }],
+            indication_choices: [{ id: 88, examination_indication_id: 7, name_de: 'Routine' }]
+          }
+        })
+      return defaultGet?.(url, ...args) as unknown
+    })
+    const wrapper = mountPage()
+    await flushPromises()
+    const save = requireDefined(
+      wrapper.findAll('button').find((button) => button.text().includes('Entwurf speichern')),
+      'save draft'
+    )
+    await save.trigger('click')
+    await flushPromises()
+    const text = hoisted.axiosApi.post.mock.calls[0][1].renderedText
+    expect(text).not.toContain('## Indikationen')
+    expect(text).toContain(
+      '## Examination Baseline\n\nUntersuchungsindikation:\n- Vorsorge: Routine'
+    )
+  })
+
+  function declareMedicationSection() {
+    hoisted.sectionKind.current = 'medications'
+    hoisted.sectionFields.current = [
+      { key: 'medications', label: 'Aktuelle Medikation', required: false, source: 'patient' }
+    ]
+  }
+
+  async function savedReportText(wrapper: ReturnType<typeof mountPage>): Promise<string> {
+    const save = requireDefined(
+      wrapper.findAll('button').find((button) => button.text().includes('Entwurf speichern')),
+      'save draft'
+    )
+    await save.trigger('click')
+    await flushPromises()
+    return hoisted.axiosApi.post.mock.calls[0][1].renderedText
+  }
+
+  it('renders active patient medications in the template medications section', async () => {
+    declareMedicationSection()
+    const defaultGet = hoisted.axiosApi.get.getMockImplementation()
+    hoisted.axiosApi.get.mockImplementation((url: string, ...args: unknown[]) => {
+      if (url === 'patients/7/medical-ledger/')
+        return Promise.resolve({
+          data: {
+            medications: [
+              {
+                uuid: 'm1',
+                medication: 'apixaban',
+                medicationIndication: 'Vorhofflimmern',
+                intakeTimes: ['morgens', 'abends'],
+                unit: 'mg',
+                dosage: 5,
+                active: true
+              },
+              {
+                uuid: 'm2',
+                medication: 'ibuprofen',
+                medicationIndication: null,
+                intakeTimes: [],
+                unit: 'mg',
+                dosage: 400,
+                active: false
+              }
+            ]
+          }
+        })
+      return defaultGet?.(url, ...args) as unknown
+    })
+    const wrapper = mountPage()
+    await flushPromises()
+    expect(wrapper.find('[data-testid="section-patient-medications"]').text()).toContain('apixaban')
+    const text = await savedReportText(wrapper)
+    expect(text).toContain(
+      'Aktuelle Medikation:\n- apixaban: 5 mg · morgens, abends (Vorhofflimmern)'
+    )
+    expect(text).not.toContain('ibuprofen')
+  })
+
+  it('reports a failed medication list load instead of an empty list', async () => {
+    declareMedicationSection()
+    const defaultGet = hoisted.axiosApi.get.getMockImplementation()
+    hoisted.axiosApi.get.mockImplementation((url: string, ...args: unknown[]) => {
+      if (url === 'patients/7/medical-ledger/') return Promise.reject(new Error('ledger down'))
+      return defaultGet?.(url, ...args) as unknown
+    })
+    const wrapper = mountPage()
+    await flushPromises()
+    const panel = wrapper.find('[data-testid="section-patient-medications"]')
+    expect(panel.find('[role="alert"]').text()).toContain(
+      'Der Berichtstext enthält die Medikationsliste'
+    )
+    expect(panel.text()).not.toContain('Keine aktive Medikation')
+  })
+
+  it('does not request the medical ledger for templates without a medications section', async () => {
+    mountPage()
+    await flushPromises()
+    expect(
+      hoisted.axiosApi.get.mock.calls.some(([url]) => String(url).includes('medical-ledger'))
+    ).toBe(false)
   })
 
   it('explains unavailable template indications when the catalog request fails', async () => {
@@ -728,7 +906,7 @@ describe('ReportEditorPage draft-driven workflow', () => {
     expect(wrapper.text()).not.toContain('stabile Bezeichner')
   })
 
-  it('uses stable names and reports genuinely missing English catalog labels', async () => {
+  it('uses available German labels and reports missing English catalog labels', async () => {
     hoisted.flowRef.current.selectedReportLanguage = 'en'
     const graphImplementation =
       hoisted.knowledgeBaseGraphApi.fetchExaminationReportingContext.getMockImplementation()
@@ -754,7 +932,8 @@ describe('ReportEditorPage draft-driven workflow', () => {
     const wrapper = mountPage()
     await flushPromises()
 
-    expect(wrapper.text()).toContain('esophagus_polyp: size_mm: size_mm')
+    expect(wrapper.text()).toContain('Ösophaguspolyp: Größe: Millimeter')
+    expect(wrapper.text()).not.toContain('esophagus_polyp: size_mm: size_mm')
     expect(wrapper.text()).toContain('Für 3 Katalogeinträge fehlen englische Bezeichnungen')
   })
 

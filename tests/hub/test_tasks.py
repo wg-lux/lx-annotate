@@ -10,6 +10,7 @@ from django.conf import settings
 from django.test import override_settings
 
 from lx_annotate import tasks
+from lx_annotate.models import OutboundHubTransferJob
 
 
 def _current_task(task):
@@ -114,23 +115,64 @@ def test_task_module_defers_hub_job_imports_until_execution() -> None:
     assert not any(module.startswith("hub.") for module in imported_modules)
 
 
-def test_run_outbound_hub_transfer_task_delegates_and_returns_small_result() -> None:
+@pytest.mark.parametrize(
+    ("status", "failure_class", "retry_count"),
+    [
+        ("completed", "", 0),
+        ("failed", "configuration_rejection", 1),
+        ("failed", "authorization_denial", 1),
+        ("failed", "integrity_inconsistency", 1),
+        ("failed", "transient_retry", 5),
+        ("failed", "", 5),
+    ],
+)
+@override_settings(LX_ANNOTATE_HUB_EXPORT_MAX_RETRIES=5)
+def test_run_outbound_hub_transfer_task_delegates_and_returns_small_result(
+    status: str, failure_class: str, retry_count: int
+) -> None:
     with patch(
         "lx_annotate.hub.hub_export_worker.run_outbound_transfer_job",
+        return_value=OutboundHubTransferJob(
+            local_status=status,
+            failure_class=failure_class,
+            retry_count=retry_count,
+            last_error=(
+                "Hub transfer registration failed: timeout"
+                if status == "failed"
+                else ""
+            ),
+        ),
     ) as runner:
-        result = tasks.run_outbound_hub_transfer_job_task.run("123", "456")
+        with patch.object(
+            _current_task(tasks.run_outbound_hub_transfer_job_task), "retry"
+        ) as retry:
+            result = tasks.run_outbound_hub_transfer_job_task.run("123", "456")
 
     assert result is True
+    retry.assert_not_called()
     runner.assert_called_once_with(
         outbound_job_id="123",
         source_node_key="456",
     )
 
 
-def test_run_outbound_hub_transfer_task_surfaces_retryable_failure_to_celery() -> None:
-    retryable_result = SimpleNamespace(
-        retry_count=1,
-        last_error="Hub transfer registration failed: timeout",
+@pytest.mark.parametrize(
+    ("failure_class", "message"),
+    [
+        ("", "Hub transfer registration failed: timeout"),
+        ("transient_retry", "localized network failure"),
+    ],
+)
+@pytest.mark.parametrize("retry_count", [1, 4])
+@override_settings(LX_ANNOTATE_HUB_EXPORT_MAX_RETRIES=5)
+def test_run_outbound_hub_transfer_task_surfaces_retryable_failure_to_celery(
+    failure_class: str, message: str, retry_count: int
+) -> None:
+    retryable_result = OutboundHubTransferJob(
+        local_status="failed",
+        failure_class=failure_class,
+        retry_count=retry_count,
+        last_error=message,
     )
     current_task = _current_task(tasks.run_outbound_hub_transfer_job_task)
     with (
@@ -149,6 +191,8 @@ def test_run_outbound_hub_transfer_task_surfaces_retryable_failure_to_celery() -
 
     retry.assert_called_once()
     assert retry.call_args.kwargs["max_retries"] == 5
+    assert retry.call_args.kwargs["countdown"] == 30 * 2 ** (retry_count - 1)
+    assert str(retry.call_args.kwargs["exc"]) == message
 
 
 def test_reconcile_outbound_hub_transfer_task_delegates() -> None:

@@ -60,6 +60,21 @@ beforeEach(() => {
 })
 
 describe('patient report and video history', () => {
+  it('uses the linked PDF filename rather than the independent full-report ID', () => {
+    const data = payload()
+    data.availableMedia = [
+      { ...report, rawPdfId: 12, fileName: 'report-99.pdf' },
+      video,
+      olderReport
+    ]
+    useReportingFlowStore().setMediaPreload(data)
+    const wrapper = mount(ReportingMediaPreviewCards)
+    expect(wrapper.get('[data-testid="patient-report-select"]').text()).toContain('report-12 ·')
+    expect(wrapper.get('[data-testid="patient-report-select"]').text()).toContain(
+      'full-report-98 ·'
+    )
+    expect(wrapper.get('[data-testid="patient-video-select"]').text()).toContain('video-34 ·')
+  })
   it('shows the entire report text without requiring or inventing a PDF', () => {
     const wrapper = mount(ReportingMediaPreviewCards)
     expect(wrapper.get('.report-text-preview').text()).toBe(report.anonymizedText?.trim())

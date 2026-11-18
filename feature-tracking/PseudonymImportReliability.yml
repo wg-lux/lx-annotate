@@ -133,3 +133,39 @@ definition_of_done:
         Application tests: 3 passed against each backend. Both tracker validations passed.'
     assessed_by: codex-pseudonym-reliability-20260910
     assessed_at: '2026-09-10T08:06:31.380185Z'
+- id: cross_view_identity
+  category: functionality
+  title: Patient and media labels stay consistent across clinical views
+  acceptance:
+  - Patient management, reporting, anonymization overview and export use the persisted pseudonymous patient
+    name and authorized local patient identity consistently.
+  - Identity hashes remain backend-only; names and filenames never serve as matching keys.
+  - Media filenames remain visible independently of patient labels and use a shared display rule without
+    exposing raw storage paths.
+  - Existing examination and media relationships remain visible without inferring follow-up or report
+    linkage from a matching display name.
+  required: true
+  verification:
+    kind: manual
+    instructions: Run frontend type checks and focused patient, reporting, anonymization and export regression
+      tests, including conflicting metadata labels and missing identity.
+    timeout_seconds: 600
+  assessment:
+    status: verified
+    evidence:
+    - kind: command
+      reference: 'Backend Pyright: 0 errors, 2 existing warnings. Focused patient identity and report-name
+        reuse pytest: 9 passed, 2 warnings. Overview/export and Export wrapper Vitest: 145 passed.'
+    - kind: command
+      reference: 'Frontend source type-check (vue-tsc and repository ESLint): passed. Patient/reporting
+        regression suites: 117 passed; final ReportingShell shared identity extraction: 78 passed. Overview/export
+        and Export wrapper: 145 passed. Both repository structure validators and git diff --check passed.'
+    - kind: review
+      reference: Independent backend audit confirmed center-scoped patient-hash reuse and canonical local
+        patient ID mapping. UI retains explicit loaded-media counts, resolves full reports through raw
+        PDF IDs, and namespaces independent text reports. No identity hashes, persisted matching, export
+        bytes or patient data changed.
+    note: Cross-view source behavior verified. No deployment, production browser acceptance or legacy
+      patient-data reconciliation performed; existing runtime_rollout readiness gate remains blocked.
+    assessed_by: codex-reporting-identity-20261118
+    assessed_at: '2026-11-18T10:39:49.453018Z'

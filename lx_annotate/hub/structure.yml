@@ -4,18 +4,21 @@ path: "lx_annotate/hub"
 parent: "../structure.yml"
 summary: "Outbound hub export and storage orchestration with typed transfer envelopes and job lifecycle."
 responsibilities:
-  - "Validate export eligibility and prepare version 5 payloads with persistent patient and examination UUIDs; identity hashes stay local."
+  - "Validate export eligibility and prepare version 7 payloads with hub-scoped patient and examination pseudonyms; source UUIDs and identity hashes stay local."
   - "Coordinate transfer workers, receipts, reconciliation, and cleanup."
+  - "Keep acknowledgement identity and receipt validation in hub_export_status.py."
+  - "Apply every local_status/failure_class change as a Rust hub_transfer_event through endoreg_db.services.hub.outbound_transfer_state, which locks the row before deciding; no module assigns status directly."
 boundaries:
   - "Raw media export, source identity hashes and master-key transmission are prohibited."
   - "Required mTLS must fail closed; shared secrets only authenticate requests."
+  - "Presentation timestamps and rational time bases define video coordinates; endoreg_db delegates electrical clock mapping to lx-dtypes."
 entrypoints:
   - name: "contracts"
     file: "hub_export_contracts.py"
     purpose: "Typed export requests and resource kinds"
   - name: "worker"
     file: "hub_export_worker.py"
-    purpose: "Execute export jobs"
+    purpose: "Execute export jobs; persist preparation lease/probe failures through native failure transitions."
   - name: "envelope"
     file: "hub_export_envelope.py"
     purpose: "Encrypted transfer envelope integration"
@@ -24,7 +27,7 @@ entrypoints:
     purpose: "Stage videos attributed to their approver after the endoreg-db ready-for-export commit"
   - name: "cleanup"
     file: "hub_export_cleanup.py"
-    purpose: "Verified local processed-video reaping after hub apply, manual and policy-gated scheduled"
+    purpose: "Processed-video reaping and explicit complete local file reclamation after fresh hub verification"
 dependencies:
   internal: ["lx_annotate"]
   external: ["Pydantic","endoreg-db","lx-dtypes","mTLS"]
@@ -36,8 +39,12 @@ contracts:
     doc: "../../docs/guides/hub-storage-load-balancing.md"
 tests:
   directory: "../../tests/hub"
-  command: "python -m pytest tests/hub/test_hub_export_payloads.py -q"
+  command: "python -m pytest tests/hub/test_hub_export_payloads.py tests/hub/test_hub_export_worker.py tests/hub/test_hub_export_reconciliation.py tests/hub/test_hub_export_cleanup.py tests/hub/test_hub_export_api.py tests/hub/test_hub_export_concurrency.py -q"
 
 files:
+  - hub_export_status.py
+  - hub_export_worker.py
+  - hub_export_reconciliation.py
+  - hub_export_jobs.py
   - study_transfer.py
   - hub_export_recovery.py

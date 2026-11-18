@@ -36,7 +36,7 @@ export type ReportTemplateSection = {
   titleDe: string
   titleEn: string
   position: number
-  sectionKind: 'findings' | 'patient_data' | 'history'
+  sectionKind: 'findings' | 'patient_data' | 'history' | 'medications'
   fields: ReportTemplateSectionField[]
   types: string[]
   findings: ReportTemplateFinding[]
@@ -209,6 +209,8 @@ export type ReportTemplateSectionBlock = {
   position: number
   title: string
   subtitle: string
+  sectionKind: ReportTemplateSection['sectionKind']
+  fields: ReportTemplateSectionField[]
   findings: ReportTemplateFinding[]
   requiredFindingsCount: number
   optionalFindingsCount: number

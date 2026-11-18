@@ -9,6 +9,11 @@ from django.db.models import QuerySet
 from django.utils import timezone
 from endoreg_db.models import Center, NetworkNode, RawPdfFile, VideoFile
 from endoreg_db.models.state.video_segment_validation import SegmentAnnotationStatus
+from endoreg_db.services.hub.outbound_transfer_state import (
+    TRANSITION_FIELDS,
+    apply_outbound_transfer_event,
+)
+from endoreg_db.utils.rust_backend import HubTransferEvent
 from rest_framework.exceptions import PermissionDenied
 
 from ..models import OutboundHubTransferJob
@@ -26,6 +31,7 @@ from .hub_export_contracts import (
     HubExportRetryResult,
     HubFileSyncSummary,
     HubProcessedFile,
+    HubRecoveryAssessment,
     HubSyncDuplicate,
     HubSyncRejection,
 )
@@ -363,6 +369,7 @@ def _job_overview_fields(
         "marked_at": job.marked_at.isoformat() if job is not None else None,
         "outbound_job_id": str(job.pk) if job is not None else None,
         "outbound_status": job.local_status if job is not None else "",
+        "local_files_removed": bool(job and job.local_files_cleanup_completed_at),
         "failure_class": job.failure_class
         if job is not None and job.failure_class
         else None,
@@ -449,7 +456,7 @@ def _append_sync_outcomes(
     rejections: list[HubSyncRejection],
     duplicates: list[HubSyncDuplicate],
 ) -> None:
-    if not eligible:
+    if not eligible and not (job and job.local_files_cleanup_completed_at):
         rejections.append(
             HubSyncRejection(
                 resource_kind=resource_kind,
@@ -632,6 +639,13 @@ def _collect_video_overview(
                 else "processed media integrity lost"
             )
         video_job = jobs_by_key.get(("video", video_id))
+        if video_job and video_job.local_files_cleanup_completed_at:
+            recovery = HubRecoveryAssessment(
+                blockers=[],
+                allowed_actions=[],
+                completed_current_artifact=True,
+            )
+            blocked_reason = ""
         marked_for_upload = video_job is not None
         source_center_key = video.center.center_key if video.center else None
         filename = video.original_file_name or video.raw_video_hash
@@ -1124,18 +1138,12 @@ def _queue_failed_job_for_operator_retry(
             or "Transfer payload is still invalid. Review the protected logs before retrying."
         ) from exc
 
-    job.local_status = OutboundHubTransferJob.LocalStatus.QUEUED
-    job.failure_class = OutboundHubTransferJob.FailureClass.NO_FAILURE
+    if not apply_outbound_transfer_event(job, HubTransferEvent.OPERATOR_RETRY):
+        raise ValueError("Only failed hub transfer jobs can be retried.")
     job.last_error = ""
     job.queued_at = timezone.now()
     job.save(
-        update_fields=[
-            "local_status",
-            "failure_class",
-            "last_error",
-            "queued_at",
-            "updated_at",
-        ],
+        update_fields=[*TRANSITION_FIELDS, "last_error", "queued_at", "updated_at"],
     )
     emit_hub_export_audit_event(
         "hub_export.operator_retry_queued",
@@ -1194,6 +1202,18 @@ def retry_failed_outbound_job(
     if job.target_node_id != active_target.pk:
         raise ValueError(
             "The failed hub transfer target does not match the configured central hub.",
+        )
+    if job.local_status in {
+        job.LocalStatus.QUEUED,
+        job.LocalStatus.REGISTERING,
+        job.LocalStatus.AWAITING_MEDIA,
+        job.LocalStatus.UPLOADING,
+        job.LocalStatus.COMPLETED,
+    }:
+        return HubExportRetryResult(
+            outbound_job_id=str(job.pk),
+            transfer_key=job.transfer_key,
+            local_status=job.local_status,
         )
     return _queue_failed_job_for_operator_retry(
         job=job,

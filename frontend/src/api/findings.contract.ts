@@ -1,5 +1,6 @@
 import {
   getCoreConceptDisplayName,
+  getCoreConceptLocalizedName,
   type ClassificationChoiceCore,
   type ClassificationCore,
   type FindingCore
@@ -268,7 +269,18 @@ export const normalizeFindingChoice = (input: unknown, path = 'findingChoice'): 
     name,
     nameDe,
     nameEn,
-    displayName: nameDe ?? name,
+    displayName: getCoreConceptLocalizedName(
+      {
+        name,
+        nameDe,
+        nameEn,
+        displayName: optionalName(
+          readKey(source, 'displayName', 'display_name'),
+          `${path}.displayName`
+        )
+      },
+      'de'
+    ),
     description: optionalString(
       readKey(source, 'description', 'description'),
       `${path}.description`
@@ -298,7 +310,18 @@ export const normalizeFindingClassification = (
     name,
     nameDe,
     nameEn,
-    displayName: nameDe ?? name,
+    displayName: getCoreConceptLocalizedName(
+      {
+        name,
+        nameDe,
+        nameEn,
+        displayName: optionalName(
+          readKey(source, 'displayName', 'display_name'),
+          `${path}.displayName`
+        )
+      },
+      'de'
+    ),
     description: optionalString(
       readKey(source, 'description', 'description'),
       `${path}.description`
@@ -374,7 +397,18 @@ export const normalizeFinding = (input: unknown, path = 'finding'): Finding => {
     name,
     nameDe,
     nameEn,
-    displayName: nameDe ?? name,
+    displayName: getCoreConceptLocalizedName(
+      {
+        name,
+        nameDe,
+        nameEn,
+        displayName: optionalName(
+          readKey(source, 'displayName', 'display_name'),
+          `${path}.displayName`
+        )
+      },
+      'de'
+    ),
     description:
       optionalString(readKey(source, 'description', 'description'), `${path}.description`) ?? '',
     examinations: optionalStringArray(
@@ -540,12 +574,13 @@ type LocalizedFindingCatalogEntry = {
   name: string
   nameDe?: string
   nameEn?: string
+  displayName?: string
 }
 
 export const getFindingCatalogLocalizedName = (
   entry: LocalizedFindingCatalogEntry,
   language: 'de' | 'en'
-): string => (language === 'de' ? entry.nameDe : entry.nameEn) || entry.name
+): string => getCoreConceptLocalizedName(entry, language)
 
 export const getClassificationDisplayName = (
   classification: Pick<FindingClassification, 'name' | 'nameDe' | 'displayName'> | null | undefined

@@ -198,6 +198,23 @@ function validatePseudonymOptionalFields(data: GeneratePseudonymResponse): void 
   }
 }
 
+function next_patient_page(data: unknown, endpoint: string, loaded: number): string | null {
+  if (!isRecord(data)) return null
+  const next: unknown = data.next
+  if (next === undefined || next === null) {
+    if (typeof data.count === 'number' && data.count !== loaded) {
+      throw new TypeError('Patient list is incomplete')
+    }
+    return null
+  }
+  if (typeof next !== 'string') throw new TypeError('Invalid patient pagination link')
+  // Only the pagination query is followed through the authorized patient endpoint.
+  // Never send credentials to an origin or resource supplied by a response.
+  const query = new URL(next, window.location.origin).search
+  if (!query) throw new TypeError('Patient pagination parameters missing')
+  return `${endpoint}${query}`
+}
+
 function isString(value: unknown): value is string {
   return typeof value === 'string'
 }
@@ -434,10 +451,25 @@ export const patientService = {
 
   async getPatients(): Promise<Patient[]> {
     try {
-      const response: AxiosResponse<unknown> = await axiosInstance.get(
-        r(endpoints.patient.patients)
-      )
-      return requirePatientList(response.data)
+      const endpoint = r(endpoints.patient.patients)
+      let request_url: string | null = endpoint
+      const visited = new Set<string>()
+      const patients: Patient[] = []
+      const patient_ids = new Set<number>()
+      while (request_url) {
+        if (visited.has(request_url)) throw new TypeError('Patient pagination cycle')
+        visited.add(request_url)
+        const response: AxiosResponse<unknown> = await axiosInstance.get(request_url)
+        for (const patient of requirePatientList(response.data)) {
+          if (patient.id !== undefined) {
+            if (patient_ids.has(patient.id)) throw new TypeError('Duplicate patient in pagination')
+            patient_ids.add(patient.id)
+          }
+          patients.push(patient)
+        }
+        request_url = next_patient_page(response.data, endpoint, patients.length)
+      }
+      return patients
     } catch (error) {
       logger.error('patient-list-request-failed', error, {
         operation: 'list',

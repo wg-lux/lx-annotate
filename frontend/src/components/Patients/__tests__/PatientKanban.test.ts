@@ -50,6 +50,40 @@ afterEach(() => {
 })
 
 describe('backend case board', () => {
+  it('shows canonical names and linked filenames across follow-up cases', async () => {
+    api.patients.mockResolvedValue([
+      { ...patient, pseudonymFirstName: 'Stale', pseudonymLastName: 'Alias' }
+    ])
+    api.cases.mockResolvedValue([
+      {
+        ...activeCase,
+        documents: [
+          {
+            id: 12,
+            mediaType: 'pdf',
+            patientExaminationId: 20,
+            occurrenceAt: '',
+            fileName: 'report-12.pdf'
+          },
+          {
+            id: 13,
+            mediaType: 'video',
+            patientExaminationId: 20,
+            occurrenceAt: '',
+            fileName: 'video-13'
+          }
+        ]
+      }
+    ])
+    const wrapper = mountBoard()
+    await flushPromises()
+    expect(wrapper.get('.patient-heading').text()).toContain('Test Patient')
+    expect(wrapper.text()).not.toContain('Stale Alias')
+    expect(wrapper.text()).toContain('report-12 · Untersuchung #20')
+    expect(wrapper.text()).toContain('video-13 · Untersuchung #20')
+    await wrapper.setProps({ searchTerm: 'Test Patient' })
+    expect(wrapper.findAll('[data-patient-id="7"]')).toHaveLength(1)
+  })
   it('keeps separate active and closed cases for the same patient and navigates with exact case identity', async () => {
     api.cases.mockResolvedValue([
       activeCase,

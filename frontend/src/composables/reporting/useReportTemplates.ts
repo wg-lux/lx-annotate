@@ -36,6 +36,8 @@ function normalizeSections(
         position: section.position,
         title: getReportTemplateSectionDisplayName(section, language),
         subtitle: `${String(findings.length)} Befunde · ${String(requiredFindingsCount)} erforderlich`,
+        sectionKind: section.sectionKind,
+        fields: Array.isArray(section.fields) ? section.fields : [],
         findings,
         requiredFindingsCount,
         optionalFindingsCount,

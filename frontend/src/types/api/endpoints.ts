@@ -98,6 +98,7 @@ export const endpoints = {
   },
 
   hubExport: {
+    cleanupLocalFiles: (job_id: string) => `media/videos/hub-transfers/${job_id}/local-files/`,
     restartCleanup: (id: number) => `hub-export/videos/${String(id)}/restart-cleanup/`,
     preflight: (id: number) => `hub-export/videos/${String(id)}/preflight/`,
     inspectRecovery: (id: number) => `hub-export/videos/${String(id)}/inspect-recovery/`,

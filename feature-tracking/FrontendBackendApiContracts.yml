@@ -339,7 +339,7 @@ definition_of_done:
     - validate
     timeout_seconds: 300
   assessment:
-    status: verified
+    status: in_progress
     evidence:
     - kind: command
       reference: scoped npx eslint --max-warnings 0 (exit 0)
@@ -347,8 +347,20 @@ definition_of_done:
       reference: npm --prefix frontend run type-check (exit 0)
     - kind: command
       reference: 'focused UI tests: 35 passed'
-    note: Residual scoped ESLint findings were resolved with explicit ref types and removal of redundant
-      assertions, optional chains, and unused computed values; lint, type-check, and focused UI tests
-      pass.
-    assessed_by: codex-api-contracts-20260825
-    assessed_at: '2026-08-25T12:15:55.098759Z'
+    - kind: test
+      reference: tests/system/test_installed_video_segments_contract.py
+    - kind: command
+      reference: .devenv/state/venv/bin/pytest tests/system/test_installed_video_segments_contract.py
+        tests/contracts/test_frontend_backend_api_contract.py -q => 16 passed in 44.64s; gc-05 production-environment
+        VideoMediaView diagnostic => HTTP 200, count 4, transaction rolled back
+    - kind: command
+      reference: 2026-11-16 user explicitly authorized correction of disposable gc-05 legacy metadata.
+        In one guarded transaction, removed SensitiveMeta 5, its SensitiveMetaState row and one examiner
+        association after checking deletion scope and absence of reports/upload jobs/validation metrics.
+        Video 4, all video fields except the nullable metadata reference, all video state fields, frame
+        and segment counts and deployed identity salt verified unchanged. Identity guard passed after
+        removal. Initial attempt rolled back because the verification compared ORM internal state objects;
+        corrected verification compares persisted concrete state fields. No placeholder identity data
+        or manual salt-fingerprint enrollment.
+    assessed_by: codex-gc05-video-list-20261116
+    assessed_at: '2026-11-16T12:56:22.366730Z'

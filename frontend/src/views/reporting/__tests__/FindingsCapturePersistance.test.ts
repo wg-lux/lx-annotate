@@ -225,6 +225,8 @@ function makeSectionBlock(): ReportTemplateSectionBlock {
     position: 0,
     title: 'Befunde',
     subtitle: 'Synthetic capture fixture',
+    sectionKind: 'findings',
+    fields: [],
     findings: [makeTemplateFinding()],
     requiredFindingsCount: 1,
     optionalFindingsCount: 0,

@@ -1,6 +1,8 @@
 from __future__ import annotations
 
+import requests
 from django.core.exceptions import ObjectDoesNotExist
+from django.core.exceptions import ValidationError as DjangoValidationError
 from endoreg_db.models import NetworkNode
 from pydantic import ValidationError
 from rest_framework import status
@@ -216,6 +218,47 @@ def hub_export_retry(request, outbound_job_id):
 @api_view(["POST"])
 @authentication_classes([SessionAuthentication])
 @permission_classes([IsAuthenticated, LifecyclePolicyPermission])
+def hub_export_cleanup_local_files(request, outbound_job_id):
+    from endoreg_db.exceptions import MediaOperationDeferred
+
+    from lx_annotate.hub.hub_export_cleanup import (
+        HubExportCleanupForbiddenOnHub,
+        request_local_video_cleanup,
+    )
+
+    try:
+        request_local_video_cleanup(
+            outbound_job_id=str(outbound_job_id),
+            requested_by=request.user,
+            allowed_center_ids=lifecycle_center_ids(request.user),
+        )
+    except ObjectDoesNotExist:
+        return Response({"detail": "Video transfer not found."}, status=404)
+    except (
+        ValueError,
+        DjangoValidationError,
+        MediaOperationDeferred,
+        HubExportCleanupForbiddenOnHub,
+    ):
+        return Response(
+            {
+                "detail": "Local cleanup is blocked. Verify hub receipt, video ownership and active processing."
+            },
+            status=409,
+        )
+    except (OSError, requests.RequestException):
+        return Response(
+            {
+                "detail": "Verification or file cleanup failed. Retry after resolving the storage or connection error."
+            },
+            status=503,
+        )
+    return Response({"local_files_removed": True})
+
+
+@api_view(["POST"])
+@authentication_classes([SessionAuthentication])
+@permission_classes([IsAuthenticated, LifecyclePolicyPermission])
 def hub_export_unmark(request):
     center_ids = lifecycle_center_ids(request.user)
     try:
@@ -304,8 +347,9 @@ def hub_export_inspect_recovery(request, video_id):
 @authentication_classes([SessionAuthentication])
 @permission_classes([IsAuthenticated, LifecyclePolicyPermission])
 def hub_export_restart_cleanup(request, video_id):
-    from lx_annotate.hub.hub_export_contracts import HubCleanupRestartRequest
     from endoreg_db.services.media.operation_gate import MediaOperationDeferred
+
+    from lx_annotate.hub.hub_export_contracts import HubCleanupRestartRequest
     from lx_annotate.hub.hub_export_recovery import restart_cleanup
 
     if not user_has_global_center_scope_admin(request.user):

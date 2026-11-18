@@ -59,6 +59,8 @@ tests:
   command: "python -m pytest tests/system/test_config_unit.py -q"
 
 files:
+  - migrations/0016_application_persistence.py
+  - views/hub_export.py
   - services/study_plot_labels.py
   - services/study_setup_import.py
   - services/study_definitions.py

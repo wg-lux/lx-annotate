@@ -386,11 +386,15 @@ def test_training_decoder_failure_closes_stream_without_plaintext_files(
         timestamp: float | None,
         quality: int,
         seekable_http: bool,
+        lossless: bool,
+        presentation_timestamp: int,
     ) -> EncodedFrameSample:
         assert frame_number == 0
         assert timestamp == pytest.approx(frame.timestamp)
         assert seekable_http
         assert quality == 2
+        assert not lossless
+        assert presentation_timestamp == frame.presentation_timestamp
         with urlopen(source, timeout=2) as response:
             plaintext = response.read()
         assert plaintext and not plaintext.startswith(b"LXENC01")
@@ -398,7 +402,7 @@ def test_training_decoder_failure_closes_stream_without_plaintext_files(
         seen.append(source)
         raise RuntimeError("decoder failure")
 
-    monkeypatch.setattr(frame_stream, "_read_video_input_frame_jpeg", fail_decoder)
+    monkeypatch.setattr(frame_stream, "_read_video_input_frame_image", fail_decoder)
     with pytest.raises(RuntimeError, match="decoder failure"):
         training_images.read_processed_training_image(frame)
     assert seen

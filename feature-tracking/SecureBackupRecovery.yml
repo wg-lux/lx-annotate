@@ -18,7 +18,43 @@ source_documents:
 - path: docs/guides/secure-backup-disaster-recovery.md
   disposition: reference
   note: Canonical operator runbook for database-only and full disaster recovery.
+- path: docs/guides/hub-export-workflow.md
+  disposition: reference
+  note: Retained anonymized media and exported annotations through SSH-forwarded HTTPS; not full recovery.
 definition_of_done:
+- id: retained_anonymized_hub_copy
+  category: functionality
+  title: Anonymized edited media and exported annotations can be retained on a hub through SSH forwarding
+  acceptance:
+  - SSH forwarding carries HTTPS with the hub certificate hostname preserved, verified SSH host keys,
+    required mTLS, and recipient envelope encryption; raw media and master keys never enter the transfer.
+  - Sender jobs explicitly retain processed media; existing job policies and per-request overrides are
+    reviewed before cleanup can run.
+  - A representative transfer verifies the applied receipt and digest, hub annotation reload and playback,
+    and continued sender media availability.
+  - Tunnel loss and invalid TLS identities fail closed; reconnect retries reconcile the same transfer
+    identity without treating an SSH listener as proof of successful transfer.
+  - Operators distinguish this additional copy from full database, protected-media, and key recovery.
+  required: true
+  verification:
+    kind: manual
+    instructions: Follow the SSH tunnel section of docs/guides/hub-export-workflow.md on isolated sender
+      and hub hosts; record receipt, retention, annotation reload, playback, tunnel-loss and identity-failure results.
+    timeout_seconds: 1800
+  assessment:
+    status: in_progress
+    evidence:
+    - kind: document
+      reference: docs/guides/hub-export-workflow.md
+      note: Documents existing HTTPS transfer over local SSH forwarding, certificate-name resolution,
+        retained sender copies, and positive and negative acceptance checks.
+    - kind: command
+      reference: scripts/run-backend-checks.sh tests/hub/test_hub_export_mtls_integration.py tests/hub/test_hub_export_cleanup.py tests/hub/test_hub_export_envelope.py -q
+      note: 17 passed in 47.47s; existing mTLS, retention, and envelope checks only. No live SSH tunnel exercised.
+    note: Existing transfer and retention paths are reused. A real SSH-forwarded sender-to-hub exercise
+      and independent hub recovery remain unverified; documentation does not establish production readiness.
+    assessed_by: codex-storage-backup-20261113
+    assessed_at: '2026-11-13T15:19:08Z'
 - id: backup_scope_and_recovery_objectives
   category: requirements
   title: Backup scope, recovery objectives, and ownership are approved

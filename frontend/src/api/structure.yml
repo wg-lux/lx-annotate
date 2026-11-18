@@ -4,6 +4,7 @@ path: "frontend/src/api"
 parent: "../../structure.yml"
 summary: "Typed frontend API adapters and canonical request/response case conversion."
 responsibilities:
+  - "Load complete patient lists through the authorized patient endpoint with validated pagination."
   - "Build stable snake_case request contracts and expose typed UI responses."
   - "Respect endoreg and dtypes endpoint ownership."
 boundaries:
@@ -40,3 +41,5 @@ files:
   - __tests__/frameAnnotationExportJobsApi.test.ts
   - studyTextExtractionApi.ts
   - __tests__/studyTextExtractionApi.test.ts
+  - patientService.ts
+  - __tests__/patientService.medicalLedger.test.ts

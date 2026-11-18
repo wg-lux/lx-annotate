@@ -102,7 +102,7 @@
                 class="border rounded p-2 mb-2"
               >
                 <div class="d-flex justify-content-between gap-2">
-                  <strong>{{ issue.code }}</strong>
+                  <strong>{{ validatorKindLabel(issue.validatorKind) }}</strong>
                   <span
                     class="badge"
                     :class="issue.level === 'warning' ? 'bg-warning text-dark' : 'bg-danger'"
@@ -115,7 +115,8 @@
                   v-if="issue.validatorName"
                   class="small text-muted"
                 >
-                  {{ validatorKindLabel(issue.validatorKind) }}: {{ issue.validatorName }}
+                  {{ validatorKindLabel(issue.validatorKind) }}:
+                  {{ ruleLabel(issue.validatorName, issue.validatorKind) }}
                 </div>
                 <div
                   v-if="issueFindingAnchor(issue)"
@@ -138,10 +139,11 @@
               >
                 <div class="d-flex justify-content-between align-items-center gap-2">
                   <div>
-                    <strong>{{ validator.name }}</strong>
+                    <strong>{{ ruleLabel(validator.name) }}</strong>
                     <div class="small text-muted">
-                      {{ validator.finding }} · {{ validator.classification }} ·
-                      {{ validator.operator }}
+                      {{ displayLabel(validator.finding) }} ·
+                      {{ displayLabel(validator.classification) }} ·
+                      {{ operatorLabel(validator.operator) }}
                     </div>
                   </div>
                   <span
@@ -170,10 +172,11 @@
               >
                 <div class="d-flex justify-content-between align-items-center gap-2">
                   <div>
-                    <strong>{{ validator.name }}</strong>
+                    <strong>{{ ruleLabel(validator.name) }}</strong>
                     <div class="small text-muted">
-                      {{ validator.finding }} · {{ validator.intervention }} ·
-                      {{ validator.operator }}
+                      {{ displayLabel(validator.finding) }} ·
+                      {{ displayLabel(validator.intervention) }} ·
+                      {{ operatorLabel(validator.operator) }}
                     </div>
                   </div>
                   <span
@@ -202,9 +205,10 @@
               >
                 <div class="d-flex justify-content-between align-items-center gap-2">
                   <div>
-                    <strong>{{ validator.name }}</strong>
+                    <strong>{{ ruleLabel(validator.name) }}</strong>
                     <div class="small text-muted">
-                      {{ validator.finding }} · {{ validator.operator }}
+                      {{ displayLabel(validator.finding) }} ·
+                      {{ operatorLabel(validator.operator) }}
                     </div>
                   </div>
                   <span
@@ -223,7 +227,7 @@
                   class="small text-danger mt-1"
                 >
                   Fehlende Pflicht-Klassifikationen:
-                  {{ validator.missingRequiredClassifications.join(', ') }}
+                  {{ validator.missingRequiredClassifications.map(displayLabel).join(', ') }}
                 </div>
               </div>
             </div>
@@ -239,7 +243,7 @@
                 class="border rounded p-2 mb-2"
               >
                 <div class="d-flex justify-content-between align-items-center gap-2">
-                  <strong>{{ validator.name }}</strong>
+                  <strong>{{ ruleLabel(validator.name) }}</strong>
                   <span
                     class="badge"
                     :class="validator.ok ? 'bg-success' : 'bg-warning text-dark'"
@@ -261,9 +265,11 @@
                       v-if="dependencyFindingAnchor(entry.name)"
                       :href="`#${dependencyFindingAnchor(entry.name)}`"
                     >
-                      {{ entry.name }} ({{ entry.ok ? 'OK' : 'Fehler' }}) · zum Befund
+                      {{ ruleLabel(entry.name) }} ({{ entry.ok ? 'OK' : 'Fehler' }}) · zum Befund
                     </a>
-                    <span v-else>{{ entry.name }} ({{ entry.ok ? 'OK' : 'Fehler' }})</span>
+                    <span v-else
+                      >{{ ruleLabel(entry.name) }} ({{ entry.ok ? 'OK' : 'Fehler' }})</span
+                    >
                   </template>
                 </div>
                 <div
@@ -273,7 +279,7 @@
                   Abhängige Untersuchungsregeln:
                   {{
                     validator.examinationValidatorStatus
-                      .map((entry) => `${entry.name} (${entry.ok ? 'OK' : 'Fehler'})`)
+                      .map((entry) => `${ruleLabel(entry.name)} (${entry.ok ? 'OK' : 'Fehler'})`)
                       .join(', ')
                   }}
                 </div>
@@ -289,10 +295,11 @@
               >
                 <div class="d-flex justify-content-between align-items-center gap-2">
                   <div>
-                    <strong>{{ validator.name }}</strong>
+                    <strong>{{ ruleLabel(validator.name) }}</strong>
                     <div class="small text-muted">
-                      {{ validator.finding }} · {{ validator.classification }} ·
-                      {{ validator.unit }} · {{ validator.operator }}
+                      {{ displayLabel(validator.finding) }} ·
+                      {{ displayLabel(validator.classification) }} ·
+                      {{ displayLabel(validator.unit) }} · {{ operatorLabel(validator.operator) }}
                     </div>
                   </div>
                   <span
@@ -330,6 +337,7 @@ const props = withDefaults(
     errorMessage?: string | null
     result?: ReportTemplateRuntimeValidationResult | null
     findingAnchors?: Record<string, string>
+    displayLabels?: Record<string, string>
   }>(),
   {
     title: 'Prüfung der Berichtsvorlage',
@@ -337,7 +345,8 @@ const props = withDefaults(
     loading: false,
     errorMessage: null,
     result: null,
-    findingAnchors: () => ({})
+    findingAnchors: () => ({}),
+    displayLabels: () => ({})
   }
 )
 
@@ -349,12 +358,43 @@ const generalIssues = computed(() =>
   (props.result?.issues || []).filter((issue) => issue.code !== 'missing_data_requirement')
 )
 
+function displayLabel(name: string): string {
+  return props.displayLabels[name] || name
+}
+
+function ruleLabel(name: string, kind?: RuntimeValidationIssue['validatorKind']): string {
+  if (props.displayLabels[name]) return props.displayLabels[name]
+  const result = props.result
+  const groups = [
+    ['classification_validator', result?.classificationValidators],
+    ['intervention_validator', result?.interventionValidators],
+    ['findings_validator', result?.findingsValidators],
+    ['unit_validator', result?.unitValidators]
+  ] as const
+  for (const [groupKind, validators] of groups) {
+    const validator = validators?.find((entry) => entry.name === name)
+    if (validator) return `${validatorKindLabel(groupKind)}: ${displayLabel(validator.finding)}`
+  }
+  return validatorKindLabel(kind || 'examination_validator')
+}
+
+function operatorLabel(operator: string): string {
+  const labels: Record<string, string> = {
+    exists: 'Angabe erforderlich',
+    missing: 'Angabe darf nicht vorhanden sein',
+    condition: 'Bedingte Anforderung'
+  }
+  return labels[operator] || operator
+}
+
 function missingConditionClassifications(issue: RuntimeValidationIssue): string[] {
   const value =
     issue.details?.missingConditionClassifications ??
     issue.details?.missing_condition_classifications
   return Array.isArray(value)
-    ? value.filter((entry): entry is string => typeof entry === 'string' && !!entry)
+    ? value
+        .filter((entry): entry is string => typeof entry === 'string' && !!entry)
+        .map(displayLabel)
     : []
 }
 

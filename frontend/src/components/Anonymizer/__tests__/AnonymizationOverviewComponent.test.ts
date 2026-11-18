@@ -3,6 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { reactive } from 'vue'
 
 import { withServerPhase } from '@/test-fixtures/anonymizationPhase'
+import { usePatientStore } from '@/stores/patientStore'
 import type { AnonymizationStatus } from '@/stores/anonymizationStore'
 import AnonymizationOverviewComponent from '../AnonymizationOverviewComponent.vue'
 import OverviewTranscodePanel from '../OverviewTranscodePanel.vue'
@@ -243,6 +244,7 @@ describe('AnonymizationOverviewComponent', () => {
   beforeEach(() => {
     hoisted.route.query = {}
     vi.clearAllMocks()
+    vi.spyOn(usePatientStore(), 'fetchPatients').mockResolvedValue(undefined)
     // Existing contracts cover operator tooling; clinical-view tests clear this.
     window.localStorage.setItem(TECHNICAL_DETAILS_KEY, 'true')
 
@@ -826,21 +828,52 @@ describe('AnonymizationOverviewComponent', () => {
     expect(wrapper.text()).not.toContain('Keine Dateien vorhanden')
   })
 
-  it('uses safe patient and document type metadata instead of the PDF hash filename', async () => {
+  it('keeps the safe filename and canonical patient visible with linked loaded media', async () => {
+    usePatientStore().patients = [
+      { id: 4711, firstName: 'Established', lastName: 'Pseudonym', isRealPerson: false }
+    ]
     hoisted.anonymizationStoreRef.current.overview = [
       buildPdfFile({
-        filename: '8e0f9f8807db084c9e313a1e6f4a1be4.pdf',
+        filename: 'report-23',
         pseudoPatientId: 4711,
+        pseudoExaminationId: 42,
         documentType: 'report_final'
-      })
+      }),
+      buildVideoFile({ filename: 'video-17', pseudoPatientId: 4711, pseudoExaminationId: 42 }),
+      buildVideoFile({ id: 99, filename: 'video-99', pseudoPatientId: 1234 })
     ]
-
     const wrapper = mount(AnonymizationOverviewComponent)
     await flushPromises()
+    const report_row = wrapper.findAll('tbody tr').find((row) => row.text().includes('report-23'))
+    expect(report_row?.text()).toContain('report-23')
+    expect(report_row?.text()).toContain('Established Pseudonym')
+    expect(report_row?.text()).toContain('Patienten-ID: 4711')
+    expect(report_row?.text()).toContain('Untersuchung #42')
+    expect(report_row?.text()).toContain('Finaler Befund')
+    expect(report_row?.text()).toContain(
+      'Weitere geladene Medien dieses Patienten: 1 Videos, 0 Befunde'
+    )
+    const video_row = wrapper.findAll('tbody tr').find((row) => row.text().includes('video-17'))
+    expect(video_row?.text()).toContain('Established Pseudonym')
+    expect(video_row?.text()).toContain(
+      'Weitere geladene Medien dieses Patienten: 0 Videos, 1 Befunde'
+    )
+  })
 
-    expect(wrapper.text()).toContain('Pseudo-Patient 4711 - Finaler Befund')
-    expect(wrapper.text()).toContain('PDF-ID: 23')
-    expect(wrapper.text()).not.toContain('8e0f9f8807db084c9e313a1e6f4a1be4.pdf')
+  it('does not infer a patient from a filename or show a real-person name', async () => {
+    usePatientStore().patients = [
+      { id: 4711, firstName: 'Private', lastName: 'Name', isRealPerson: true }
+    ]
+    hoisted.anonymizationStoreRef.current.overview = [
+      buildPdfFile({ filename: 'report-23', pseudoPatientId: 4711 }),
+      buildVideoFile({ filename: 'video-17' })
+    ]
+    const wrapper = mount(AnonymizationOverviewComponent)
+    await flushPromises()
+    expect(wrapper.text()).not.toContain('Private Name')
+    expect(wrapper.text()).toContain('Patient #4711')
+    expect(wrapper.text()).toContain('Patient noch nicht zugeordnet')
+    expect(wrapper.text()).not.toContain('Weitere geladene Medien dieses Patienten')
   })
 
   it('renders upload job status separately from anonymization state', async () => {

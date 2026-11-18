@@ -280,15 +280,26 @@ export type CoreConceptLanguage = 'de' | 'en'
 export const getCoreConceptLocalizedName = (
   concept: CoreConceptDisplay | null | undefined,
   language: CoreConceptLanguage,
-  fallback = 'unknown'
+  fallback = 'unknown',
+  alternative?: CoreConceptDisplay
 ): string => {
-  if (!concept) {
-    return fallback
-  }
-  return (language === 'de' ? concept.nameDe : concept.nameEn) || concept.name || fallback
+  const name = concept?.name || alternative?.name
+  const sources = [concept, alternative]
+  const labels = [
+    ...sources.map((source) => (language === 'de' ? source?.nameDe : source?.nameEn)),
+    ...sources.map((source) => (language === 'de' ? source?.nameEn : source?.nameDe)),
+    ...sources.map((source) => source?.displayName)
+  ]
+  return (
+    labels
+      .find((label) => label?.trim() && label.trim() !== name && label.trim() !== 'unknown')
+      ?.trim() ||
+    name ||
+    fallback
+  )
 }
 
 export const getCoreConceptDisplayName = (
   concept: CoreConceptDisplay | null | undefined,
   fallback = 'unknown'
-): string => concept?.displayName || getCoreConceptLocalizedName(concept, 'de', fallback)
+): string => getCoreConceptLocalizedName(concept, 'de', fallback)

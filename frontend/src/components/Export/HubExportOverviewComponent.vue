@@ -727,6 +727,17 @@
                 </td>
                 <td class="small text-muted">
                   <span class="d-block">{{ itemNotice(item) }}</span>
+                  <span v-if="item.localFilesRemoved" class="d-block">Lokale Dateien entfernt · Hub-Kopie erhalten</span>
+                  <button
+                    v-if="item.resourceKind === 'video' && item.outboundStatus === 'completed' && item.outboundJobId && !item.localFilesRemoved"
+                    type="button"
+                    class="btn btn-outline-danger btn-sm mt-2 mb-0"
+                    :disabled="cleaning_job_ids.has(item.outboundJobId)"
+                    :data-test="`hub-export-cleanup-${item.outboundJobId}`"
+                    @click="cleanup_local_files(item)"
+                  >
+                    {{ cleaning_job_ids.has(item.outboundJobId) ? 'Hub-Kopie prüfen und bereinigen …' : 'Lokale Dateien löschen' }}
+                  </button>
                   <button
                     v-if="item.outboundStatus === 'failed' && item.outboundJobId"
                     type="button"
@@ -768,6 +779,8 @@ import {
   type HubExportSegmentAnnotationStatus
 } from '@/stores/hubExportStore'
 import { useAuthKcStore } from '@/stores/auth_kc'
+import axios from 'axios'
+import { hubExportService } from '@/api/hubExportService'
 
 const hubExportStore = useHubExportStore()
 const authStore = useAuthKcStore()
@@ -778,6 +791,25 @@ const checkingVideoIds = ref<Set<number>>(new Set())
 const offloadingEligibleVideos = ref(false)
 const provenanceRepairVideoId = ref<number | null>(null)
 const retryingJobIds = ref<Set<string>>(new Set())
+const cleaning_job_ids = ref<Set<string>>(new Set())
+
+const cleanup_local_files = async (item: HubExportItem) => {
+  const job_id = item.outboundJobId
+  if (!job_id || cleaning_job_ids.value.has(job_id)) return
+  if (!window.confirm('Alle lokalen Dateien dieses Videos einschließlich Rohvideo, Wiedergabedateien und Importkopien löschen? Die geprüfte anonymisierte Hub-Kopie und die lokalen Nachweise bleiben erhalten.')) return
+  cleaning_job_ids.value = new Set(cleaning_job_ids.value).add(job_id)
+  try {
+    await hubExportService.cleanupLocalFiles(job_id)
+    await hubExportStore.fetchOverview(hubExportStore.selectedTargetNodeKey)
+  } catch (error) {
+    window.alert(axios.isAxiosError<{ detail?: string }>(error) && typeof error.response?.data.detail === 'string'
+      ? error.response.data.detail : 'Lokale Bereinigung fehlgeschlagen. Hub-Nachweis und aktive Verarbeitung prüfen; anschließend erneut versuchen.')
+  } finally {
+    const remaining = new Set(cleaning_job_ids.value)
+    remaining.delete(job_id)
+    cleaning_job_ids.value = remaining
+  }
+}
 const initialFilters = new URLSearchParams(window.location.search)
 const initialKind = initialFilters.get('kind')
 const selectedVideoId = Number(initialFilters.get('video')) || null
@@ -894,6 +926,7 @@ const failureClassLabel = (failureClass?: HubExportItem['failureClass']) => {
 }
 
 const itemNotice = (item: HubExportItem) => {
+  if (item.localFilesRemoved) return 'Transfernachweis erhalten.'
   if (item.lastError) {
     const failureLabel = failureClassLabel(item.failureClass)
     return `${failureLabel ? `${failureLabel}. ` : ''}${item.lastError}`
@@ -911,8 +944,10 @@ const itemNotice = (item: HubExportItem) => {
 
 const assessment = (item: HubExportItem) => preflights.value[item.id] ?? item.recovery
 const needsAction = (item: HubExportItem) =>
-  Boolean(assessment(item)?.blockers.length) || !COMPLETED_TRANSFER_STATUSES.has(item.outboundStatus) ||
-  (item.resourceKind === 'video' && !assessment(item)?.completedCurrentArtifact)
+  !item.localFilesRemoved && (
+    Boolean(assessment(item)?.blockers.length) || !COMPLETED_TRANSFER_STATUSES.has(item.outboundStatus) ||
+    (item.resourceKind === 'video' && !assessment(item)?.completedCurrentArtifact)
+  )
 const needsActionCount = computed(() => hubExportStore.items.filter(needsAction).length)
 const nextAction = (item: HubExportItem): HubRecoveryAction => assessment(item)?.allowedActions.at(0) ?? 'preflight'
 const actionLabel = (action: HubRecoveryAction) => ({

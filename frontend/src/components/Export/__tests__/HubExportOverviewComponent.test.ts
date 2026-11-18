@@ -29,6 +29,7 @@ vi.mock('@/types/api/endpoints', () => ({
       mark: 'hub-export/mark/',
       offloadEligibleVideos: 'hub-export/offload-eligible-videos/',
       retry: (jobId: string) => `hub-export/jobs/${jobId}/retry/`,
+      cleanupLocalFiles: (job_id: string) => `media/videos/hub-transfers/${job_id}/local-files/`,
       unmark: 'hub-export/unmark/'
     },
     media: {
@@ -41,6 +42,45 @@ describe('HubExportOverviewComponent', () => {
   beforeEach(() => {
     vi.clearAllMocks()
     setActivePinia(createPinia())
+  })
+
+  it.each(['completed', 'uploading', 'queued'])('exposes local file cleanup only for completed retained videos: %s', async (outboundStatus) => {
+    const confirm = vi.spyOn(window, 'confirm').mockReturnValue(true)
+    const item = {
+      id: 91, resourceKind: 'video', filename: 'retained.mp4',
+      anonymizationStatus: 'validated', segmentAnnotationStatus: 'validated',
+      exportIntegrityStatus: 'verified', processedMediaPresent: true,
+      sourceCenterKey: 'center-a', sourceCenterName: 'Center A',
+      markedForUpload: true, markedByUsername: 'operator', markedAt: null,
+      outboundJobId: 'job-91', outboundStatus, lastError: '', blockedReason: '',
+      lastTransferTimestamp: null, targetNodeKey: 'hub-node', eligible: false,
+      createdAt: null, localFilesRemoved: false
+    }
+    const data = {
+      selectedTargetNodeKey: 'hub-node', sourceNodeKey: 'site', hubNodes: [],
+      configReady: true, configError: '', privacySummary: null, syncSummary: null,
+      items: [item]
+    }
+    hoisted.get.mockResolvedValue({ data })
+    hoisted.post.mockResolvedValue({ data: { localFilesRemoved: true } })
+    const wrapper = mount(HubExportOverviewComponent)
+    await flushPromises()
+    const button = wrapper.find('[data-test="hub-export-cleanup-job-91"]')
+    expect(button.exists()).toBe(outboundStatus === 'completed')
+    if (outboundStatus === 'completed') {
+      confirm.mockReturnValueOnce(false)
+      await button.trigger('click')
+      expect(hoisted.post).not.toHaveBeenCalled()
+      hoisted.get.mockResolvedValue({ data: { ...data, items: [{ ...item, localFilesRemoved: true }] } })
+      await button.trigger('click')
+      await flushPromises()
+      expect(hoisted.post).toHaveBeenCalledTimes(1)
+      expect(hoisted.post).toHaveBeenCalledWith('/api/media/videos/hub-transfers/job-91/local-files/')
+      expect(wrapper.find('[data-test="hub-export-cleanup-job-91"]').exists()).toBe(false)
+      expect(wrapper.text()).toContain('Lokale Dateien entfernt')
+    }
+    wrapper.unmount()
+    confirm.mockRestore()
   })
 
   it.each(['queued', 'failed'])(

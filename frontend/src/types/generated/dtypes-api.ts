@@ -1012,7 +1012,7 @@ export type components = {
              * Section Type
              * @enum {string}
              */
-            section_type: "logo" | "patient_info" | "clinic_address" | "findings";
+            section_type: "logo" | "patient_info" | "clinic_address" | "findings" | "medications";
         };
         /** ReportTemplateBuilderValidatorCondition */
         ReportTemplateBuilderValidatorCondition: {

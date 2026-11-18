@@ -14,6 +14,27 @@ from scripts.evaluate_runtime_check_bundle import (
 )
 
 
+def test_bundle_cli_ignores_deployment_credentials(tmp_path):
+    env = os.environ.copy()
+    env.update(
+        DJANGO_SETTINGS_MODULE="lx_annotate.settings.settings_prod",
+        DJANGO_DB_PASSWORD_FILE=str(tmp_path / "unavailable-db-password"),
+        DJANGO_SECRET_KEY_FILE=str(tmp_path / "unavailable-secret-key"),
+        LX_RUNTIME_ROOT=str(tmp_path / "host-runtime"),
+    )
+    result = subprocess.run(
+        [sys.executable, "scripts/evaluate_runtime_check_bundle.py"],
+        cwd=Path(__file__).resolve().parents[2],
+        env=env,
+        capture_output=True,
+        text=True,
+        timeout=120,
+    )
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert "Runtime-check bundle contract passed" in result.stdout
+    assert not (tmp_path / "host-runtime").exists()
+
+
 def test_bundle_runtime_cleanup_and_environment_restore_after_failure():
     previous_root = os.environ["LX_RUNTIME_ROOT"]
     with pytest.raises(RuntimeError, match="schema probe failed"):

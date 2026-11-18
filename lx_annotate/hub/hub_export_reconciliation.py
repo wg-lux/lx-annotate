@@ -8,21 +8,30 @@ from django.conf import settings
 from django.db import transaction
 from django.utils import timezone
 from endoreg_db.models import NetworkNode
+from endoreg_db.services.hub.outbound_transfer_state import (
+    TRANSITION_FIELDS,
+    apply_outbound_transfer_event,
+)
+from endoreg_db.utils.rust_backend import HubTransferEvent, hub_failure_is_retryable
 
 from ..models import OutboundHubTransferJob
 from .hub_export_audit import emit_hub_export_audit_event
+from .hub_export_contracts import HubExportFailureClass
 from .hub_export_envelope import (
     PreparedHubExportEnvelope,
     resolve_hub_export_envelope_config,
 )
+from .hub_export_status import (
+    RemoteTransferIntegrityError,
+    apply_remote_status,
+    mark_outbound_job_failure,
+    validate_envelope_receipt,
+)
 from .hub_export_worker import (
     RemoteTransferAuthorizationError,
-    RemoteTransferIntegrityError,
     _prepare_media_envelope,
-    _validated_envelope_receipt,
-    apply_remote_status,
     fetch_remote_transfer_status,
-    mark_outbound_job_failure,
+    outbound_job_execution,
     resolve_outbound_node_secret,
 )
 
@@ -67,12 +76,18 @@ def hub_export_max_retries() -> int:
 
 def _is_stale(job: OutboundHubTransferJob, *, now=None) -> bool:
     current_time = now or timezone.now()
-    last_seen = (
-        job.last_attempt_at
-        or job.media_upload_started_at
-        or job.registration_started_at
-        or job.queued_at
-        or job.updated_at
+    last_seen = max(
+        (
+            value
+            for value in (
+                job.last_attempt_at,
+                job.media_upload_started_at,
+                job.registration_started_at,
+                job.queued_at,
+            )
+            if value is not None
+        ),
+        default=job.updated_at,
     )
     if last_seen is None:
         return False
@@ -80,7 +95,12 @@ def _is_stale(job: OutboundHubTransferJob, *, now=None) -> bool:
 
 
 def is_retryable_outbound_failure(job: OutboundHubTransferJob) -> bool:
-    return int(job.retry_count or 0) < hub_export_max_retries() and str(
+    if int(job.retry_count or 0) >= hub_export_max_retries():
+        return False
+    if job.failure_class:
+        return hub_failure_is_retryable(job.failure_class)
+    # Historical jobs predate failure_class; retain their recorded retry contract.
+    return str(
         job.last_error or "",
     ).startswith(_RETRYABLE_FAILURE_PREFIXES)
 
@@ -95,17 +115,18 @@ def _redispatch_outbound_job(
 
     with transaction.atomic():
         locked = OutboundHubTransferJob.objects.select_for_update().get(pk=job.pk)
-        if locked.local_status not in _REDISPATCH_STATUSES:
-            return False
         if require_stale and not _is_stale(locked):
             return False
-        if locked.local_status == OutboundHubTransferJob.LocalStatus.FAILED and not (
-            is_retryable_outbound_failure(locked)
+        failed = locked.local_status == OutboundHubTransferJob.LocalStatus.FAILED
+        if failed and not is_retryable_outbound_failure(locked):
+            return False
+        if not apply_outbound_transfer_event(
+            locked,
+            HubTransferEvent.RETRY if failed else HubTransferEvent.REDISPATCH,
         ):
             return False
-        locked.local_status = OutboundHubTransferJob.LocalStatus.QUEUED
         locked.queued_at = timezone.now()
-        locked.save(update_fields=["local_status", "queued_at", "updated_at"])
+        locked.save(update_fields=[*TRANSITION_FIELDS, "queued_at", "updated_at"])
         emit_hub_export_audit_event(
             "hub_export.recovery_redispatched",
             outbound_job=locked,
@@ -127,6 +148,24 @@ def reconcile_outbound_transfer_job(
     source_node_key: str,
     source_secret: str | None = None,
     request_timeout_s: int = 60,
+) -> OutboundHubTransferJob:
+    with outbound_job_execution(outbound_job_id) as acquired:
+        if not acquired:
+            return OutboundHubTransferJob.objects.get(pk=outbound_job_id)
+        return _reconcile_outbound_transfer_job(
+            outbound_job_id=outbound_job_id,
+            source_node_key=source_node_key,
+            source_secret=source_secret,
+            request_timeout_s=request_timeout_s,
+        )
+
+
+def _reconcile_outbound_transfer_job(
+    *,
+    outbound_job_id: str,
+    source_node_key: str,
+    source_secret: str | None,
+    request_timeout_s: int,
 ) -> OutboundHubTransferJob:
     outbound_job = OutboundHubTransferJob.objects.select_related(
         "source_center",
@@ -157,7 +196,7 @@ def reconcile_outbound_transfer_job(
             outbound_job,
             error_message=str(exc),
             source_node_key=source_node.node_key,
-            failure_class="authorization_denial",
+            failure_class=HubExportFailureClass.AUTHORIZATION_DENIAL,
             retryable=False,
         )
     except requests.RequestException as exc:
@@ -173,7 +212,7 @@ def reconcile_outbound_transfer_job(
                     f"Hub transfer reconciliation failed for stale in-flight job: {exc}"
                 ),
                 source_node_key=source_node.node_key,
-                failure_class="transient_retry",
+                failure_class=HubExportFailureClass.TRANSIENT_RETRY,
             )
         emit_hub_export_audit_event(
             "hub_export.reconciliation_deferred",
@@ -192,7 +231,7 @@ def reconcile_outbound_transfer_job(
                 source_node=source_node,
                 config=resolve_hub_export_envelope_config(),
             )
-            validated_receipt = _validated_envelope_receipt(
+            validated_receipt = validate_envelope_receipt(
                 response_data=remote_status,
                 prepared=prepared,
             )
@@ -211,7 +250,7 @@ def reconcile_outbound_transfer_job(
             outbound_job,
             error_message=f"Hub transfer acknowledgement inconsistent: {exc}",
             source_node_key=source_node.node_key,
-            failure_class="integrity_inconsistency",
+            failure_class=HubExportFailureClass.INTEGRITY_INCONSISTENCY,
             retryable=False,
         )
     except (OSError, ValueError) as exc:
@@ -221,7 +260,7 @@ def reconcile_outbound_transfer_job(
             outbound_job,
             error_message=f"Hub transfer reconciliation receipt rejected: {exc}",
             source_node_key=source_node.node_key,
-            failure_class="configuration_rejection",
+            failure_class=HubExportFailureClass.CONFIGURATION_REJECTION,
             retryable=False,
         )
     emit_hub_export_audit_event(

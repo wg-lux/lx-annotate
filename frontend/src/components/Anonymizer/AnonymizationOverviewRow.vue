@@ -12,6 +12,13 @@
         ></i>
         <div class="filename-details">
           <span class="fw-medium filename-text">{{ getFileDisplayName(file) }}</span>
+          <div
+            v-if="patientContext"
+            class="small mt-1"
+            data-test="patient-context"
+          >
+            {{ patientContext }}
+          </div>
           <div class="small text-muted mt-1">
             {{ getFileIdLabel(file) }}
           </div>
@@ -381,6 +388,7 @@ import {
 
 const props = defineProps<{
   file: FileItem
+  patientContext?: string
   processing: boolean
   retryProcessing: boolean
   readyForValidation: boolean

@@ -573,6 +573,9 @@ definition_of_done:
   - Anonymization approval and segment validation remain independent workflow gates.
   - A newly queued annotation expansion must not be reported as failed because a previous rebuild history
     failed.
+  - While annotation expansion is queued, polling ignores the previous rebuild result; a new failed rebuild
+    remains visible and successful completion without a rebuild terminates polling.
+  - Required outside-frame verification is described as outstanding, never as a failed check.
   required: true
   verification:
     kind: manual
@@ -587,29 +590,26 @@ definition_of_done:
     - kind: test
       reference: frontend/src/components/VideoExamination/__tests__/VideoExaminationAnnotation.dropdown.test.ts
         (15 passed)
-    note: KI submission and history polling capture the original video and selection generation; stale
-      completion cannot update another selection. Segment mutations are blocked during outstanding validation
-      and KI work, while validation waiting feedback remains visible. Regressions cover delayed submission
-      after selection change, pending-validation controls, independent anonymization gates and reversible
-      annotator overrides. Deployed browser acceptance remains pending. Diagnostic follow-up on 2026-09-08
-      by codex-video-validation-20260908 on gc-02 (site-client). Read-only journal inspection confirms
-      bulk validation saved 83 segments for video 5 at 08:20:57 Europe/Berlin. Annotation expansion completed
-      at 08:21:14 and dispatched rebuild task 8d6a0cb4-16e4-4073-8e4b-8bec051ac638. Through 08:25:14 the
-      task retried with MediaOperationDeferred because stream leases were active; the latest reported
-      lease expired at 08:27:56. The actual consuming unit was lx-annotate-celery-ffmpeg-worker.service.
-      Source finding — The installed segments_crud.py bulk response reports annotation_expansion_queued
-      while resolve_segment_annotation_status still prioritizes the latest rebuild history. The frontend
-      submitVideoSegments ignores annotation_expansion_queued, treats cleanup_failed as terminal, and
-      uses the generic Bulk validation completed message as its failure detail. An old failed rebuild
-      can therefore be displayed as failure of a newly accepted validation request. Verification — hostname
-      and inventory confirm gc-02 (172.16.255.102), configured as a site client in wheel mode. systemctl
-      show reports web and frame-extraction services active/running. journalctl --namespace=lx-annotate
-      --since today and JSON unit metadata establish the task sequence. No media contents, secret values,
-      database writes, service restarts or deployment changes. Limitations — The cause of the earlier
-      rebuild returning false and eventual completion of the new rebuild are not established. Source corrections
-      and regression tests remain outstanding.
-    assessed_by: codex-video-readiness-20260907
-    assessed_at: '2026-09-07T11:36:44.728509Z'
+    - kind: test
+      reference: '2026-11-18: 46 VideoExaminationAnnotation dropdown regressions pass, including queued
+        expansion with stale failure, new failure, successful no-rebuild completion and required-cleanup
+        text. App and component-test Vue typing pass; focused ESLint passes. gc-05 logs confirm 60 segment
+        reviews saved, annotation expansion completed, and post-validation work deferred for live leases
+        before processing resumed. Asset-only hotfix built from edf4e1c0; unmodified VideoExamination.js
+        reproduces deployed SHA-256 09ee076b5503c884d4c92e64100c8ef670481d75cd3c8068c3f0d8d6869afdf4.
+        Live deployment acceptance recorded separately.'
+    - kind: command
+      reference: '2026-11-18 gc-05: Hotfix aus sauberem Release-Worktree /home/admin/release-worktrees/gc05-segment-validation-20261118,
+        Commit 215d470. 46 Regressionstests, Vue-App- und Test-Typpruefung, fokussiertes ESLint und Strukturpruefung
+        bestanden. Nur VideoExamination.js und CSS in installiertem und ausgeliefertem Asset-Verzeichnis
+        atomar ersetzt; Originale und Beleg unter /var/lib/lx-annotate/hotfixes/gc05-segment-validation-20261118.
+        HTTPS-Pruefung liefert exakt JS af5aab84229fac0cc30030b2f34e37ef0d1c077aaf218fbf0aa1f071f46874b3
+        und CSS fa6fdb1c1d6b91ecb0bf82432691b622a0bb58ecb1c01ba4ab37a1f8632434d1. Beide Asset-Manifeste
+        gueltig; Web, nginx und FFmpeg-Worker aktiv. Keine Neustarts oder klinischen Datenkorrekturen.
+        Nachverarbeitung hat nach Lease-Ablauf GPU-gestuetzte Schwaerzung begonnen; Abschluss noch nicht
+        verifiziert. Browser-Akzeptanz offen.'
+    assessed_by: codex-gc05-segments-20261118
+    assessed_at: '2026-11-18T10:11:57.985968Z'
 - id: hub_export_recovery_visibility
   category: operations
   title: Hub export remains observable across navigation and automatic retries

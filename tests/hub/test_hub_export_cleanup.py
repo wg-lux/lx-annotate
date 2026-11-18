@@ -2,12 +2,15 @@ from __future__ import annotations
 
 import hashlib
 from datetime import timedelta
+from unittest.mock import patch
 
 import pytest
+from django.contrib.auth import get_user_model
+from django.contrib.auth.models import Group
 from django.core.files.base import ContentFile
 from django.test import TestCase, override_settings
 from django.utils import timezone
-from endoreg_db.models import Center, NetworkNode, VideoFile, VideoState
+from endoreg_db.models import Center, NetworkNode, PortalUserInfo, VideoFile, VideoState
 from endoreg_db.models.media.operation_lease import MediaOperationLease
 from endoreg_db.models.media.video.hls_artifact import VideoHlsArtifact
 from endoreg_db.utils.file_operations import atomic_write_file, safe_delete_field_file
@@ -93,6 +96,89 @@ class HubExportCleanupTests(TestCase):
             configured_local_cleanup_policy(),
             OutboundHubTransferJob.LocalCleanupPolicy.RETAIN_PROCESSED_MEDIA,
         )
+
+    def _operator(self) -> None:
+        user = get_user_model().objects.create_user(username="cleanup-operator")
+        user.groups.add(Group.objects.get_or_create(name="data:write")[0])
+        PortalUserInfo.objects.get_or_create(user=user)[0].centers.add(self.center)
+        self.client.force_login(user)
+        NetworkNode.objects.create(
+            display_name="Site",
+            node_key="site-node",
+            role="site_node",
+            owning_center=self.center,
+        )
+        self.job.local_cleanup_policy = (
+            self.job.LocalCleanupPolicy.RETAIN_PROCESSED_MEDIA
+        )
+        self.job.local_cleanup_status = self.job.LocalCleanupStatus.RETAINED
+        self.job.save()
+
+    @patch(
+        "lx_annotate.hub.hub_export_worker.resolve_outbound_node_secret",
+        return_value="test-secret",
+    )
+    @patch("lx_annotate.hub.hub_export_worker.fetch_remote_transfer_status")
+    def test_operator_can_remove_retained_files_and_repeat(
+        self, fetch, _secret
+    ) -> None:
+        self._operator()
+        self.video.raw_file = ContentFile(b"raw", name="retained-raw.mp4")
+        self.video.save(update_fields=["raw_file"])
+        raw_name = self.video.raw_file.name
+        fetch.return_value = {
+            "media_verified": True,
+            "id": self.job.remote_transfer_id,
+            "transfer_status": "applied",
+            "envelope_receipt": self.job.envelope_receipt,
+        }
+        url = f"/api/media/videos/hub-transfers/{self.job.pk}/local-files/"
+        response = self.client.post(url)
+        self.assertEqual(response.status_code, 200, response.content)
+        self.assertTrue(response.json()["local_files_removed"])
+        self.assertEqual(self.client.post(url).status_code, 200)
+        fetch.assert_called_once()
+        self.assertTrue(fetch.call_args.kwargs["verify_media"])
+        self.video.refresh_from_db()
+        self.job.refresh_from_db()
+        self.assertFalse(self.video.raw_file.name)
+        self.assertFalse(self.video.raw_file.storage.exists(raw_name))
+        self.assertFalse(self.video.processed_file.name)
+        self.assertIsNotNone(self.job.local_files_cleanup_completed_at)
+        overview = self.client.get("/api/hub-export/overview/")
+        self.assertEqual(overview.status_code, 200, overview.content)
+        item = next(
+            row for row in overview.json()["items"] if row["id"] == self.video.pk
+        )
+        self.assertTrue(item["local_files_removed"])
+        self.assertEqual(item["recovery"]["blockers"], [])
+
+    @patch(
+        "lx_annotate.hub.hub_export_worker.resolve_outbound_node_secret",
+        return_value="test-secret",
+    )
+    @patch("lx_annotate.hub.hub_export_worker.fetch_remote_transfer_status")
+    def test_cleanup_requires_fresh_hub_proof_and_center_access(
+        self, fetch, _secret
+    ) -> None:
+        self._operator()
+        fetch.return_value = {
+            "id": self.job.remote_transfer_id,
+            "transfer_status": "applied",
+            "envelope_receipt": self.job.envelope_receipt,
+        }
+        url = f"/api/media/videos/hub-transfers/{self.job.pk}/local-files/"
+        self.assertEqual(self.client.post(url).status_code, 409)
+        self.assertTrue(
+            self.video.processed_file.storage.exists(self.video.processed_file.name)
+        )
+        other = Center.objects.create(name="Other", center_key="other")
+        self.video.center = other
+        self.video.save(update_fields=["center"])
+        self.assertEqual(self.client.post(url).status_code, 403)
+        fetch.assert_called_once()
+        self.client.logout()
+        self.assertEqual(self.client.post(url).status_code, 403)
 
     def test_dry_run_verifies_candidate_without_deleting(self) -> None:
         result = cleanup_verified_local_processed_video(

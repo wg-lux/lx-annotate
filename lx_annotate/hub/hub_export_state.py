@@ -3,7 +3,6 @@ from __future__ import annotations
 from dataclasses import dataclass
 
 from cryptography.exceptions import InvalidTag
-
 from django.conf import settings
 from django.db import transaction
 from django.utils import timezone
@@ -13,7 +12,13 @@ from endoreg_db.models.state.video_segment_validation import SegmentAnnotationSt
 from endoreg_db.services.annotations.segment_validation_workflow import (
     resolve_segment_annotation_status,
 )
+from endoreg_db.services.hub.outbound_transfer_state import (
+    TRANSITION_FIELDS,
+    apply_outbound_transfer_event,
+    lock_outbound_job,
+)
 from endoreg_db.utils.hashs import get_file_hash
+from endoreg_db.utils.rust_backend import HubTransferEvent
 
 from ..models import OutboundHubTransferJob
 from .hub_export_audit import emit_hub_export_audit_event
@@ -260,13 +265,13 @@ def _schedule_outbound_job(job: OutboundHubTransferJob) -> None:
 
 
 def queue_outbound_job(job: OutboundHubTransferJob) -> bool:
-    if job.local_status != OutboundHubTransferJob.LocalStatus.MARKED:
-        return False
-    job.local_status = OutboundHubTransferJob.LocalStatus.QUEUED
-    job.queued_at = timezone.now()
-    job.save(update_fields=["local_status", "queued_at", "updated_at"])
-    emit_hub_export_audit_event("hub_export.queued", outbound_job=job)
-    _schedule_outbound_job(job)
+    with transaction.atomic():
+        if not apply_outbound_transfer_event(job, HubTransferEvent.QUEUE):
+            return False
+        job.queued_at = timezone.now()
+        job.save(update_fields=[*TRANSITION_FIELDS, "queued_at", "updated_at"])
+        emit_hub_export_audit_event("hub_export.queued", outbound_job=job)
+        _schedule_outbound_job(job)
     return True
 
 
@@ -323,50 +328,36 @@ def _sync_outbound_jobs(
     eligible: bool,
     ineligible_message: str = _INELIGIBLE_MESSAGE,
 ) -> int:
+    """Mirror eligibility onto each job under its own row lock."""
     updated = 0
     for job in queryset.exclude(
         local_status=OutboundHubTransferJob.LocalStatus.COMPLETED,
     ):
-        update_fields: list[str] = []
-
-        if eligible:
-            if job.last_error == _INELIGIBLE_MESSAGE:
-                job.last_error = ""
-                update_fields.append("last_error")
-            if (
-                hub_export_auto_queue_enabled()
-                and job.local_status == OutboundHubTransferJob.LocalStatus.MARKED
-            ):
-                if update_fields:
-                    job.save(update_fields=[*update_fields, "updated_at"])
-                    updated += 1
-                if queue_outbound_job(job):
-                    updated += 1
-                continue
-        else:
-            if job.last_error != ineligible_message:
-                job.last_error = ineligible_message
-                update_fields.append("last_error")
-            if job.local_status in {
-                OutboundHubTransferJob.LocalStatus.QUEUED,
-                OutboundHubTransferJob.LocalStatus.REGISTERING,
-                OutboundHubTransferJob.LocalStatus.AWAITING_MEDIA,
-                OutboundHubTransferJob.LocalStatus.UPLOADING,
-            }:
-                job.local_status = OutboundHubTransferJob.LocalStatus.FAILED
-                update_fields.append("local_status")
-                job.failure_class = (
-                    OutboundHubTransferJob.FailureClass.CONFIGURATION_REJECTION
+        with transaction.atomic():
+            if eligible:
+                lock_outbound_job(job)
+                update_fields: list[str] = []
+                failed_now = False
+                if job.last_error == _INELIGIBLE_MESSAGE:
+                    job.last_error = ""
+                    update_fields.append("last_error")
+            else:
+                failed_now = apply_outbound_transfer_event(
+                    job, HubTransferEvent.INELIGIBLE
                 )
-                update_fields.append("failure_class")
-
-        if update_fields:
-            job.save(update_fields=[*update_fields, "updated_at"])
-            if "local_status" in update_fields:
+                update_fields = [*TRANSITION_FIELDS] if failed_now else []
+                if job.last_error != ineligible_message:
+                    job.last_error = ineligible_message
+                    update_fields.append("last_error")
+            if update_fields:
+                job.save(update_fields=[*update_fields, "updated_at"])
+                updated += 1
+            if failed_now:
                 emit_hub_export_audit_event(
                     "hub_export.ineligible_state_detected",
                     outbound_job=job,
                 )
+        if eligible and hub_export_auto_queue_enabled() and queue_outbound_job(job):
             updated += 1
     return updated
 

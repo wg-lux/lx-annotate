@@ -11,6 +11,8 @@ from django.utils import timezone
 from endoreg_db.models import Center, NetworkNode, RawPdfFile, RawPdfState
 
 from lx_annotate.hub.hub_export_reconciliation import (
+    _is_stale,
+    is_retryable_outbound_failure,
     reconcile_outbound_transfer_job,
     recover_stale_outbound_transfer_jobs,
 )
@@ -26,6 +28,40 @@ pytestmark = pytest.mark.usefixtures("master_key")
 
 @override_settings(LX_ANNOTATE_HUB_EXPORT_REQUIRE_MTLS=False)
 class HubExportReconciliationTests(TestCase):
+    def test_explicit_failure_category_owns_retry_admission(self) -> None:
+        for failure_class, message, expected in (
+            ("transient_retry", "localized network failure", True),
+            (
+                "authorization_denial",
+                "Hub transfer registration failed: timeout",
+                False,
+            ),
+            (
+                "integrity_inconsistency",
+                "Hub transfer media upload failed: timeout",
+                False,
+            ),
+            (
+                "configuration_rejection",
+                "Hub transfer registration failed: timeout",
+                False,
+            ),
+            ("", "Hub transfer registration failed: timeout", True),
+        ):
+            with self.subTest(failure_class=failure_class):
+                job = OutboundHubTransferJob(
+                    failure_class=failure_class, last_error=message
+                )
+                self.assertEqual(is_retryable_outbound_failure(job), expected)
+
+    def test_newly_requeued_job_is_not_stale_due_to_previous_attempt(self) -> None:
+        job = OutboundHubTransferJob(
+            local_status="queued",
+            queued_at=timezone.now(),
+            last_attempt_at=timezone.now() - timedelta(days=1),
+        )
+        self.assertFalse(_is_stale(job))
+
     def setUp(self) -> None:
         self.center = Center.objects.create(
             name="Test Center", center_key="test-center"

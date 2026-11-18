@@ -63,6 +63,46 @@ describe('Report template draft editor boundary', () => {
     expect(wrapper.find('strong').text()).toBe('second')
   })
 
+  it('offers the examination indication field in the patient information preset', async () => {
+    const wrapper = mount(ReportTemplateSectionsEditor, {
+      props: { modelValue: [], findingOptions: [], classificationOptions: options }
+    })
+    await wrapper.find('select').setValue('patient_info')
+    await required(
+      wrapper.findAll('button').find((button) => button.text() === 'Sektion hinzufügen')
+    ).trigger('click')
+    const next = required(
+      wrapper.emitted<[ReportTemplateBuilderSection[]]>('update:modelValue')
+    )[0][0]
+    expect(next[0].fields).toContainEqual({
+      key: 'indication',
+      label: 'Indikation',
+      source: 'patient_examination',
+      required: false
+    })
+  })
+
+  it('adds the medication section once as a reference to the shared section', async () => {
+    const wrapper = mount(ReportTemplateSectionsEditor, {
+      props: { modelValue: [], findingOptions: [], classificationOptions: options }
+    })
+    await wrapper.find('select').setValue('medications')
+    await required(
+      wrapper.findAll('button').find((button) => button.text() === 'Sektion hinzufügen')
+    ).trigger('click')
+    const next = required(
+      wrapper.emitted<[ReportTemplateBuilderSection[]]>('update:modelValue')
+    )[0][0]
+    expect(next[0]).toMatchObject({
+      sectionType: 'medications',
+      name: 'report_medications',
+      fields: [],
+      findings: []
+    })
+    await wrapper.setProps({ modelValue: next })
+    expect(wrapper.find('option[value="medications"]').exists()).toBe(false)
+  })
+
   it('emits field edits without changing the supplied section draft', async () => {
     const original = section('patient')
     const wrapper = mount(ReportTemplateSectionsEditor, {

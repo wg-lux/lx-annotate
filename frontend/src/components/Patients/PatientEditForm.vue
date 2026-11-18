@@ -298,7 +298,7 @@
 
             <p>
               Möchten Sie den Patienten
-              <strong>{{ patient.firstName }} {{ patient.lastName }}</strong>
+              <strong>{{ patient_display_name(patient) }}</strong>
               wirklich löschen?
             </p>
 
@@ -356,6 +356,7 @@
 </template>
 
 <script setup lang="ts">
+import { patient_display_name } from '@/utils/patientIdentity'
 import { ref, computed, reactive, onMounted } from 'vue'
 import { isAxiosError } from 'axios'
 import { usePatientStore, type Patient } from '@/stores/patientStore'

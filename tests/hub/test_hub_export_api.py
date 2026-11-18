@@ -369,7 +369,7 @@ class HubExportApiTests(TestCase):
         self.assertEqual(job.local_status, OutboundHubTransferJob.LocalStatus.QUEUED)
         self.assertEqual(
             job.failure_class,
-            OutboundHubTransferJob.FailureClass.NO_FAILURE,
+            "",
         )
         self.assertEqual(job.last_error, "")
         delay_mock.assert_called_once_with(str(job.pk), self.site_node.node_key)
@@ -382,6 +382,15 @@ class HubExportApiTests(TestCase):
         self.assertGreaterEqual(len(job_selects), 2)
         self.assertNotIn(" JOIN ", job_selects[0].upper())
         self.assertIn(" JOIN ", job_selects[1].upper())
+        with getattr(self, "captureOnCommitCallbacks")(execute=True):
+            replay = self.client.post(
+                f"/api/hub-export/jobs/{job.pk}/retry/",
+                {},
+                content_type="application/json",
+            )
+        self.assertEqual(replay.status_code, 200)
+        self.assertEqual(replay.json(), response.json())
+        delay_mock.assert_called_once_with(str(job.pk), self.site_node.node_key)
 
     @patch("lx_annotate.tasks.run_outbound_hub_transfer_job_task.delay")
     def test_operator_retry_preserves_failure_until_identity_metadata_is_repaired(
@@ -751,7 +760,7 @@ class HubExportApiTests(TestCase):
         self.assertEqual(job.local_status, OutboundHubTransferJob.LocalStatus.QUEUED)
         self.assertEqual(
             job.failure_class,
-            OutboundHubTransferJob.FailureClass.NO_FAILURE,
+            "",
         )
         self.assertEqual(job.last_error, "")
         delay_mock.assert_called_once_with(str(job.pk), self.site_node.node_key)

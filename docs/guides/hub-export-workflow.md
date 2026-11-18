@@ -1,10 +1,11 @@
 # Hub Export Workflow
 
-Hub contract 5.0 sends persisted `patient_uuid` and `examination_uuid` values
-from linked local records. The receiver preserves UUIDs and enforces source
-ownership without source demographic hashes or central salts. Upgrade
-`lx-dtypes`, sender and receiver together; versions 3.0 and 4.0 remain invalid.
-File-integrity checksums remain allowed. Read the UUID rollout section below.
+Hub contract 7.0 sends hub-scoped UUIDv8 pseudonyms in `patient_uuid` and
+`examination_uuid`. The linked source UUIDs and demographic identity hashes stay
+local. The receiver enforces source ownership using the shared lx-dtypes
+contract. Upgrade lx-dtypes, sender and receiver together; other payload schema
+versions are rejected. File-integrity checksums remain allowed. Read the
+pseudonym linkage section below.
 Readiness remains in endoreg-db's `feature-tracking/HubTransfer.yml`.
 
 The same prohibition applies to browser APIs, FHIR and study spreadsheets.
@@ -590,6 +591,71 @@ key wrapped for the receiving hub. Shared secrets authenticate requests only;
 the long-lived master key is never a payload-encryption substitute and never
 leaves its node.
 
+## Retained Hub Copy Through An SSH Tunnel
+
+For an additional copy of anonymized edited media and its exported annotations,
+use the existing hub export workflow through SSH local TCP forwarding. The
+tunnel carries the HTTPS connection; the sender still authenticates the hub
+certificate, presents its mTLS identity, and envelope-encrypts processed media.
+Only the annotation graph supported by the export payload is included. This
+does not back up raw media, all application data, or the application master key,
+and does not establish full disaster recovery.
+
+Before queueing, configure
+`LX_ANNOTATE_HUB_EXPORT_LOCAL_CLEANUP_POLICY=retain_processed_media` in the
+host-managed sender environment. For individual video marking requests,
+`retain_local_processed_media=true` selects retention explicitly. Check each
+job's persisted policy: changing the environment does not update existing jobs,
+and a per-request choice can override the default. Keep cleanup disabled for
+existing jobs until their retention choices have been reviewed.
+
+Run the tunnel on the sender worker's machine, using an approved SSH account
+and an independently verified, already provisioned SSH host key. Enter the
+hub's certificate DNS name and the SSH destination from the deployment inventory:
+
+```bash
+read -r -p 'Hub TLS DNS name: ' hub_tls_name
+read -r -p 'Approved SSH destination (user@host or configured alias): ' ssh_peer
+ssh -NT -o BatchMode=yes -o StrictHostKeyChecking=yes \
+  -o ExitOnForwardFailure=yes -o ServerAliveInterval=30 \
+  -o ServerAliveCountMax=3 \
+  -L "127.0.0.1:8443:${hub_tls_name}:443" "$ssh_peer"
+```
+
+The SSH server must permit forwarding to that hub HTTPS endpoint and resolve
+the hub name to its actual destination. Bind only to loopback. Do not use agent
+forwarding, disable SSH host verification, or forward a plaintext application
+port. `ExitOnForwardFailure` detects listener setup failure; it does not prove
+that the hub is reachable from the SSH server.
+
+Provision sender-side name resolution so the same hub certificate DNS name
+resolves to `127.0.0.1` in the worker's network namespace. Set the target
+`NetworkNode.base_url` to that name with scheme `https` and port `8443`.
+Preserve the certificate DNS name in the URL for both TLS SNI and hostname
+verification; a URL using `localhost` or `127.0.0.1` is unsuitable unless the
+hub certificate explicitly covers it. Ensure the service's proxy bypass
+configuration includes that name. A containerized worker requires the tunnel
+and listener to be reachable in its own network namespace. Review the effects
+of name-resolution changes on other services before applying them.
+
+Use the existing readiness, marking, queueing, and receipt-verification steps
+above. A successful SSH login or listener is insufficient. Verify on an
+isolated representative transfer that:
+
+- the hub returns `applied` with a matching envelope receipt and digest;
+- exported annotations can be reloaded and processed media can be played on
+  the hub, while the sender's retained artifact remains accessible;
+- an unavailable tunnel leaves the job incomplete and preserves local media;
+- an incorrect CA or client identity fails before payload disclosure;
+- retry after reconnecting reconciles the same transfer identity.
+
+Use a host-managed SSH service for unattended operation, with monitoring for
+tunnel failure and incomplete transfers. Host provisioning and deployment
+remain governed by the deployment source hygiene workflow. No live SSH tunnel
+or deployed transfer is verified by this procedure's documentation alone.
+The hub also needs its own database, media, and key recovery procedure from
+[secure-backup-disaster-recovery.md](secure-backup-disaster-recovery.md).
+
 ## Audit Requirements
 
 The sender must record:
@@ -642,7 +708,40 @@ remain eligible but are not reaped because they do not yet have an equivalent
 lease boundary. A job whose preconditions fail is listed under `blocked_jobs`,
 stays `eligible`, and makes the command exit non-zero after the other jobs ran.
 
-### Scheduled verified reaping
+Every `local_cleanup_status` change goes through endoreg-db
+`set_outbound_local_cleanup_status`, which locks the row and asks the native
+`hub_outbound_local_cleanup` table: cleaning starts only from `eligible`, and
+`cleaned` is final.
+
+### Explicit cleanup of retained videos
+
+After a video transfer completes, **Lokale Dateien löschen** in the Hub Export
+overview can reclaim the entire owned local file set even when the transfer was
+submitted with retention enabled. Confirmation names raw media, playback files
+and import copies. The action keeps the local video/annotation records and the
+transfer receipt. It does not remove the hub copy or send raw media.
+
+`POST /api/media/videos/hub-transfers/<job-id>/local-files/` requires the existing
+operator permission and center scope. The sender asks the authenticated hub to
+re-read the received master with `status/?verify_media=true` and compares the
+receipt before invoking backend cleanup. Unavailable or older hubs, changed
+generations, active work and shared files block deletion. Durable cleanup intent
+allows the same request to resume after partial filesystem failure. Repeating a
+completed cleanup returns success without another deletion.
+
+Repeated retry requests for queued, active or completed transfers return the
+existing job; they do not dispatch again. Worker and reconciliation execution
+share a process-owned lock in the protected runtime locks directory. Killing a
+process releases ownership; recovery continues to use the same transfer key and
+persisted envelope. New queue timestamps take precedence over older attempts
+when deciding whether work is stale.
+
+Deploy the backend with migration `0118` and the hub verification endpoint before
+the sender and frontend. Scope/evidence remain in
+[`HubExportFailedVideoRetry.yml`](../../feature-tracking/HubExportFailedVideoRetry.yml)
+and endoreg-db `feature-tracking/HubTransfer.yml`; this is not production approval.
+
+### Scheduled processed-only cleanup
 
 Unless the policy is `retain_processed_media`, Celery beat schedules
 `lx_annotate.reap_verified_local_processed_videos` every 15 minutes on the
@@ -709,19 +808,61 @@ artifact needs fresh verification and a receipt for that exact generation.
 Follow the canonical [endoreg-db recovery procedure](https://github.com/wg-lux/endoreg-db/blob/main/docs/video_storage_normalization.md#recover-usable-media-with-unresolved-frame-mapping).
 Deploy the shared contract, backend and frontend together on sender and receiver.
 
-## Persistent UUID linkage (contract 5.0)
+## Hub-scoped pseudonym linkage (contract 7.0)
 
-Hub transfers use `patient_uuid` and `examination_uuid` from the linked source
-records, following lx-data-models. Retries preserve these UUIDs; local integer
-patient IDs are never sent. Source and processed content hashes remain artifact
-identifiers and integrity checks. They do not replace patient UUIDs.
+Hub transfers derive `patient_uuid` and `examination_uuid` pseudonyms from linked
+source records through the shared hub identity service. Retries to the same hub
+preserve these pseudonyms; source UUIDs and local integer patient IDs are never
+sent. Source and processed content hashes remain artifact identifiers and
+integrity checks. They do not replace clinical record identities.
 
 Deploy matching lx-dtypes, endoreg-db and lx-annotate packages and apply
 `0103_patient_examination_uuid` before enabling transfers. The hub preserves
-UUIDs and rejects ownership or patient-link conflicts. Older jobs require
-explicit reconciliation; no automatic version 4 fallback or identity merge is
+the received pseudonyms and rejects ownership or patient-link conflicts. Older jobs require
+explicit reconciliation; no automatic schema fallback or identity merge is
 performed. See endoreg-db's `docs/hub_transfer_typed_contract.md` and authoritative
 `feature-tracking/HubTransfer.yml` for the contract and readiness evidence.
+
+## Acknowledgement ownership and timeline authority
+
+`hub_export_status.py` owns acknowledgement identity checks and envelope receipt
+validation for both the sender worker and reconciliation. Rust's
+`hub_transfer_state_v2` owns every outbound status change as one typed event
+(queue, retry, operator retry, redispatch, start registration, start upload,
+ineligible, acknowledge, fail) and retry classification. All writers, including
+eligibility sync and operator retry, apply events through endoreg-db's
+`services/hub/outbound_transfer_state.py`, which reloads the row under
+`SELECT ... FOR UPDATE` before deciding. Duplicate, late or superseded events are
+no-ops: completion is absorbing, a stale worker stops once another writer failed
+or completed the transfer, a transfer that was never dispatched rejects hub
+acknowledgements, a receiver `lost` status is a non-retryable integrity failure,
+and the first non-retryable failure is never replaced by a later report. Persistence and API code import the same
+failure-category enum; startup verifies the Python mirrors against Rust's
+exported local-status, receiver-status and failure vocabularies. A missing native
+capability or vocabulary mismatch blocks execution; there is no Python reducer
+fallback. The empty database failure value represents absence, not an enum member.
+
+Transitions refresh the job under its database row lock. The Rust reducer is pure
+and holds no shared mutable state; database and execution locks serialize writers
+across threads and processes. Deploy the rebuilt native extension with matching
+Python packages before restarting workers.
+Repeated completion keeps the original receipt and completion/cleanup timestamps;
+delayed status or failure reports cannot downgrade it. Conflicting receipts fail
+closed. Retry admission uses the persisted failure category; error-prefix matching
+is reserved for historical jobs that have no category.
+
+Presentation timestamps are the coordinate authority. Frame ordinals select
+entries in the canonical timeline; nominal frame rates do not reconstruct it.
+The sender exports exact integer ticks, rational time bases and verified ancestry
+through the shared endoreg-db services and lx-dtypes contracts. Electrical clocks
+remain independent acquisition clocks: their relationship to video resolves
+through recorded presentation-timestamp anchors and the shared lx-dtypes mapping,
+without inferred offsets or extrapolation. An unresolved ancestry receipt cannot
+authorize electrical matching.
+
+Scope and verification remain in
+[`HubExportFailedVideoRetry.yml`](../../feature-tracking/HubExportFailedVideoRetry.yml)
+and endoreg-db's `feature-tracking/HubTransfer.yml`.
 
 ## Stored study collections
 

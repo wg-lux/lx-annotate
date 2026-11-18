@@ -165,14 +165,52 @@ class HubExportPayloadTests(TestCase):
         from endoreg_db.services.hub.video_provenance import (
             accept_video_provenance_recovery,
             export_video_provenance,
+            record_video_synchronization,
         )
         from lx_dtypes.models.contracts.video_provenance import (
+            RecordingSynchronization,
+            SynchronizationAnchor,
             VideoProvenanceBundle,
             VideoProvenanceRecovery,
         )
 
         verified = export_video_provenance(video)
         assert isinstance(verified, VideoProvenanceBundle)
+        recording = verified.transformations[0].source
+        synchronization = RecordingSynchronization(
+            session_id="1" * 32,
+            video_clock_id="2" * 32,
+            electrical_clock_id="3" * 32,
+            source_content_hash=recording.content_hash,
+            electrical_time_base_num=1,
+            electrical_time_base_den=1000,
+            method="shared_hardware_event",
+            uncertainty_num=1,
+            uncertainty_den=1000,
+            anchors=[
+                SynchronizationAnchor(
+                    video_timestamp=recording.presentation_timestamps[0],
+                    electrical_timestamp=1000,
+                ),
+                SynchronizationAnchor(
+                    video_timestamp=recording.presentation_timestamps[-1],
+                    electrical_timestamp=1960,
+                ),
+            ],
+        )
+        record_video_synchronization(video, synchronization)
+        expected = VideoProvenanceBundle(
+            transformations=verified.transformations, synchronization=synchronization
+        )
+        for _ in range(2):
+            repeated = build_transfer_payload(
+                outbound_job=job, source_node=self.site_node
+            )
+            received = VideoProvenanceBundle.model_validate(
+                repeated["provenance"]["video_frame_provenance"]
+            )
+            self.assertEqual(received, expected)
+            self._assert_transfer_payload_persists(repeated)
         recovery = VideoProvenanceRecovery(
             recording_hash=source_hash,
             original_timeline=verified.transformations[0].source,

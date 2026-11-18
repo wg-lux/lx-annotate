@@ -40,6 +40,13 @@
       </div>
       <div class="card-body">
         <BrowserUploadPanel @accepted="refreshOverview" />
+        <p
+          v-if="patient_store.error"
+          class="text-warning"
+          role="status"
+        >
+          Patientennamen konnten nicht geladen werden. Die Patienten-ID bleibt sichtbar.
+        </p>
         <!-- Error State -->
         <div
           v-if="anonymizationStore.error"
@@ -80,7 +87,8 @@
           </div>
           <h5 class="text-muted">Keine Dateien vorhanden</h5>
           <p class="text-muted mb-4">
-            Laden Sie Videos oder PDF-Berichte über das Upload-Formular hoch, um mit der Anonymisierung zu beginnen.
+            Laden Sie Videos oder PDF-Berichte über das Upload-Formular hoch, um mit der
+            Anonymisierung zu beginnen.
           </p>
         </div>
 
@@ -211,6 +219,7 @@
                 v-for="file in availableFiles"
                 :key="getFileKey(file)"
                 :file="file"
+                :patient-context="file_patient_context(file)"
                 :processing="isProcessing(file)"
                 :retry-processing="processingFiles.has(getFileKey(file))"
                 :ready-for-validation="file.anonymizationPhase === 'awaiting_validation'"
@@ -309,6 +318,7 @@
 
 <script setup lang="ts">
 import BrowserUploadPanel from './BrowserUploadPanel.vue'
+import { usePatientStore } from '@/stores/patientStore'
 import HubRecoveryReturnLink from '@/components/Export/HubRecoveryReturnLink.vue'
 import { ref, computed, nextTick, onMounted, onUnmounted, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
@@ -331,6 +341,7 @@ import {
   canCancelImport,
   isAnonymizationProcessing,
   getFileDisplayName,
+  getFilePatientContext,
   getOriginalFileDeletionState,
   getOverviewSummaryBucket,
   type OriginalFileDeletionState,
@@ -345,6 +356,13 @@ const route = useRoute()
 const anonymizationStore = useAnonymizationStore()
 const validation_drafts = useAnonymizationValidationDraftStore()
 const mediaStore = useMediaTypeStore()
+const patient_store = usePatientStore()
+const file_patient_context = (file: FileItem): string =>
+  getFilePatientContext(
+    file,
+    anonymizationStore.overview,
+    patient_store.patients.find((patient) => patient.id === file.pseudoPatientId)
+  )
 const pollingProtection = usePollingProtection()
 const mediaManagement = useMediaManagement()
 
@@ -879,7 +897,7 @@ const statusSummary = computed(() => {
 onMounted(async () => {
   isMounted = true
   // Fetch overview data
-  await refreshOverview()
+  await Promise.all([refreshOverview(), patient_store.fetchPatients()])
   if (!isComponentMounted()) return
   await nextTick()
   if (!isComponentMounted()) return

@@ -13,6 +13,11 @@ repos:
       - id: ruff-format
         args: ["lx_annotate", "tests"]
         pass_filenames: false
+  - repo: https://github.com/astral-sh/uv-pre-commit
+    # uv version.
+    rev: 0.13.9
+    hooks:
+      - id: uv-lock        
   - repo: local
     hooks:
       - id: structure-manifests

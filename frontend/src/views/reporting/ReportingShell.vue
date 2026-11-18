@@ -146,6 +146,46 @@
             <small class="form-text">
               Die erste passende veröffentlichte Vorlage wird automatisch vorausgewählt.
             </small>
+            <button
+              class="btn btn-warning mt-3"
+              type="button"
+              data-testid="report-template-overwrite"
+              :disabled="templateOverwriteSaving"
+              @click="templateOverwriteOpen = !templateOverwriteOpen"
+            >
+              Überschreiben
+            </button>
+            <div
+              v-if="templateOverwriteOpen"
+              class="mt-3"
+              data-testid="report-template-overwrite-panel"
+            >
+              <p>
+                Vorlage und Terminologiebindung dieser Untersuchung ersetzen. Befunde, Medikation
+                und Indikationen werden übernommen; Abschnittsnotizen und Berichtstext werden neu
+                erstellt.
+              </p>
+              <ReportingTemplatePicker
+                :key="activePatientExaminationId"
+                :examination="newExaminationName"
+                :language="flow.selectedReportLanguage"
+                :disabled="templateOverwriteSaving"
+                @select="overwriteTemplate = $event"
+              />
+              <button
+                class="btn btn-warning mt-3"
+                type="button"
+                data-testid="confirm-template-overwrite"
+                :disabled="!overwriteTemplate || templateOverwriteSaving"
+                @click="overwriteReportTemplate"
+              >
+                {{
+                  templateOverwriteSaving
+                    ? 'Wird überschrieben…'
+                    : 'Auswahl übernehmen und überschreiben'
+                }}
+              </button>
+            </div>
           </div>
 
           <details
@@ -376,9 +416,6 @@
               >
                 {{ getReportTemplateDisplayName(item.template, flow.selectedReportLanguage) }} –
                 verfügbar für {{ templateAvailabilityExaminationLabel(item) }}
-                <code v-if="templateAvailabilityExaminationLabel(item) !== item.examinationName">
-                  ({{ item.examinationName }})
-                </code>
               </li>
             </ul>
           </div>
@@ -1296,18 +1333,20 @@
 </template>
 
 <script setup lang="ts">
+import { patient_display_name } from '@/utils/patientIdentity'
 import ReportingContextSelection from '@/components/Reporting/ReportingContextSelection.vue'
 import ReportingExaminationRecovery from '@/components/Reporting/ReportingExaminationRecovery.vue'
 import { computed, onBeforeUnmount, onMounted, provide, ref, watch } from 'vue'
 import { RouterLink, useRoute, useRouter } from 'vue-router'
 import axiosInstance, { r } from '@/api/axiosInstance'
+import { getCoreConceptLocalizedName, type CoreConceptCollection } from '@/types/coreConcepts'
 import { findingsApi } from '@/api/findingsApi'
 import {
   fetchExaminationReportingContext,
   fetchKnowledgeBaseGraphSnapshot
 } from '@/api/knowledgeBaseGraphApi'
 import { fetchPatientExaminationDraft } from '@/api/reportDraftApi'
-import type { ReportDraftBlob } from '@/api/reportDraftApi'
+import type { ReportDraftBlob, ReportDraftResponse } from '@/api/reportDraftApi'
 import {
   createCaseWithExamination,
   examinationCreationIdentity,
@@ -1426,6 +1465,9 @@ const router = useRouter()
 const flow = useReportingFlowStore()
 const terminology = useTerminologyStore()
 const newExaminationTemplate = ref<TerminologyReportTemplateChoice | null>(null)
+const overwriteTemplate = ref<TerminologyReportTemplateChoice | null>(null)
+const templateOverwriteOpen = ref(false)
+const templateOverwriteSaving = ref(false)
 const patientStore = usePatientStore()
 const examinationStore = useExaminationStore()
 const patientExaminationStore = usePatientExaminationStore()
@@ -1559,6 +1601,7 @@ type BootstrapTemplateResult = Readonly<{
   templates: readonly ReportTemplatePayload[]
   availability: readonly TemplateAvailabilityItem[]
   availabilityError: string | null
+  concepts: CoreConceptCollection | null
 }>
 
 type BootstrapFindingResult = Readonly<{
@@ -2053,65 +2096,21 @@ const selectedPatientCase = computed(
   () => caseOptions.value.find((patientCase) => patientCase.caseId === flow.caseId) || null
 )
 
-function timelinePatientLabel(): string | null {
-  const timelinePatient = flow.mediaPreload?.patient || null
-  const timelineName = [timelinePatient?.firstName, timelinePatient?.lastName]
-    .filter(Boolean)
-    .join(' ')
-    .trim()
-  if (timelineName) {
-    return timelineName
-  }
-  return timelinePatient ? `Patient ${String(timelinePatient.id)}` : null
-}
-
-function detailPatientLabel(): string | null {
-  const detailPatient = readRecord(patientExaminationDetail.value?.patient)
-  const detailName = [
-    readString(detailPatient, 'firstName', 'first_name', 'givenName', 'given_name'),
-    readString(detailPatient, 'lastName', 'last_name', 'familyName', 'family_name')
-  ]
-    .filter(Boolean)
-    .join(' ')
-    .trim()
-  if (detailName) {
-    return detailName
-  }
-  return null
-}
-
-const patientHeaderLabel = computed(() => {
-  return (
-    timelinePatientLabel() ||
-    detailPatientLabel() ||
-    currentPayload.value?.patient ||
-    (flow.selectedPatientId ? 'Patient ausgewählt' : 'Nicht gewählt')
-  )
+const selected_patient_identity = computed(() => {
+  const patient_id = flow.selectedPatientId
+  if (!patient_id) return null
+  const patient = patientStore.getPatientById(patient_id)
+  if (patient) return patient
+  const timeline_patient = flow.mediaPreload?.patient
+  if (timeline_patient?.id === patient_id) return timeline_patient
+  return { id: patient_id, dob: null }
 })
 
-const patientBirthDateLabel = computed(() => {
-  const detailPatient = readRecord(patientExaminationDetail.value?.patient)
-  const value =
-    flow.mediaPreload?.patient.dob ||
-    readString(
-      detailPatient,
-      'dob',
-      'dateOfBirth',
-      'date_of_birth',
-      'birthDate',
-      'birth_date',
-      'patientDob',
-      'patient_dob'
-    ) ||
-    readString(
-      patientExaminationDetail.value,
-      'patientBirthDate',
-      'patient_birth_date',
-      'patientDob',
-      'patient_dob'
-    )
-  return formatDateLabel(value) || 'Nicht verfügbar'
-})
+const patientHeaderLabel = computed(() => selected_patient_identity.value
+  ? patient_display_name(selected_patient_identity.value) : 'Nicht gewählt')
+
+const patientBirthDateLabel = computed(() =>
+  formatDateLabel(selected_patient_identity.value?.dob) || 'Nicht verfügbar')
 
 const examinationTypeLabel = computed(
   () =>
@@ -2122,6 +2121,8 @@ const examinationTypeLabel = computed(
       'name_de',
       'displayName',
       'display_name',
+      'nameEn',
+      'name_en',
       'name'
     ) ||
     readString(patientExaminationDetail.value, 'examinationName', 'examination_name') ||
@@ -2180,12 +2181,14 @@ function getDescriptorLabel(name: string): string {
   return descriptorLabelsByName.value.get(normalizeKey(name)) || formatKnowledgeName(name)
 }
 
+const reportingConcepts = ref<CoreConceptCollection | null>(null)
+
 const catalogFindingsByName = computed(
   () => new Map(findingCatalog.value.map((finding) => [normalizeKey(finding.name), finding]))
 )
 
 const validationIssueMessagesByFinding = computed(() =>
-  groupValidationMessages(flow.lastTemplateValidation)
+  groupValidationMessages(flow.lastTemplateValidation, getValidationLabel)
 )
 
 const findingInstancesByName = computed(() =>
@@ -2654,6 +2657,19 @@ function findingAnchorId(findingName: string): string {
   return `finding-${normalizeKey(findingName)}`
 }
 
+function getValidationLabel(name: string): string {
+  const entries = findingCatalog.value.flatMap((finding) => [
+    finding,
+    ...mergeFindingClassifications(finding)
+  ])
+  const entry = entries.find((candidate) => candidate.name === name)
+  for (const kind of ['finding', 'classification', 'intervention', 'unit'] as const) {
+    const concept = reportingConcepts.value?.[kind].find((candidate) => candidate.name === name)
+    if (concept) return getCoreConceptLocalizedName(concept, 'de', name, entry)
+  }
+  return entry ? getFindingCatalogLocalizedName(entry, 'de') : formatKnowledgeName(name)
+}
+
 function getFindingLabel(findingName: string): string {
   const finding = catalogFindingsByName.value.get(normalizeKey(findingName))
   return finding ? getFindingCatalogLocalizedName(finding, 'de') : formatKnowledgeName(findingName)
@@ -2691,7 +2707,7 @@ function buildFindingStatusRow(params: {
     new Set([
       ...validationMessages,
       ...(params.required && !instances.length
-        ? ['Dieser Befund ist im Template erforderlich.']
+        ? ['Dieser Befund ist in der Vorlage erforderlich.']
         : []),
       ...(missingClassifications.length
         ? [`Erforderliche Klassifikationen fehlen: ${missingClassifications.join(', ')}.`]
@@ -2757,8 +2773,8 @@ function interventionAdviceRows(findingName: string): KbAdviceRow[] {
   return interventionValidatorsForFinding(findingName).map((validator) => ({
     key: `intervention:${validator.name}`,
     kind: 'Intervention',
-    title: formatKnowledgeName(validator.intervention),
-    detail: validator.ok ? 'Regel erfüllt' : `Erforderlich nach Regel "${validator.name}"`,
+    title: getValidationLabel(validator.intervention),
+    detail: validator.ok ? 'Regel erfüllt' : 'Diese Intervention ist erforderlich.',
     ok: validator.ok,
     messages: validator.issues.map((issue) => issue.message)
   }))
@@ -2768,10 +2784,10 @@ function unitAdviceRows(findingName: string): KbAdviceRow[] {
   return unitValidatorsForFinding(findingName).map((validator) => ({
     key: `unit:${validator.name}`,
     kind: 'Einheit',
-    title: validator.unit,
+    title: getValidationLabel(validator.unit),
     detail: validator.ok
-      ? `${formatKnowledgeName(validator.classification)} verwendet die erwartete Einheit.`
-      : `${formatKnowledgeName(validator.classification)} erwartet "${validator.unit}".`,
+      ? `${getClassificationLabel(findingName, validator.classification)} verwendet die erwartete Einheit.`
+      : `${getClassificationLabel(findingName, validator.classification)} erwartet "${getValidationLabel(validator.unit)}".`,
     ok: validator.ok,
     messages: validator.issues.map((issue) => issue.message)
   }))
@@ -2890,6 +2906,7 @@ function draftMatchesTerminologyBundle(
 }
 
 function clearTerminologyDerivedViewState() {
+  reportingConcepts.value = null
   availableTemplates.value = []
   templateLoading.value = false
   templateSelectionError.value = null
@@ -3693,7 +3710,7 @@ function confirmTemplateSelectionChange(select: HTMLSelectElement | undefined): 
     return true
   }
   const confirmed = window.confirm(
-    'Für diese Untersuchung existieren bereits Befunde oder ein Entwurf. Vorlage wirklich wechseln? Der bisherige Entwurf wird nicht weiterverwendet.'
+    'Vorlage wirklich wechseln? Befunde, Medikation und Indikationen bleiben erhalten. Abschnittsnotizen und Berichtstext werden ersetzt.'
   )
   if (!confirmed) {
     restoreTemplateSelect(select, flow.selectedTemplateName)
@@ -3756,6 +3773,169 @@ async function onTemplateSelectionChange(name: string, select?: HTMLSelectElemen
   }
 }
 
+async function resolveOverwriteTemplate(
+  choice: TerminologyReportTemplateChoice,
+  origin: DraftBootstrapContext
+): Promise<ReportTemplatePayload> {
+  const projection = await fetchExaminationReportingContext(
+    choice.moduleName,
+    choice.version,
+    choice.template.examination
+  )
+  assertBootstrapContextCurrent(origin)
+  const selected = projection.reportTemplates.find((entry) => entry.name === choice.template.name)
+  if (!selected) throw new Error('Die ausgewählte Vorlage ist nicht mehr veröffentlicht.')
+  return selected
+}
+
+async function resolveOverwriteRevisionAndContext(
+  origin: DraftBootstrapContext,
+  selected: ReportTemplatePayload
+): Promise<ReportDraftResponse> {
+  const patientExaminationId = origin.patientExaminationId
+  const persisted = await fetchPatientExaminationDraft(patientExaminationId)
+  assertBootstrapContextCurrent(origin)
+  const revision = flow.currentRuntimeDraft?.revision ?? persisted.revision
+  if (revision !== persisted.revision) {
+    throw new Error('Der Entwurf wurde inzwischen geändert. Bitte den aktuellen Entwurf neu laden.')
+  }
+  const endpoint = r(endpoints.examination.patientExaminationDetail(patientExaminationId))
+  const latest = readRecord((await axiosInstance.get(endpoint)).data)
+  assertBootstrapContextCurrent(origin)
+  if (
+    extractPatientId(latest) !== flow.selectedPatientId ||
+    extractExaminationName(latest) !== selected.examination
+  ) {
+    throw new Error('Die Vorlage gehört nicht zur aktuellen Untersuchung.')
+  }
+  return persisted
+}
+
+function readOverwriteClinicalDraft(persisted: ReportDraftResponse) {
+  const existing = flow.currentRuntimeDraft
+  if (existing) return { payload: existing.payload, indications: flow.indications }
+  const payload = parsePersistedRuntimePayload(persisted.draft.payload)
+  if (persisted.draft.payload && !payload) {
+    throw new Error('Der gespeicherte Befundentwurf ist ungültig und kann nicht übernommen werden.')
+  }
+  return {
+    payload: payload || undefined,
+    indications: persisted.draft.indications || flow.indications
+  }
+}
+
+function applyOverwriteBinding(
+  data: unknown,
+  choice: TerminologyReportTemplateChoice,
+  patientExaminationId: number
+): ReportingKnowledgeBaseIdentity {
+  const detail = readRecord(data)
+  const identity = readReportingKnowledgeBaseIdentity(detail)
+  if (identity?.moduleName !== choice.moduleName || identity.moduleVersion !== choice.version) {
+    throw new Error('Die gespeicherte Terminologiebindung konnte nicht bestätigt werden.')
+  }
+  patientExaminationDetail.value = detail
+  patientExaminationIdentityLoadedId.value = patientExaminationId
+  terminology.selectReportingBundle({ moduleName: choice.moduleName, version: choice.version })
+  return identity
+}
+
+function preserveClinicalDraft(
+  payload: ReportTemplateRuntimePayload | undefined,
+  indications: typeof flow.indications,
+  revision = flow.currentRuntimeDraft?.revision
+): void {
+  const draft = flow.currentRuntimeDraft
+  if (!draft) return
+  flow.setRuntimeDraft({
+    ...draft,
+    revision,
+    payload: {
+      ...(payload || draft.payload),
+      knowledgeBaseModule: draft.moduleName,
+      knowledgeBaseVersion: draft.templateIdentity?.knowledgeBaseVersion
+    }
+  })
+  if (payload) flow.setIndications(indications)
+}
+
+function reportTemplateOverwriteError(
+  error: unknown,
+  patientExaminationId: number,
+  bindingUpdated: boolean
+): void {
+  if (patientExaminationId === activePatientExaminationId.value) {
+    templateSelectionError.value =
+      (bindingUpdated
+        ? 'Die Terminologiebindung wurde geändert. Die Berichtsvorbereitung muss erneut abgeschlossen werden. '
+        : '') +
+      reportingApiErrorMessage(error, 'Die Berichtsvorlage konnte nicht überschrieben werden.')
+    if (bindingUpdated) markCurrentDraftUnverified()
+  }
+}
+
+async function overwriteReportTemplate(): Promise<void> {
+  const choice = overwriteTemplate.value
+  const patientExaminationId = activePatientExaminationId.value
+  if (!choice || !patientExaminationId || templateOverwriteSaving.value) return
+  if (
+    !window.confirm(
+      'Vorlage und Terminologiebindung wirklich überschreiben? Befunde, Medikation und Indikationen bleiben erhalten. Abschnittsnotizen und Berichtstext werden ersetzt.'
+    )
+  )
+    return
+  templateOverwriteSaving.value = true
+  templateSelectionError.value = null
+  let bindingUpdated = false
+  const origin = createDraftBootstrapContext(patientExaminationId)
+  try {
+    await draftBootstrapInFlight.value?.promise
+    assertBootstrapContextCurrent(origin)
+    await flow.flushDraftAutosave()
+    assertBootstrapContextCurrent(origin)
+    const selected = await resolveOverwriteTemplate(choice, origin)
+    const persisted = await resolveOverwriteRevisionAndContext(origin, selected)
+    const { payload: previousPayload, indications: previousIndications } =
+      readOverwriteClinicalDraft(persisted)
+    const endpoint = r(endpoints.examination.patientExaminationDetail(patientExaminationId))
+    const response = await axiosInstance.patch(endpoint, {
+      knowledge_base_module: choice.moduleName,
+      knowledge_base_version: choice.version
+    })
+    bindingUpdated = true
+    assertBootstrapContextCurrent(origin)
+    const identity = applyOverwriteBinding(response.data, choice, patientExaminationId)
+    const context = Object.freeze({
+      ...createDraftBootstrapContext(patientExaminationId),
+      generation: ++draftBootstrapGeneration,
+      pinnedIdentity: identity
+    })
+    flow.setTemplateSelection({
+      moduleName: choice.moduleName,
+      templateName: selected.name,
+      templateIdentity: selected.identity
+    })
+    await bootstrapRuntimeDraft(
+      patientExaminationId,
+      findPatientExaminationOption(patientExaminationId),
+      context,
+      false
+    )
+    assertBootstrapContextCurrent(context)
+    preserveClinicalDraft(previousPayload, previousIndications, persisted.revision)
+    pendingBackendDraftDocuments.delete(patientExaminationId)
+    resetTemplateDraftPresentation()
+    draftBootstrapError.value = null
+    lastReconciledBundleIdentity = activeBundleIdentityKey.value
+    await flow.flushDraftAutosave()
+    templateOverwriteOpen.value = false
+  } catch (error: unknown) {
+    reportTemplateOverwriteError(error, patientExaminationId, bindingUpdated)
+  } finally {
+    templateOverwriteSaving.value = false
+  }
+}
+
 async function applyTemplateSelectionChange(
   selected: ReportTemplatePayload,
   originContext: DraftBootstrapContext
@@ -3764,6 +3944,8 @@ async function applyTemplateSelectionChange(
     await flow.flushDraftAutosave()
   }
   assertBootstrapContextCurrent(originContext)
+  const previousPayload = flow.currentRuntimeDraft?.payload
+  const previousIndications = flow.indications
   const option =
     patientExaminationOptions.value.find(
       (entry) => entry.id === originContext.patientExaminationId
@@ -3785,8 +3967,14 @@ async function applyTemplateSelectionChange(
     }
     throw error
   }
+  preserveClinicalDraft(previousPayload, previousIndications)
+  resetTemplateDraftPresentation()
+}
+
+function resetTemplateDraftPresentation(): void {
   flow.clearTemplateSectionDrafts()
   flow.setRenderedReportText('', 'generated')
+  flow.setActiveReportId(null)
   flow.setLastTemplateValidation(null)
 }
 
@@ -3808,15 +3996,17 @@ async function resolveBootstrapTemplates(
   const detail = inputs.get('detail') as Record<string, unknown>
   const { moduleName, moduleVersion } = context.evaluation
   const examinationName = extractExaminationName(detail)
-  const templates = examinationName
-    ? (await fetchExaminationReportingContext(moduleName, moduleVersion, examinationName))
-        .reportTemplates
-    : []
+  const projection = examinationName
+    ? await fetchExaminationReportingContext(moduleName, moduleVersion, examinationName)
+    : null
+  const templates = projection?.reportTemplates ?? []
+  const concepts = projection?.concepts ?? null
   if (templates.length) {
     return Object.freeze({
       templates: Object.freeze([...templates]),
       availability: Object.freeze([]),
-      availabilityError: null
+      availabilityError: null,
+      concepts
     })
   }
 
@@ -3837,12 +4027,14 @@ async function resolveBootstrapTemplates(
     return Object.freeze({
       templates: Object.freeze([]),
       availability: Object.freeze(availability),
-      availabilityError: null
+      availabilityError: null,
+      concepts
     })
   } catch (error: unknown) {
     return Object.freeze({
       templates: Object.freeze([]),
       availability: Object.freeze([]),
+      concepts,
       availabilityError: reportingApiErrorMessage(
         error,
         'Die Untersuchungszuordnung der verfügbaren Vorlagen konnte nicht geladen werden.'
@@ -3937,6 +4129,7 @@ async function refreshPublishedTemplatesAfterLifecycleChange(
     if (!lifecycleRefreshIsCurrent(change, examinationName, expectedBundleKey)) {
       return
     }
+    reportingConcepts.value = projection.concepts
     availableTemplates.value = templates
     applyLifecycleTemplateStatus(change)
   } catch (error: unknown) {
@@ -4017,6 +4210,7 @@ async function bootstrapRuntimeDraft(
         const detailExaminationId = extractExaminationId(resolved.detail)
         patientExaminationDetail.value = resolved.detail
         patientExaminationIdentityLoadedId.value = patientExaminationId
+        reportingConcepts.value = resolved.templates.concepts
         availableTemplates.value = [...resolved.templates.templates]
         templateAvailability.value = [...resolved.templates.availability]
         templateAvailabilityError.value = resolved.templates.availabilityError
@@ -4807,7 +5001,7 @@ watch(
     if (nextKey === previousKey) {
       return
     }
-    if (terminology.importing) {
+    if (terminology.importing || templateOverwriteSaving.value) {
       return
     }
     await reconcileActiveTerminology()

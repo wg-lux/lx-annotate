@@ -1,3 +1,5 @@
+import { patient_display_name } from '@/utils/patientIdentity'
+import { patientService } from '@/api/patientService'
 import { defineStore } from 'pinia'
 import { ref, computed } from 'vue'
 import type { Patient, PatientFormData, Gender, Center } from '@/types/patient'
@@ -147,8 +149,7 @@ export const usePatientStore = defineStore('patient', () => {
   const patientsWithDisplayName = computed(() => {
     return patients.value.map((patient) => ({
       ...patient,
-      displayName:
-        `${patient.firstName || ''} ${patient.lastName || ''} (ID: ${String(patient.id)})`.trim()
+      displayName: `${patient_display_name(patient)} (ID: ${String(patient.id)})`
     }))
   })
 
@@ -157,8 +158,7 @@ export const usePatientStore = defineStore('patient', () => {
     try {
       loading.value = true
       error.value = null
-      const response = await axiosInstance.get<unknown>(r(endpoints.patient.patients))
-      patients.value = requireList(response.data, isPatient, 'Patient list')
+      patients.value = await patientService.getPatients()
     } catch (err: unknown) {
       error.value =
         'Fehler beim Laden der Patienten: ' + (apiErrorDetail(err) || 'Unbekannter Fehler')

@@ -19,6 +19,7 @@ interface MediaVideoFixture {
   segmentAnnotationStatus?: string
   outsideSegmentsRemoved?: boolean
   postValidationRebuild?: {
+    id?: number
     status: string
     details: string
   }
@@ -1255,6 +1256,61 @@ describe('VideoExaminationAnnotation dropdown status display', () => {
     expect(nextUrls.filter((url) => url === 'media/videos/10/segments/')).toHaveLength(1)
     expect(wrapper.findAllComponents({ name: 'Timeline' })).toHaveLength(1)
     wrapper.unmount()
+  })
+
+  it.each([
+    ['validationStatus', 'cleanup_failed'],
+    ['validation_status', 'cleanup_failed'],
+    ['validationStatus', 'validated']
+  ])('keeps a queued expansion pending despite stale failure (%s, %s)', async (field, finalStatus) => {
+    vi.useFakeTimers()
+    vi.spyOn(HTMLMediaElement.prototype, 'load').mockImplementation(() => {})
+    const wrapper = mountComponent()
+    try {
+      await flushPromises()
+      await selectVideoFromDropdown(wrapper, 'cleanup-failed.mp4')
+      vi.spyOn(window, 'confirm').mockReturnValue(true)
+      apiMocks.post.mockResolvedValueOnce(apiResponse({
+        [field]: 'annotation_expansion_queued',
+        segment_annotation_status: 'cleanup_failed'
+      }))
+      await requireDefined(findButtonByText(wrapper, 'Validierung erneut starten'), 'Validate').trigger('click')
+      await flushPromises()
+      await vi.advanceTimersByTimeAsync(5000)
+      await flushPromises()
+      expect(wrapper.find('[data-test="segment-validation-waiting"]').exists()).toBe(true)
+      expect(wrapper.find('[data-test="segment-cleanup-failed"]').exists()).toBe(false)
+
+      mediaVideosFactory = () => baseMediaVideos().map((video) => video.id === 16 ? {
+        ...video,
+        segmentAnnotationStatus: finalStatus,
+        postValidationRebuild: finalStatus === 'validated' ? undefined :
+          { id: 99, status: 'failed', details: 'new rebuild failure' }
+      } : video)
+      await vi.advanceTimersByTimeAsync(5000)
+      await flushPromises()
+      expect(wrapper.find('[data-test="segment-validation-waiting"]').exists()).toBe(false)
+      expect(wrapper.text()).toContain(finalStatus === 'validated' ?
+        'Segmentvalidierung abgeschlossen.' : 'Segmentvalidierung fehlgeschlagen: new rebuild failure')
+    } finally {
+      wrapper.unmount()
+      vi.useRealTimers()
+    }
+  })
+
+  it('describes required cleanup without claiming a failed check', async () => {
+    mediaVideosFactory = () => baseMediaVideos().map((video) => video.id === 16 ? {
+      ...video, segmentAnnotationStatus: 'cleanup_required', postValidationRebuild: undefined
+    } : video)
+    const wrapper = mountComponent()
+    try {
+      await flushPromises()
+      await selectVideoFromDropdown(wrapper, 'cleanup-failed.mp4')
+      expect(wrapper.text()).toContain('Die Prüfung der Außerhalb-Frames steht noch aus.')
+      expect(wrapper.text()).not.toContain('Die Prüfung der Außerhalb-Frames ist fehlgeschlagen.')
+    } finally {
+      wrapper.unmount()
+    }
   })
 
   it('shares one cancellable cleanup poll across pending videos', async () => {

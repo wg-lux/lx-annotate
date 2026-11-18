@@ -36,6 +36,7 @@
               v-if="flow.mediaPreload.latestReport"
               class="small"
             >
+              <div>{{ media_document_name(flow.mediaPreload.latestReport) }}</div>
               <div>ID: {{ flow.mediaPreload.latestReport.id }}</div>
               <div>{{ flow.mediaPreload.latestReport.documentType }}</div>
               <div
@@ -77,6 +78,7 @@
               v-if="flow.mediaPreload.latestVideo"
               class="small"
             >
+              <div>{{ media_document_name(flow.mediaPreload.latestVideo) }}</div>
               <div>ID: {{ flow.mediaPreload.latestVideo.id }}</div>
               <div class="d-flex flex-wrap gap-2 mt-2">
                 <button
@@ -104,6 +106,7 @@
 
 <script setup lang="ts">
 import { computed } from 'vue'
+import { media_document_name } from '@/utils/patientIdentity'
 import { useReportingFlowStore } from '@/stores/reportingFlowStore'
 import ReportingMediaSelection from './ReportingMediaSelection.vue'
 

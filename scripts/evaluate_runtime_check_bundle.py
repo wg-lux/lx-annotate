@@ -93,7 +93,22 @@ def find_contract_gaps(
     return list(dict.fromkeys(gaps))
 
 
+def _configure_django() -> None:
+    """Inspect installed migrations without loading deployment credentials."""
+    from django.conf import settings
 
+    if settings.configured:
+        raise RuntimeError("Bundle evaluation must run in a fresh Python process.")
+
+    settings.configure(
+        INSTALLED_APPS=[
+            "django.contrib.auth",
+            "django.contrib.contenttypes",
+            "lx_dtypes.django",
+            "scripts.evaluate_runtime_check_bundle.BundleEvaluationEndoregConfig",
+        ],
+        USE_TZ=True,
+    )
 
 
 def _required_contract() -> SchemaContract:
@@ -115,11 +130,10 @@ def _required_contract() -> SchemaContract:
 
 
 def _provided_contract() -> SchemaContract:
-    from django.db import DEFAULT_DB_ALIAS, connections
     from django.db.migrations.loader import MigrationLoader
 
     loader = MigrationLoader(
-        connections[DEFAULT_DB_ALIAS],
+        None,
         ignore_no_migrations=True,
     )
     project_apps = loader.project_state().apps
@@ -151,8 +165,13 @@ def _provided_contract() -> SchemaContract:
 
 def main() -> int:
     os.chdir(REPO_ROOT)
+    sys.path.insert(0, str(REPO_ROOT))
     try:
+        _configure_django()
         with _isolated_runtime_root():
+            import django
+
+            django.setup()
             required = _required_contract()
             provided = _provided_contract()
     except Exception as exc:

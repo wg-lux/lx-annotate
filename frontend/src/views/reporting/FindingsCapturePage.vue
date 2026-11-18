@@ -5,7 +5,9 @@
       subtitle="Befunde erfassen; eine aktive Terminologie ergänzt Vorlagen und Validierung"
       icon="ni ni-single-copy-04"
       icon-bg-class="bg-gradient-primary"
-      :is-complete="!!flow.lastTemplateValidation?.ok && lastValidatedSignature === validationInputSignature"
+      :is-complete="
+        !!flow.lastTemplateValidation?.ok && lastValidatedSignature === validationInputSignature
+      "
       :is-active="true"
       :show-action="false"
       :loading="templateLoading || findingSelectorsLoading || templateValidationLoading"
@@ -79,45 +81,47 @@
           >
             Templates für Untersuchung laden
           </button>
-        <button
-          type="button"
-          class="btn btn-outline-primary btn-sm"
-          data-testid="save-intermediate-draft"
-          :disabled="manualDraftSaveBusy || !!draftSaveBlockedReason || !flow.hasUnpersistedDraftChanges"
-          :aria-busy="manualDraftSaveBusy || flow.draftPersistenceStatus === 'saving'"
-          @click="saveIntermediateDraft"
-        >
-          {{ manualDraftSaveBusy ? 'Entwurf wird gespeichert…' : 'Zwischenspeichern' }}
-        </button>
-        <button
-          type="button"
-          class="btn btn-primary btn-sm"
-          :disabled="templateValidationLoading || !canValidateDraft"
+          <button
+            type="button"
+            class="btn btn-outline-primary btn-sm"
+            data-testid="save-intermediate-draft"
+            :disabled="
+              manualDraftSaveBusy || !!draftSaveBlockedReason || !flow.hasUnpersistedDraftChanges
+            "
+            :aria-busy="manualDraftSaveBusy || flow.draftPersistenceStatus === 'saving'"
+            @click="saveIntermediateDraft"
+          >
+            {{ manualDraftSaveBusy ? 'Entwurf wird gespeichert…' : 'Zwischenspeichern' }}
+          </button>
+          <button
+            type="button"
+            class="btn btn-primary btn-sm"
+            :disabled="templateValidationLoading || !canValidateDraft"
             @click="runRuntimeValidation(true)"
           >
             Bericht prüfen
           </button>
         </div>
 
-      <div
-        class="small text-muted mb-2"
-        role="status"
-        aria-live="polite"
-        data-testid="intermediate-draft-status"
-      >
-        {{ draftSaveStatusText }}
-      </div>
-      <div
-        v-if="draftSaveActionError || flow.draftPersistenceError"
-        class="alert alert-danger py-2 mb-2"
-        role="alert"
-        data-testid="intermediate-draft-error"
-      >
-        {{ draftSaveActionError || flow.draftPersistenceError }}
-      </div>
+        <div
+          class="small text-muted mb-2"
+          role="status"
+          aria-live="polite"
+          data-testid="intermediate-draft-status"
+        >
+          {{ draftSaveStatusText }}
+        </div>
+        <div
+          v-if="draftSaveActionError || flow.draftPersistenceError"
+          class="alert alert-danger py-2 mb-2"
+          role="alert"
+          data-testid="intermediate-draft-error"
+        >
+          {{ draftSaveActionError || flow.draftPersistenceError }}
+        </div>
 
-      <div
-        v-if="templateErrorMessage"
+        <div
+          v-if="templateErrorMessage"
           class="alert alert-danger py-2 mb-2"
         >
           {{ templateErrorMessage }}
@@ -312,7 +316,11 @@
                         <input
                           type="checkbox"
                           class="form-check-input mt-0"
-                          :checked="(instance.interventions || []).some((entry) => entry.intervention === intervention)"
+                          :checked="
+                            (instance.interventions || []).some(
+                              (entry) => entry.intervention === intervention
+                            )
+                          "
                           @change="
                             onInterventionChange(
                               instance,
@@ -459,6 +467,7 @@
               :error-message="templateValidationError"
               :result="flow.lastTemplateValidation"
               :finding-anchors="findingAnchors"
+              :display-labels="validationDisplayLabels"
             />
           </div>
         </template>
@@ -502,7 +511,10 @@ import {
 } from './reportingExaminationResolution'
 import { useReportingKnowledgeBase } from './useReportingKnowledgeBase'
 import { useReportTemplateSelection } from './reportTemplateSelectionContext'
-import { descriptorLabelsForSections, groupValidationMessages } from './reportingValidationPresentation'
+import {
+  descriptorLabelsForSections,
+  groupValidationMessages
+} from './reportingValidationPresentation'
 
 import {
   getReportTemplateDisplayName,
@@ -645,6 +657,8 @@ const captureSections = computed<ReportTemplateSectionBlock[]>(() => {
             position: 0,
             title: 'Befundkatalog',
             subtitle: 'Ohne Berichtsvorlage · klinische Erfassung bleibt verfügbar',
+            sectionKind: 'findings',
+            fields: [],
             findings: catalogDefinitions,
             requiredFindingsCount: 0,
             optionalFindingsCount: catalogDefinitions.length,
@@ -680,6 +694,8 @@ const captureSections = computed<ReportTemplateSectionBlock[]>(() => {
       title: 'Bestehende Befunde außerhalb des aktuellen Katalogs',
       subtitle:
         'Daten bleiben sichtbar und können entfernt werden; Klassifikationen sind ungeprüft.',
+      sectionKind: 'findings',
+      fields: [],
       findings: unresolvedNames.map((finding) => ({
         finding,
         required: false,
@@ -713,9 +729,36 @@ const backendMissingClassificationsByFinding = computed<Record<string, string[]>
   )
 })
 
+const validationDisplayLabels = computed<Record<string, string>>(() => {
+  const labels: Record<string, string> = {}
+  const concepts = interventionConcepts.value
+  for (const kind of [
+    'finding',
+    'classification',
+    'classificationChoice',
+    'classificationChoiceDescriptor',
+    'intervention',
+    'unit'
+  ] as const) {
+    for (const concept of concepts?.[kind] ?? []) {
+      labels[concept.name] = getCoreConceptLocalizedName(concept, flow.selectedReportLanguage)
+    }
+  }
+  for (const finding of catalogFindings.value) {
+    labels[finding.name] = getFindingLabel(finding.name)
+    for (const classification of mergeFindingClassifications(finding)) {
+      labels[classification.name] = localizedConceptLabel('classification', classification)
+    }
+  }
+  return labels
+})
+
+function validationLabel(name: string): string {
+  return validationDisplayLabels.value[name] || name
+}
 
 const backendMessagesByFinding = computed<Record<string, string[]>>(() =>
-  Object.fromEntries(groupValidationMessages(flow.lastTemplateValidation))
+  Object.fromEntries(groupValidationMessages(flow.lastTemplateValidation, validationLabel))
 )
 
 const findingAnchors = computed<Record<string, string>>(() => {
@@ -748,9 +791,9 @@ function clearMessages() {
 function formatFindingsEvent(event: NonNullable<typeof flow.lastFindingsEvent>) {
   const time = new Date(event.at).toLocaleTimeString('de-DE')
   if (event.type === 'finding_added') {
-    return `${time}: Befund ${String(event.findingId)} hinzugefügt`
+    return `${time}: Befund hinzugefügt`
   }
-  return `${time}: Klassifikation ${String(event.classificationId)} für Befund ${String(event.findingId)} aktualisiert`
+  return `${time}: Befundangaben aktualisiert`
 }
 
 function fieldKey(findingLocalId: string, classificationName: string): string {
@@ -788,11 +831,7 @@ function localizedConceptLabel(
   const concept = (interventionConcepts.value?.[kind] ?? []).find(
     (candidate) => candidate.name === entry.name
   )
-  const localized =
-    flow.selectedReportLanguage === 'de'
-      ? concept?.nameDe || entry.nameDe
-      : concept?.nameEn || entry.nameEn
-  return localized || entry.displayName || entry.name
+  return getCoreConceptLocalizedName(concept, flow.selectedReportLanguage, entry.name, entry)
 }
 
 function allDefinitionClassificationsForFinding(findingName: string): FindingClassification[] {
@@ -1060,13 +1099,13 @@ function descriptorValue(
 }
 
 function descriptorLabel(descriptorKey: string): string {
-  return localizedConceptLabel(
-    'classificationChoiceDescriptor',
-    {
-      name: descriptorKey,
-      displayName: descriptorLabelsForSections(captureSections.value, flow.selectedReportLanguage).get(normalizeKey(descriptorKey))
-    }
-  )
+  return localizedConceptLabel('classificationChoiceDescriptor', {
+    name: descriptorKey,
+    displayName: descriptorLabelsForSections(
+      captureSections.value,
+      flow.selectedReportLanguage
+    ).get(normalizeKey(descriptorKey))
+  })
 }
 
 function descriptorInputType(
@@ -1365,12 +1404,15 @@ const draftSaveContextKey = computed(() => {
 
 const draftSaveBlockedReason = computed<string | null>(() => {
   const draft = currentRuntimeDraft.value
-  if (!draft || !draft.patientExaminationId || draft.patientExaminationId !== flow.patientExaminationId) {
+  if (
+    !draft ||
+    !draft.patientExaminationId ||
+    draft.patientExaminationId !== flow.patientExaminationId
+  ) {
     return 'Zuerst einen eindeutigen Untersuchungsentwurf öffnen.'
   }
   if (flow.savingFinalReport) return 'Der Bericht wird gerade abgeschlossen.'
-  if (
-    draft.persistencePolicy === 'blocked_until_verified') {
+  if (draft.persistencePolicy === 'blocked_until_verified') {
     return 'Die Terminologie-/Vorlagenidentität muss vor dem Speichern verifiziert werden.'
   }
   if (flow.draftConflict?.patientExaminationId === draft.patientExaminationId) {
@@ -1410,7 +1452,8 @@ async function saveIntermediateDraft(): Promise<void> {
     if (draftSaveBlockedReason.value) {
       draftSaveActionError.value = draftSaveBlockedReason.value
     } else if (flow.hasUnpersistedDraftChanges || flow.draftPersistenceStatus !== 'saved') {
-      draftSaveActionError.value = 'Der aktuelle Entwurf wurde noch nicht vollständig vom Server bestätigt.'
+      draftSaveActionError.value =
+        'Der aktuelle Entwurf wurde noch nicht vollständig vom Server bestätigt.'
     }
   } catch (error: unknown) {
     if (contextKey !== draftSaveContextKey.value) return
@@ -1454,9 +1497,13 @@ const validationInput = computed<{ signature: string | null; error: string | nul
   const templateName = selectedTemplateName.value
   const examinationId = resolvedSelectedExaminationId.value
   if (
-    !draft || !templateName || !examinationId || !draftMatchesSelectedTemplate.value ||
+    !draft ||
+    !templateName ||
+    !examinationId ||
+    !draftMatchesSelectedTemplate.value ||
     draft.patientExaminationId !== flow.patientExaminationId
-  ) return { signature: null, error: null }
+  )
+    return { signature: null, error: null }
 
   const snapshot: ValidationSnapshot = {
     contextKey: draftSaveContextKey.value,
@@ -1631,7 +1678,6 @@ watch(
 watch(validationInputSignature, () => {
   scheduleRuntimeValidation()
 })
-
 
 onMounted(async () => {
   window.addEventListener('beforeunload', handleBeforeUnload)

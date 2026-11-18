@@ -5,7 +5,7 @@
       <div class="patient-header-info">
         <h2 class="patient-title">
           <i class="ni ni-circle-08 patient-heading-icon"></i>
-          {{ patient.firstName }} {{ patient.lastName }}
+          {{ patient_display_name(patient) }}
         </h2>
         <span
           v-if="patient.isRealPerson"
@@ -445,6 +445,7 @@
 </template>
 
 <script setup lang="ts">
+import { patient_display_name } from '@/utils/patientIdentity'
 import { ref, computed } from 'vue'
 import { isAxiosError } from 'axios'
 import { usePatientStore, type Patient } from '@/stores/patientStore'
@@ -551,7 +552,7 @@ const confirmDeletion = async () => {
     const patientId = resolveRequiredPatientId(props.patient.id)
     await patientService.deletePatient(patientId)
 
-    successMessage.value = `Patient "${props.patient.firstName} ${props.patient.lastName}" wurde erfolgreich gelöscht.`
+    successMessage.value = `Patient "${patient_display_name(props.patient)}" wurde erfolgreich gelöscht.`
 
     emit('patient-deleted', patientId)
     closeDeletionModal()

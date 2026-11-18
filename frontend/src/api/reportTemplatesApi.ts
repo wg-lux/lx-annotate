@@ -1,3 +1,4 @@
+import { getCoreConceptLocalizedName } from '@/types/coreConcepts'
 import axiosInstance, { dtypesApi } from '@/api/axiosInstance'
 import {
   resolveValidationIndications,
@@ -211,8 +212,8 @@ function normalizeSections(sections: unknown): ReportTemplateSection[] {
       const name = asString(section.name) || ''
       return {
         name,
-        titleDe: asString(section.titleDe ?? section.title_de) || name,
-        titleEn: asString(section.titleEn ?? section.title_en) || name,
+        titleDe: asString(section.titleDe ?? section.title_de) || '',
+        titleEn: asString(section.titleEn ?? section.title_en) || '',
         position: asNumber(section.position) ?? 0,
         sectionKind:
           (asString(section.sectionKind ?? section.section_kind) as
@@ -1491,7 +1492,11 @@ export function getReportTemplateSectionDisplayName(
   section: Pick<ReportTemplateSection, 'name' | 'titleDe' | 'titleEn'>,
   language: 'de' | 'en'
 ): string {
-  return (language === 'de' ? section.titleDe : section.titleEn) || section.name
+  const label = getCoreConceptLocalizedName(
+    { name: section.name, nameDe: section.titleDe, nameEn: section.titleEn },
+    language
+  )
+  return label === section.name ? titleFromSectionName(section.name) : label
 }
 
 export function describeReportTemplateTitle(templateName: string): string {
@@ -1502,8 +1507,6 @@ export function getReportTemplateDisplayName(
   template: Pick<ReportTemplatePayload, 'name' | 'nameDe' | 'nameEn'>,
   language: 'de' | 'en'
 ): string {
-  return (
-    (language === 'de' ? template.nameDe : template.nameEn) ||
-    describeReportTemplateTitle(template.name)
-  )
+  const label = getCoreConceptLocalizedName(template, language)
+  return label === template.name ? describeReportTemplateTitle(template.name) : label
 }

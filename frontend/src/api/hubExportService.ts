@@ -15,6 +15,9 @@ export interface HubExportResourceRef {
 }
 
 export const hubExportService = {
+  async cleanupLocalFiles(job_id: string): Promise<void> {
+    await axiosInstance.post(r(endpoints.hubExport.cleanupLocalFiles(job_id)))
+  },
   async preflightVideo(id: number): Promise<HubRecoveryAssessment> {
     const { data } = await axiosInstance.post<HubRecoveryAssessment>(r(endpoints.hubExport.preflight(id)))
     return data

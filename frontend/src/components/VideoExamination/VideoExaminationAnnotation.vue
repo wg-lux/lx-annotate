@@ -767,8 +767,9 @@
             <div class="validation-status-body">
               <h6 class="mb-1">Nachverarbeitung prüfen</h6>
               <small class="text-muted">
-                Die Segmentvalidierung ist noch nicht abgeschlossen, weil die Outside-Frame-Prüfung
-                nicht erfolgreich war.
+                {{ getVideoSegmentAnnotationStatus(selectedVideoId) === 'cleanup_required'
+                  ? 'Die Prüfung der Außerhalb-Frames steht noch aus.'
+                  : 'Die Prüfung der Außerhalb-Frames ist fehlgeschlagen.' }}
                 <span v-if="selectedPostValidationRebuildDetails">
                   {{ selectedPostValidationRebuildDetails }}
                 </span>
@@ -2998,6 +2999,7 @@ const pollPredictionRerun = async (
 }
 
 type SegmentValidationResponseState = {
+  annotationExpansionQueued: boolean
   jobStatus: string
   segmentAnnotationStatus: SegmentAnnotationStatus
   message: string
@@ -3011,6 +3013,8 @@ const normalizeSegmentValidationResponse = (value: unknown): SegmentValidationRe
   const segmentAnnotationStatus =
     responseData.segmentAnnotationStatus ?? responseData.segment_annotation_status
   return {
+    annotationExpansionQueued:
+      (responseData.validationStatus ?? responseData.validation_status) === 'annotation_expansion_queued',
     jobStatus: stringValueOr(postProcessingJob.status ?? responseData.status),
     segmentAnnotationStatus: (segmentAnnotationStatus ?? 'not_started') as SegmentAnnotationStatus,
     message: stringValueOr(
@@ -3027,6 +3031,8 @@ type SegmentValidationPollOptions = {
 }
 
 type SegmentValidationPollEntry = {
+  awaitingExpansion: boolean
+  previousRebuildId: number | null
   attempts: number
   options: SegmentValidationPollOptions
   promise: Promise<void>
@@ -3128,6 +3134,14 @@ const finishTimedOutSegmentPoll = (videoId: number, entry: SegmentValidationPoll
   return true
 }
 
+const isPreviousExpansionStatus = (videoId: number, entry: SegmentValidationPollEntry): boolean => {
+  if (!entry.awaitingExpansion) return false
+  const status = getVideoSegmentAnnotationStatus(videoId)
+  const rebuildId = videosById.value.get(videoId)?.postValidationRebuild?.id ?? null
+  return ['cleanup_failed', 'cleanup_required', 'not_started'].includes(status) &&
+    rebuildId === entry.previousRebuildId
+}
+
 const processSegmentValidationPollResult = (videoId: number): void => {
   const entry = segmentValidationPollEntries.get(videoId)
   if (!entry) {
@@ -3136,6 +3150,11 @@ const processSegmentValidationPollResult = (videoId: number): void => {
 
   entry.attempts += 1
   const status = getVideoSegmentAnnotationStatus(videoId)
+  if (isPreviousExpansionStatus(videoId, entry)) {
+    finishTimedOutSegmentPoll(videoId, entry)
+    return
+  }
+  entry.awaitingExpansion = false
   if (finishValidatedSegmentPoll(videoId, entry, status)) return
   if (finishFailedSegmentPoll(videoId, entry, status)) return
   if (finishWaitingSegmentPoll(videoId, entry, status)) return
@@ -3179,7 +3198,7 @@ const runSegmentValidationPollLoop = (): Promise<void> => {
 
 const pollSegmentValidationStatus = (
   videoId: number,
-  options: { showTerminalMessages?: boolean; showValidatedMessage?: boolean } = {}
+  options: { showTerminalMessages?: boolean; showValidatedMessage?: boolean; awaitingExpansion?: boolean } = {}
 ): Promise<void> => {
   const existing = segmentValidationPollEntries.get(videoId)
   if (existing) {
@@ -3191,6 +3210,8 @@ const pollSegmentValidationStatus = (
     resolvePromise = resolve
   })
   segmentValidationPollEntries.set(videoId, {
+    awaitingExpansion: options.awaitingExpansion ?? false,
+    previousRebuildId: videosById.value.get(videoId)?.postValidationRebuild?.id ?? null,
     attempts: 0,
     options: {
       showTerminalMessages: options.showTerminalMessages ?? true,
@@ -3255,6 +3276,7 @@ const prepareSegmentValidationPayload = (
 }
 
 const isValidationCleanupPending = (state: SegmentValidationResponseState): boolean =>
+  state.annotationExpansionQueued ||
   ['queued', 'already_queued'].includes(state.jobStatus) ||
   ['cleanup_queued', 'cleanup_running'].includes(state.segmentAnnotationStatus)
 
@@ -3268,7 +3290,9 @@ const handleSegmentValidationResponse = async (
   const validationState = normalizeSegmentValidationResponse(responseData)
   if (isValidationCleanupPending(validationState)) {
     showSuccessMessage('Segmentprüfung gespeichert. Nachverarbeitung läuft.')
-    await pollSegmentValidationStatus(videoId)
+    await pollSegmentValidationStatus(videoId, {
+      awaitingExpansion: validationState.annotationExpansionQueued
+    })
     return
   }
   if (isValidationCleanupFailed(validationState)) {

@@ -4,6 +4,9 @@ from enum import StrEnum
 from typing import Literal
 
 from endoreg_db.models.state.anonymization import AnonymizationState
+from endoreg_db.models.state.hub_transfer import (
+    HubExportFailureClass as HubExportFailureClass,
+)
 from endoreg_db.models.state.video_segment_validation import SegmentAnnotationStatus
 from lx_dtypes.models.contracts.hub_media_envelope import (
     HubMediaEnvelopeMetadata,
@@ -61,13 +64,6 @@ class HubExportPrivacyStatus(StrEnum):
     PASS = "pass"
     WARNING = "warning"
     UNAVAILABLE = "unavailable"
-
-
-class HubExportFailureClass(StrEnum):
-    CONFIGURATION_REJECTION = "configuration_rejection"
-    AUTHORIZATION_DENIAL = "authorization_denial"
-    INTEGRITY_INCONSISTENCY = "integrity_inconsistency"
-    TRANSIENT_RETRY = "transient_retry"
 
 
 class HubExportIntegrityStatus(StrEnum):
@@ -225,6 +221,7 @@ class HubExportItem(BaseModel):
     marked_at: str | None
     outbound_job_id: str | None
     outbound_status: str
+    local_files_removed: bool = False
     failure_class: HubExportFailureClass | None
     last_error: str
     blocked_reason: str

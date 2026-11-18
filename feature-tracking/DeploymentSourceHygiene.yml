@@ -55,17 +55,20 @@ definition_of_done:
     - kind: command
       reference: 'Published wheel ZIP metadata and SHA-256 inspection; gc-10 git revision, dirty scope
         and lockfile/module digest comparison; devenv shell check-connectivity gc-10: five tasks passed'
-    note: User authorized build and live activation on gc-10 (172.16.255.110), preserving legacy containers.
-      Target production source is the durable /home/admin/luxnix checkout at 1fd1c66cf3a878acb5edfe9828c0f054859f6ec9,
-      with one reviewed migration-service diff; no temporary checkout is used. Target lockfile SHA-256
-      is 6a85a056a29365a69f40de5db22b661da7a92b59c8902f8fbf0d7e9e99654fd4. Selected published LX-Annotate
-      1.7.7 wheel SHA-256 ae8f6b10739aa5b7ba7dd3000457fc7d3a5922a54519dd6021d4b6ccd7d0ead7 requires endoreg-db
-      1.8.2 but lacks the local application migration hook, so LuxNix explicitly invokes backfill_video_timelines
-      --apply after schema success. Target module SHA-256 5050bdfe61c12f00817ecc8585fea0f1c126196a6d45dbaaa1ddd0a5c31616cd
-      matches the reviewed controller copy. Connectivity and sudo authentication passed. Build, activation
-      and actual PTS acceptance are in progress; no production-readiness claim.
-    assessed_by: codex-pts-backfill-20261110
-    assessed_at: '2026-11-10T17:23:47.797334Z'
+    - kind: command
+      reference: '2026-11-18: gc-05 Asset-Hotfix, lx-annotate 1.8.0, Basis edf4e1c03340cf89b867b36685d2128222d13443,
+        Hotfix 215d470 auf Branch hotfix/gc05-segment-validation-20261118. Unveraenderter Build stimmt
+        bytegenau mit vorherigem Live-JavaScript ueberein. Artefakt /home/admin/release-artifacts/lx-annotate/gc05-segment-validation-20261118/assets.tar.gz
+        SHA256 834c9d441f001f6f2de2064597d1017caf4c617945a94b6374b9d4f0373e56b1; Source-Patch daneben.
+        Nix-Generation 860px6h6ibkh561b5hzp9zaask4p7rn3 unveraendert; keine Nix-Auswertung oder Aktivierung.
+        LuxNix-Referenz bd4f692ccda7111b9dbad79a5b14c9db9b0a150e, flake.lock SHA256 6a85a056a29365a69f40de5db22b661da7a92b59c8902f8fbf0d7e9e99654fd4.
+        Installierte und ausgelieferte Assets atomar aktualisiert, HTTPS-Hashes und Asset-Pruefungen bestanden.
+        Kein Wheel-Upgrade; naechste regulaere Auslieferung muss Quellfix enthalten. Breite Commit-Hooks
+        scheiterten an fehlenden django_vite/drf_spectacular-Abhaengigkeiten, npm-PATH und 7 unveraenderten
+        Python-Typfehlern; fokussierte Frontend-Pruefungen separat bestanden. Unabhaengige laufende pytest-Suite
+        unangetastet. Keine allgemeine Produktionsfreigabe.'
+    assessed_by: codex-gc05-segments-20261118
+    assessed_at: '2026-11-18T10:11:59.137983Z'
 - id: immutable_runtime_source
   category: functionality
   title: Runtime services consume immutable installed artifacts

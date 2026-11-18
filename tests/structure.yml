@@ -32,6 +32,7 @@ tests:
   command: "python -m pytest tests/system/test_structure_manifests.py -q"
 
 files:
+  - hub/test_hub_export_concurrency.py
   - system/test_video_timeline_tasks.py
   - api/test_study_cohorts.py
   - system/test_identity_response_boundary.py

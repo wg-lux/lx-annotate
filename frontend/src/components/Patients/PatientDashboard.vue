@@ -123,6 +123,7 @@
 </template>
 
 <script setup lang="ts">
+import { patient_display_name } from '@/utils/patientIdentity'
 import { ref, computed, onMounted } from 'vue'
 import { usePatientStore, type Patient } from '@/stores/patientStore'
 import { patientService } from '@/api/patientService'
@@ -189,7 +190,7 @@ const onPatientCreated = (patient: Patient) => {
   showCreateForm.value = false
   selectedPatient.value = patient
 
-  successMessage.value = `Patient "${patient.firstName} ${patient.lastName}" wurde erfolgreich erstellt!`
+  successMessage.value = `Patient "${patient_display_name(patient)}" wurde erfolgreich erstellt!`
 
   // Clear success message after 5 seconds
   setTimeout(() => {
@@ -207,7 +208,7 @@ const onPatientUpdated = (patient: Patient) => {
     patientStore.patients[index] = patient
   }
 
-  successMessage.value = `Patient "${patient.firstName} ${patient.lastName}" wurde erfolgreich aktualisiert!`
+  successMessage.value = `Patient "${patient_display_name(patient)}" wurde erfolgreich aktualisiert!`
 
   // Clear success message after 5 seconds
   setTimeout(() => {
@@ -223,7 +224,7 @@ const onPatientDeleted = (patientId: number) => {
     const deletedPatient = patientStore.patients[index]
     patientStore.patients.splice(index, 1)
 
-    successMessage.value = `Patient "${deletedPatient.firstName} ${deletedPatient.lastName}" wurde erfolgreich gelöscht!`
+    successMessage.value = `Patient "${patient_display_name(deletedPatient)}" wurde erfolgreich gelöscht!`
   }
 
   // Close detail view

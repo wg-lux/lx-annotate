@@ -204,7 +204,7 @@ describe('reporting validation presentation', () => {
     const labels = descriptorLabelsForSections(sections)
 
     expect(Array.from(labels)).toEqual([['polyp_size', 'Größe']])
-    expect(descriptorLabelsForSections(sections, 'en').size).toBe(0)
+    expect(descriptorLabelsForSections(sections, 'en').get('polyp_size')).toBe('Größe')
     expect(descriptorLabelsForSections([]).size).toBe(0)
   })
 })

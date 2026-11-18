@@ -33,6 +33,7 @@ from lx_annotate.views.dataset_lifecycle import (
 )
 from lx_annotate.views.frame_annotation import BoundedDecodedFrameStreamView
 from lx_annotate.views.hub_export import (
+    hub_export_cleanup_local_files,
     hub_export_inspect_recovery,
     hub_export_mark,
     hub_export_offload_eligible_videos,
@@ -314,6 +315,11 @@ urlpatterns = [
         name="hub-export-restart-cleanup",
     ),
     path("hub-export/overview/", hub_export_overview, name="hub-export-overview"),
+    path(
+        "media/videos/hub-transfers/<uuid:outbound_job_id>/local-files/",
+        hub_export_cleanup_local_files,
+        name="hub-export-cleanup-local-files",
+    ),
     path("hub-export/mark/", hub_export_mark, name="hub-export-mark"),
     path(
         "hub-export/offload-eligible-videos/",

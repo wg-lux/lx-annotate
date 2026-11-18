@@ -831,6 +831,7 @@ import {
 } from '@/api/reportTemplatesApi'
 import { fetchKnowledgeBaseGraphSnapshot } from '@/api/knowledgeBaseGraphApi'
 import {
+  MEDICATION_SECTION_MODULE,
   saveReportTemplateDefinition,
   buildReportTemplatePackage,
   type ReportTemplatePackage,
@@ -1555,6 +1556,9 @@ async function previewPackage(): Promise<void> {
       dependsOn: [
         ...new Set([
           identity.moduleName,
+          ...(sections.value.some((section) => section.sectionType === 'medications')
+            ? [MEDICATION_SECTION_MODULE]
+            : []),
           ...packageDependencies.value
             .split('\n')
             .map((name) => name.trim())

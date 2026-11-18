@@ -8,6 +8,7 @@ import secrets
 import tempfile
 from collections.abc import Iterable
 from pathlib import Path
+from subprocess import TimeoutExpired
 from typing import cast
 from unittest.mock import MagicMock, patch
 
@@ -18,17 +19,25 @@ from cryptography.hazmat.primitives import serialization
 from cryptography.hazmat.primitives.asymmetric.x25519 import X25519PrivateKey
 from django.core.files.base import ContentFile
 from django.test import TestCase, override_settings
+from endoreg_db.exceptions import MediaOperationDeferred
 from endoreg_db.models import Center, NetworkNode, RawPdfFile, RawPdfState
+from endoreg_db.services.video_storage.contracts import VideoStorageNormalizationError
 from lx_dtypes.models.contracts.hub_media_envelope import (
     HubMediaEnvelopeMetadata,
     HubMediaEnvelopeReceipt,
 )
 
+from lx_annotate.hub.hub_export_contracts import HubExportFailureClass
+from lx_annotate.hub.hub_export_status import (
+    mark_outbound_job_failure,
+    validate_envelope_receipt,
+)
 from lx_annotate.hub.hub_export_worker import (
     CiphertextUploadStream,
     RemoteTransferIntegrityError,
     RemoteTransferStatusPayload,
     apply_remote_status,
+    outbound_job_execution,
     resolve_hub_request_timeout_seconds,
     resolve_hub_transport_config,
     resolve_outbound_node_secret,
@@ -154,6 +163,55 @@ class HubExportWorkerTests(TestCase):
                 media_role="processed",
                 envelope_json="x" * (4 * 1024 + 1),
             )
+
+    def test_preparation_failures_are_persisted_without_network_or_identity_change(
+        self,
+    ) -> None:
+        timeout = VideoStorageNormalizationError("Timestamp probe timed out")
+        timeout.__cause__ = TimeoutExpired("ffprobe", 3600)
+        for error, expected_class, retries in [
+            (
+                MediaOperationDeferred("Exclusive writer is active"),
+                HubExportFailureClass.TRANSIENT_RETRY,
+                1,
+            ),
+            (timeout, HubExportFailureClass.TRANSIENT_RETRY, 1),
+            (
+                VideoStorageNormalizationError("Invalid timestamps"),
+                HubExportFailureClass.CONFIGURATION_REJECTION,
+                0,
+            ),
+        ]:
+            with self.subTest(error=type(error).__name__, detail=str(error)):
+                self.job.local_status = OutboundHubTransferJob.LocalStatus.QUEUED
+                self.job.retry_count = 0
+                self.job.save(update_fields=["local_status", "retry_count"])
+                identity = self.job.transfer_key
+                with (
+                    patch(
+                        "lx_annotate.hub.hub_export_worker.build_transfer_payload",
+                        side_effect=error,
+                    ),
+                    patch("lx_annotate.hub.hub_export_worker.requests.post") as post,
+                    patch("lx_annotate.hub.hub_export_worker.requests.get") as get,
+                ):
+                    result = run_outbound_transfer_job(
+                        outbound_job_id=str(self.job.pk),
+                        source_node_key=self.site_node.node_key,
+                        source_secret="test-node-secret",
+                    )
+                result.refresh_from_db()
+                self.assertEqual(result.pk, self.job.pk)
+                self.assertEqual(result.transfer_key, identity)
+                self.assertEqual(
+                    result.local_status, OutboundHubTransferJob.LocalStatus.FAILED
+                )
+                self.assertEqual(result.failure_class, expected_class)
+                self.assertEqual(result.retry_count, retries)
+                self.assertIn(str(error), result.last_error)
+                self.assertIsNotNone(result.last_attempt_at)
+                post.assert_not_called()
+                get.assert_not_called()
 
     def _remote_status(
         self,
@@ -399,6 +457,133 @@ class HubExportWorkerTests(TestCase):
         )
         self.assertIsNone(self.job.envelope_receipt)
 
+    def _verified_acknowledgement(
+        self,
+    ) -> tuple[RemoteTransferStatusPayload, HubMediaEnvelopeReceipt]:
+        from lx_annotate.hub.hub_export_envelope import (
+            resolve_hub_export_envelope_config,
+        )
+        from lx_annotate.hub.hub_export_worker import _prepare_media_envelope
+
+        prepared = _prepare_media_envelope(
+            outbound_job=self.job,
+            source_node=self.site_node,
+            config=resolve_hub_export_envelope_config(),
+        )
+        self.addCleanup(prepared.cleanup)
+        payload = cast(
+            RemoteTransferStatusPayload,
+            self._applied_payload(
+                CiphertextUploadStream(
+                    media_path=prepared.ciphertext_path,
+                    media_role="processed",
+                    envelope_json=prepared.envelope.model_dump_json(),
+                )
+            ),
+        )
+        # Wire receipts may omit defaulted fields; typed validation canonicalizes them.
+        assert "envelope_receipt" in payload
+        for field in ("profile", "media_role", "transfer_mode", "verified"):
+            payload["envelope_receipt"].pop(field)
+        return payload, validate_envelope_receipt(
+            response_data=payload, prepared=prepared
+        )
+
+    def _mark_job_uploading(self) -> None:
+        """Acknowledgements are accepted only for transfers that were dispatched."""
+        self.job.local_status = OutboundHubTransferJob.LocalStatus.UPLOADING
+        self.job.save(update_fields=["local_status"])
+
+    def test_completion_replay_and_stale_failure_preserve_durable_success(self) -> None:
+        self.job.local_cleanup_policy = (
+            self.job.LocalCleanupPolicy.ELIGIBLE_AFTER_VERIFIED_APPLY
+        )
+        self.job.save(update_fields=["local_cleanup_policy"])
+        self._mark_job_uploading()
+        stale = OutboundHubTransferJob.objects.get(pk=self.job.pk)
+        payload, receipt = self._verified_acknowledgement()
+        apply_remote_status(
+            self.job,
+            payload,
+            expected_source_node_key=self.site_node.node_key,
+            validated_receipt=receipt,
+        )
+        original = OutboundHubTransferJob.objects.filter(pk=self.job.pk).values().get()
+        with patch(
+            "lx_annotate.hub.hub_export_status.emit_hub_export_audit_event"
+        ) as audit:
+            for response in (
+                payload,
+                self._remote_status(
+                    transfer_status="awaiting_media",
+                    processing_decision="wait_for_missing_media",
+                ),
+            ):
+                apply_remote_status(
+                    stale,
+                    cast(RemoteTransferStatusPayload, response),
+                    expected_source_node_key=self.site_node.node_key,
+                    validated_receipt=receipt if response is payload else None,
+                )
+            mark_outbound_job_failure(
+                stale,
+                error_message="delayed timeout",
+                source_node_key=self.site_node.node_key,
+                failure_class=HubExportFailureClass.TRANSIENT_RETRY,
+            )
+            audit.assert_not_called()
+        self.assertEqual(
+            OutboundHubTransferJob.objects.filter(pk=self.job.pk).values().get(),
+            original,
+        )
+
+    def test_conflicting_completed_receipt_is_rejected_without_mutation(self) -> None:
+        self._mark_job_uploading()
+        payload, receipt = self._verified_acknowledgement()
+        apply_remote_status(
+            self.job,
+            payload,
+            expected_source_node_key=self.site_node.node_key,
+            validated_receipt=receipt,
+        )
+        original = OutboundHubTransferJob.objects.filter(pk=self.job.pk).values().get()
+        changed = receipt.model_copy(update={"ciphertext_sha256": "f" * 64})
+        payload["envelope_receipt"] = changed.model_dump(mode="json")
+        with self.assertRaisesRegex(RemoteTransferIntegrityError, "cannot change"):
+            apply_remote_status(
+                self.job,
+                payload,
+                expected_source_node_key=self.site_node.node_key,
+                validated_receipt=changed,
+            )
+        self.assertEqual(
+            OutboundHubTransferJob.objects.filter(pk=self.job.pk).values().get(),
+            original,
+        )
+
+    def test_acknowledgement_identity_and_status_fail_before_mutation(self) -> None:
+        payload, receipt = self._verified_acknowledgement()
+        original = OutboundHubTransferJob.objects.filter(pk=self.job.pk).values().get()
+        for field, value in (
+            ("id", "another-receiver"),
+            ("transfer_status", "unknown"),
+            ("processing_decision", "another-decision"),
+        ):
+            with (
+                self.subTest(field=field),
+                self.assertRaises(RemoteTransferIntegrityError),
+            ):
+                apply_remote_status(
+                    self.job,
+                    cast(RemoteTransferStatusPayload, {**payload, field: value}),
+                    expected_source_node_key=self.site_node.node_key,
+                    validated_receipt=receipt,
+                )
+            self.assertEqual(
+                OutboundHubTransferJob.objects.filter(pk=self.job.pk).values().get(),
+                original,
+            )
+
     @patch("lx_annotate.hub.hub_export_worker.requests.post")
     def test_run_outbound_transfer_job_streams_processed_media_upload(
         self,
@@ -568,6 +753,20 @@ class HubExportWorkerTests(TestCase):
             result.local_status,
             OutboundHubTransferJob.LocalStatus.COMPLETED,
         )
+        post_mock.assert_not_called()
+
+    @patch("lx_annotate.hub.hub_export_worker.requests.post")
+    def test_duplicate_delivery_does_not_enter_active_transfer(
+        self, post_mock: MagicMock
+    ) -> None:
+        with outbound_job_execution(str(self.job.pk)) as acquired:
+            self.assertTrue(acquired)
+            result = run_outbound_transfer_job(
+                outbound_job_id=str(self.job.pk),
+                source_node_key=self.site_node.node_key,
+                source_secret="super-secret",
+            )
+        self.assertEqual(result.local_status, self.job.local_status)
         post_mock.assert_not_called()
 
     @patch("lx_annotate.hub.hub_export_worker.requests.post")

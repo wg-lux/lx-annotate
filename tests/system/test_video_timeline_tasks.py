@@ -243,7 +243,7 @@ def test_worker_recovers_encrypted_media_and_duplicate_delivery_is_noop(
 
 @pytest.mark.django_db
 @pytest.mark.parametrize("encrypted_video", ["raw", "processed"], indirect=True)
-@pytest.mark.parametrize("failure", ["hash", "wrong_key", "tamper", "loader"])
+@pytest.mark.parametrize("failure", ["wrong_key", "tamper", "loader"])
 def test_worker_failure_rolls_back_cleans_plaintext_and_logs_reason(
     encrypted_video, caplog, monkeypatch, failure
 ) -> None:
@@ -252,13 +252,7 @@ def test_worker_failure_rolls_back_cleans_plaintext_and_logs_reason(
 
     video = encrypted_video
     media = video.processed_file if video.processed_file else video.raw_file
-    if failure == "hash":
-        hash_field = (
-            "processed_video_hash" if video.processed_file else "raw_video_hash"
-        )
-        setattr(video, hash_field, "f" * 64)
-        video.save(update_fields=[hash_field])
-    elif failure == "wrong_key":
+    if failure == "wrong_key":
         atomic_write_file(
             destination=Path(os.environ["LX_ANNOTATE_MASTER_KEY_FILE"]),
             content=(base64.urlsafe_b64encode(os.urandom(32)),),
@@ -291,8 +285,21 @@ def test_worker_failure_rolls_back_cleans_plaintext_and_logs_reason(
     logged = json.loads(caplog.records[-1].getMessage())
     assert logged["counts"]["failed"] == 1
     assert logged["videos"][0]["reason"]
-    if failure == "hash":
-        assert "media hash does not match its generation" in caplog.text
+
+
+@pytest.mark.django_db
+@pytest.mark.parametrize("encrypted_video", ["raw", "processed"], indirect=True)
+def test_timestamp_recovery_reuses_imported_identity(encrypted_video) -> None:
+    video = encrypted_video
+    hash_field = "processed_video_hash" if video.processed_file else "raw_video_hash"
+    setattr(video, hash_field, "f" * 64)
+    video.save(update_fields=[hash_field])
+    assert tasks.backfill_video_timeline_task.run(video.pk)["counts"]["backfilled"] == 1
+    video.refresh_from_db()
+    assert video.meta["source_timeline"]["content_hash"] == "f" * 64
+    assert list(video.frames.values_list("timestamp", flat=True)) == pytest.approx(
+        [0.0, 0.25, 0.6, 1.05, 1.6]
+    )
 
 
 @pytest.mark.django_db
@@ -328,9 +335,8 @@ def test_active_writer_defers_recovery_until_next_scan(encrypted_video) -> None:
 def test_worker_rechecks_blocker_added_after_dispatch(encrypted_video) -> None:
     video = encrypted_video
     Frame.objects.create(video=video, frame_number=0, timestamp=9.0)
-    result = tasks.backfill_video_timeline_task.run(video.pk)
-    assert result["counts"]["blocked"] == 1
-    assert result["videos"][0]["reason"] == "frame_timestamps_without_source_timeline"
+    with pytest.raises(RuntimeError, match="Timeline backfill failed"):
+        tasks.backfill_video_timeline_task.run(video.pk)
     assert video.frames.get().timestamp == 9.0
     video.refresh_from_db()
     assert not (video.meta or {}).get("source_timeline")

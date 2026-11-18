@@ -190,7 +190,14 @@ export const normalizePatientExaminationOption = (
       examinationRecord.examination
     ) || 'Untersuchung'
   const examinationDisplayName =
-    firstNonEmptyString(examination.nameDe, examination.name_de) || examinationName
+    firstNonEmptyString(
+      examination.nameDe,
+      examination.name_de,
+      examination.nameEn,
+      examination.name_en,
+      examination.displayName,
+      examination.display_name
+    ) || examinationName
   const dateLabel = examinationDateLabel(examinationRecord)
   return {
     id: patientExaminationId,

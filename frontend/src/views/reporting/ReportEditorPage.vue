@@ -227,6 +227,55 @@
                     >{{ section.requiredClassificationsCount }} Pflicht-Klassifikationen</span
                   >
                 </div>
+                <div
+                  v-if="sectionMedicationField(section)"
+                  class="mb-3 concept-label"
+                  data-concept-kind="medication"
+                  data-testid="section-patient-medications"
+                >
+                  <div class="fw-semibold small mb-1">
+                    {{ sectionMedicationField(section)?.label || 'Aktuelle Medikation' }}
+                  </div>
+                  <div
+                    v-if="patientMedicationsError"
+                    class="alert alert-warning py-2 mb-0"
+                    role="alert"
+                  >
+                    {{ patientMedicationsError }} Der Berichtstext enthält die Medikationsliste
+                    nicht.
+                    <button
+                      class="btn btn-outline-secondary btn-sm ms-2"
+                      type="button"
+                      @click="loadPatientMedications"
+                    >
+                      Erneut laden
+                    </button>
+                  </div>
+                  <div
+                    v-else-if="patientMedicationsLoading"
+                    class="small text-muted"
+                  >
+                    Medikationsliste wird geladen…
+                  </div>
+                  <div
+                    v-else-if="activePatientMedications.length"
+                    class="section-preview-box small"
+                  >
+                    <div
+                      v-for="item in activePatientMedications"
+                      :key="item.uuid"
+                      class="mb-1"
+                    >
+                      {{ formatPatientMedication(item) }}
+                    </div>
+                  </div>
+                  <div
+                    v-else
+                    class="small text-muted"
+                  >
+                    Keine aktive Medikation im Patientenverlauf dokumentiert.
+                  </div>
+                </div>
                 <div class="mb-3">
                   <div class="fw-semibold small mb-1">Aktueller Inhalt</div>
                   <div
@@ -576,7 +625,7 @@
 </template>
 
 <script setup lang="ts">
-import { computed, onMounted, ref, watch } from 'vue'
+import { computed, onMounted, ref, shallowRef, watch } from 'vue'
 import { RouterLink, useRoute, useRouter } from 'vue-router'
 import axiosInstance, { dtypesApi, r } from '@/api/axiosInstance'
 import { findingsApi } from '@/api/findingsApi'
@@ -590,6 +639,7 @@ import { describeReportTemplateTitle, getReportTemplateDisplayName } from '@/api
 import { fetchExaminationReportingContext } from '@/api/knowledgeBaseGraphApi'
 import MedicalBlock from '@/components/AssistedReporting/MedicalBlock.vue'
 import IndicationsEditor from '@/components/Reporting/IndicationsEditor.vue'
+import { patientService, type PatientMedicationLedgerRecord } from '@/api/patientService'
 import ReportArtifactsPanel from '@/components/Reporting/ReportArtifactsPanel.vue'
 import HistoricalReportViewer from '@/components/Reporting/HistoricalReportViewer.vue'
 import ReportReadinessSummary from '@/components/Reporting/ReportReadinessSummary.vue'
@@ -704,6 +754,11 @@ const coreConceptsError = ref<string | null>(null)
 const indicationOptions = ref<ReportingIndicationOption[]>([])
 const indicationOptionsLoading = ref(false)
 const indicationOptionsError = ref<string | null>(null)
+// Shallow: the ledger's recursive dosage JSON type must not be deeply unwrapped.
+const patientMedications = shallowRef<PatientMedicationLedgerRecord[]>([])
+const patientMedicationsLoading = ref(false)
+const patientMedicationsError = ref<string | null>(null)
+let patientMedicationsGeneration = 0
 const { getCatalogContext } = useReportingKnowledgeBase()
 
 const {
@@ -1220,6 +1275,69 @@ watch(
   }
 )
 
+/** lx_dtypes `medications` section field: the patient's medication list. */
+const MEDICATIONS_FIELD_KEY = 'medications'
+
+function sectionMedicationField(section: ReportSectionBlock) {
+  return section.sectionKind === 'medications'
+    ? section.fields.find((field) => field.key === MEDICATIONS_FIELD_KEY)
+    : undefined
+}
+
+const templateListsPatientMedications = computed(() =>
+  sectionBlocks.value.some(sectionMedicationField)
+)
+
+const activePatientMedications = computed(() =>
+  patientMedications.value.filter((item) => item.active)
+)
+
+function formatPatientMedication(item: PatientMedicationLedgerRecord): string {
+  const dosage =
+    item.dosage === null
+      ? ''
+      : typeof item.dosage === 'object'
+        ? JSON.stringify(item.dosage)
+        : String(item.dosage)
+  const dose = [dosage, item.unit || ''].filter(Boolean).join(' ')
+  const details = [dose, item.intakeTimes.join(', ')].filter(Boolean).join(' · ')
+  const indication = item.medicationIndication ? ` (${item.medicationIndication})` : ''
+  return `${item.medication}${details ? `: ${details}` : ''}${indication}`
+}
+
+async function loadPatientMedications(): Promise<void> {
+  const generation = ++patientMedicationsGeneration
+  const patientId = flow.selectedPatientId
+  patientMedications.value = []
+  patientMedicationsError.value = null
+  patientMedicationsLoading.value = false
+  if (!patientId || !templateListsPatientMedications.value) {
+    return
+  }
+  patientMedicationsLoading.value = true
+  try {
+    const ledger = await patientService.getMedicalLedger(patientId)
+    if (generation === patientMedicationsGeneration) {
+      patientMedications.value = ledger.medications
+    }
+  } catch (error: unknown) {
+    if (generation === patientMedicationsGeneration) {
+      patientMedicationsError.value = reportingApiErrorMessage(
+        error,
+        'Die Medikationsliste des Patienten konnte nicht geladen werden.'
+      )
+    }
+  } finally {
+    if (generation === patientMedicationsGeneration) {
+      patientMedicationsLoading.value = false
+    }
+  }
+}
+
+watch([() => flow.selectedPatientId, templateListsPatientMedications], loadPatientMedications, {
+  immediate: true
+})
+
 watch(selectedKbModule, () => {
   void refreshTemplatesForExamination()
 })
@@ -1652,7 +1770,7 @@ const findingCatalogLocalizationWarning = computed(() => {
     return null
   }
   const languageLabel = language === 'de' ? 'deutsche' : 'englische'
-  return `Für ${String(missing)} Katalogeinträge fehlen ${languageLabel} Bezeichnungen. Es werden stabile Bezeichner angezeigt.`
+  return `Für ${String(missing)} Katalogeinträge fehlen ${languageLabel} Bezeichnungen. Andere verfügbare Bezeichnungen werden bevorzugt.`
 })
 
 function getDescriptorLabel(descriptorName: string): string {
@@ -1943,6 +2061,8 @@ function buildGeneratedSection(section: ReportSectionBlock): string[] {
   const draft = getSectionDraft(section.name)
   const lines: string[] = []
   appendOptionalSectionContext(lines, draft)
+  appendSectionIndications(lines, section)
+  appendSectionPatientMedications(lines, section)
   const note = draft.note.trim()
   if (note) {
     lines.push(note)
@@ -1951,26 +2071,97 @@ function buildGeneratedSection(section: ReportSectionBlock): string[] {
   return lines
 }
 
-function buildGeneratedReportText(): string {
-  const fallbackAnonymizedText = flow.mediaPreload?.latestReport?.anonymizedText?.trim() || ''
-  const lines: string[] = []
-  lines.push(`# ${selectedTemplateDisplayName.value}`)
-  let hasStructuredContent = false
-  for (const section of sectionBlocks.value) {
-    const sectionLines = buildGeneratedSection(section)
-    if (sectionLines.length) {
-      hasStructuredContent = true
-    }
+/** Canonical lx_dtypes section field key that places examination indications. */
+const INDICATION_FIELD_KEY = 'indication'
 
-    lines.push(`## ${section.title}`)
-    if (sectionLines.length) {
-      lines.push(sectionLines.join('\n'))
-    }
+function sectionIndicationField(section: ReportSectionBlock) {
+  return section.fields.find((field) => field.key === INDICATION_FIELD_KEY)
+}
+
+function appendSectionIndications(lines: string[], section: ReportSectionBlock) {
+  const field = sectionIndicationField(section)
+  if (!field) {
+    return
   }
-  if (!hasStructuredContent && fallbackAnonymizedText) {
+  const indicationLines = buildIndicationLines()
+  if (!indicationLines.length) {
+    return
+  }
+  const fallbackLabel = flow.selectedReportLanguage === 'en' ? 'Indication' : 'Indikation'
+  lines.push(`${field.label?.trim() || fallbackLabel}:\n${indicationLines.join('\n')}`)
+}
+
+function appendSectionPatientMedications(lines: string[], section: ReportSectionBlock) {
+  const field = sectionMedicationField(section)
+  if (!field || !activePatientMedications.value.length) {
+    return
+  }
+  const fallbackLabel =
+    flow.selectedReportLanguage === 'en' ? 'Current medications' : 'Aktuelle Medikation'
+  const entries = activePatientMedications.value.map((item) => `- ${formatPatientMedication(item)}`)
+  lines.push(`${field.label?.trim() || fallbackLabel}:\n${entries.join('\n')}`)
+}
+
+function buildIndicationLines(): string[] {
+  return flow.indications.flatMap((row) => {
+    const option = indicationOptionsForEditor.value.find(
+      (item) => item.id === row.examinationIndicationId
+    )
+    if (!option) return []
+    const choice = option.choices.find((item) => item.id === row.indicationChoiceId)
+    return [`- ${option.label}${choice ? `: ${choice.label}` : ''}`]
+  })
+}
+
+function buildAdditionalFindings(): ReportTemplateRuntimePatientFindingInput[] {
+  const assignedFindings = new Set(
+    sectionBlocks.value.flatMap((section) => section.findings.map((item) => item.finding))
+  )
+  return (currentPayload.value?.patientFindings || []).filter(
+    (item) => !assignedFindings.has(item.finding)
+  )
+}
+
+function buildGeneratedReportSections() {
+  // A template that declares the indication field owns its placement; the
+  // standalone section only covers templates without that field.
+  const templatePlacesIndications = sectionBlocks.value.some(sectionIndicationField)
+  return [
+    {
+      title: flow.selectedReportLanguage === 'en' ? 'Indications' : 'Indikationen',
+      lines: templatePlacesIndications ? [] : buildIndicationLines(),
+      showEmpty: false
+    },
+    ...sectionBlocks.value.map((section) => ({
+      title: section.title,
+      lines: buildGeneratedSection(section),
+      showEmpty: true
+    })),
+    {
+      title: flow.selectedReportLanguage === 'en' ? 'Additional findings' : 'Weitere Befunde',
+      lines: buildAdditionalFindings().map(
+        (item) => `- ${formatRuntimeFindingSummary(item, flow.selectedReportVerbosity)}`
+      ),
+      showEmpty: false
+    }
+  ]
+}
+
+function buildGeneratedReportText(): string {
+  const sections = buildGeneratedReportSections()
+  const fallbackAnonymizedText = flow.mediaPreload?.latestReport?.anonymizedText?.trim() || ''
+  if (!sections.some((section) => section.lines.length) && fallbackAnonymizedText) {
     return fallbackAnonymizedText
   }
-  return lines.join('\n\n')
+  return [
+    `# ${selectedTemplateDisplayName.value}`,
+    ...sections
+      .filter((section) => section.showEmpty || section.lines.length)
+      .flatMap((section) => [
+        `## ${section.title}`,
+        ...(section.lines.length ? [section.lines.join('\n')] : [])
+      ])
+  ].join('\n\n')
 }
 
 function clearActiveReportForEmptyHistory() {

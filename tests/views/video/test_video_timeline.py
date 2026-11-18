@@ -6,7 +6,7 @@ from typing import Any, cast
 
 import pytest
 from django.contrib.auth.models import User
-from endoreg_db.models import Center, Frame, VideoFile
+from endoreg_db.models import Center, Frame, LabelVideoSegment, VideoFile
 from endoreg_db.schemas.video_storage import (
     VideoArtifactProbe,
     VideoSourceTimelineEvidence,
@@ -17,8 +17,8 @@ from endoreg_db.services.video_files import (
     video_frame_number_to_seconds,
     video_seconds_to_frame_number,
 )
-from endoreg_db.services.video_storage.timelines import persist_video_source_timeline
 from endoreg_db.services.video_files.timeline import VideoTimelineMappingError
+from endoreg_db.services.video_storage.timelines import persist_video_source_timeline
 from rest_framework.test import APIClient
 
 pytestmark = pytest.mark.django_db
@@ -172,7 +172,7 @@ def test_probed_vfr_timestamps_are_persisted_and_used_for_resolution(
     assert video_frame_number_to_seconds(video, 2) == pytest.approx(0.11)
 
 
-def test_legacy_cfr_video_resolves_timestamps_without_frame_rows():
+def test_legacy_rate_without_media_or_evidence_cannot_establish_timestamps():
     video = _make_video(
         raw_video_hash="legacy-cfr",
         timestamps=[None] * 5,
@@ -181,15 +181,8 @@ def test_legacy_cfr_video_resolves_timestamps_without_frame_rows():
         with_timeline_meta=False,
     )
 
-    neighborhood = get_video_frame_neighborhood(video, 0.105, radius=1)
-
-    assert neighborhood.timeline_version == "legacy_cfr_v1"
-    assert neighborhood.timestamp_mapping == "rational_cfr"
-    assert neighborhood.current.frame_number == 3
-    assert neighborhood.current.timestamp == pytest.approx(0.12)
-    assert [frame.timestamp for frame in neighborhood.frames] == pytest.approx(
-        [0.08, 0.12, 0.16],
-    )
+    with pytest.raises(VideoTimelineMappingError, match="persisted source timeline"):
+        get_video_frame_neighborhood(video, 0.105, radius=1)
 
 
 def test_frame_neighborhood_clamps_duration_to_last_display_frame(
@@ -275,3 +268,55 @@ def test_frame_neighborhood_endpoint_validates_query(vfr_video: VideoFile):
     assert response.status_code == 400
     payload = cast(dict[str, Any], response.data)
     assert payload["error"] == "Invalid frame-neighborhood query."
+
+
+@pytest.mark.parametrize("bulk", [False, True])
+@pytest.mark.parametrize("end_time, expected_end", [(30.0, 4), (0.29, 5), (0.16, 3)])
+def test_segment_validation_clamps_only_overlong_ends_to_last_pts(
+    vfr_video: VideoFile, bulk: bool, end_time: float, expected_end: int
+):
+    segment = LabelVideoSegment.objects.create(
+        video_file=vfr_video, start_frame_number=1, end_frame_number=2
+    )
+    client = APIClient()
+    client.force_authenticate(User.objects.create_superuser(username="end-clamp"))
+    timing = {"start_time": 0.04, "end_time": end_time}
+    if bulk:
+        url = f"/api/media/videos/{vfr_video.pk}/segments/validate-bulk/"
+        payload = {
+            "segment_ids": [segment.pk],
+            "segments": [{"id": segment.pk, **timing}],
+            "is_validated": False,
+        }
+    else:
+        url = f"/api/media/videos/{vfr_video.pk}/segments/{segment.pk}/validate/"
+        payload = {**timing, "is_validated": False}
+    response = client.post(url, payload, format="json")
+    assert response.status_code == 200, response.content
+    segment.refresh_from_db()
+    assert (segment.start_frame_number, segment.end_frame_number) == (1, expected_end)
+
+
+@pytest.mark.parametrize("start_time", [0.24, 30.0])
+def test_overlong_end_cannot_make_an_empty_or_reversed_segment(
+    vfr_video: VideoFile, start_time: float
+):
+    segment = LabelVideoSegment.objects.create(
+        video_file=vfr_video, start_frame_number=1, end_frame_number=2
+    )
+    client = APIClient()
+    client.force_authenticate(User.objects.create_superuser(username="invalid-clamp"))
+    response = client.post(
+        f"/api/media/videos/{vfr_video.pk}/segments/validate-bulk/",
+        {
+            "segment_ids": [segment.pk],
+            "segments": [
+                {"id": segment.pk, "start_time": start_time, "end_time": 40.0}
+            ],
+            "is_validated": False,
+        },
+        format="json",
+    )
+    assert response.status_code == 409, response.content
+    segment.refresh_from_db()
+    assert (segment.start_frame_number, segment.end_frame_number) == (1, 2)

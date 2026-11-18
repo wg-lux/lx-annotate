@@ -6,7 +6,7 @@ owners:
 - lx-annotate maintainers
 production_critical: true
 tracking:
-  state: done
+  state: active
   history:
   - action: done
     changed_by: codex-video-retry-20260826
@@ -22,6 +22,11 @@ tracking:
     changed_at: '2026-08-26T07:34:42.362156Z'
     note: Restored Hub Export sync summaries and made Sidebar route import validation concurrent; complete
       frontend suite passed 102 files/689 tests and both frontend type checks passed.
+  - action: reopened
+    changed_by: codex-storage-retry-20261117
+    changed_at: '2026-11-17T08:20:41.069227Z'
+    note: Extend retries to idempotent repeated requests and execution, and explicit verified full local
+      video file reclamation.
 source_documents:
 - path: README.md
   disposition: reference
@@ -80,23 +85,88 @@ definition_of_done:
   category: data_integrity
   title: Retry preserves transfer identity
   acceptance:
+  - Preparation lease conflicts and decoder timeouts become persisted transient failures; invalid timestamp
+    media becomes a configuration rejection. No network call occurs after failed preparation.
   - Retry reuses the existing outbound job ID and transfer key.
+  - Rust owns hub status/failure vocabularies and acknowledgement/failure reduction. Persistence and API
+    share one failure enum with fail-closed startup parity; real database tests race completion and failure
+    in separate threads in both commit orders.
+  - Worker and reconciliation use one acknowledgement validator and status-transition owner. Duplicate
+    completion preserves the receipt, completion and cleanup timestamps without new effects; stale failures
+    cannot downgrade completed transfers and conflicting receipts fail closed.
+  - Hub refactoring preserves exact presentation timestamps, rational time bases and frame ancestry; electrical
+    clock mapping remains delegated to the shared lx-dtypes contracts, never nominal frame rates.
   - Retry clears prior failure fields only when transitioning the locked failed job to queued.
+  - Repeating a retry on a queued, active or completed transfer returns the same job without dispatch;
+    sender and reconciliation processes share one process-owned execution lock.
+  - Completed retained video transfers expose an authenticated, center-scoped full local-file cleanup
+    action. It freshly verifies the hub master and preserves transfer/clinical rows. Interrupted deletion
+    resumes from durable intent; active work, changed generations and missing proof block reclamation.
   required: true
   verification:
     kind: manual
     instructions: Inspect the locked state transition and its backend assertions.
     timeout_seconds: 300
   assessment:
-    status: verified
+    status: in_progress
     evidence:
     - kind: test
       reference: 'test_bulk_video_offload_retries_existing_failed_job: original job ID and transfer key
         preserved; failure fields cleared; queued'
-    note: The shared locked helper performs the same atomic failed-to-queued transition for bulk and row
-      retries.
-    assessed_by: codex-video-retry-20260826
-    assessed_at: '2026-08-26T07:06:24.078265Z'
+    - kind: test
+      reference: '2026-11-17: Endoreg receiver/deletion 79 passed + 44 subtests; final import/playback/cleanup
+        integration 120 passed. Sender worker/recovery 34 passed; final API/cleanup 48 passed. Hub Export
+        component 25 passed. Full sender integration Pyright clean; frontend application/component TypeScript
+        and ESLint clean. Repeated requests preserve identity, process locks exclude duplicate workers,
+        retained completed videos can reclaim all owned local files after fresh hub verification, and
+        partial deletion is restartable. Backend migration 0118 must follow host persistence migration
+        0016. Not deployed; production acceptance remains open.'
+    - kind: test
+      reference: '2026-11-17 hub organization and idempotency: PYTHONPATH=/home/admin/endoreg-db .devenv/state/venv/bin/pytest
+        tests/hub/test_hub_export_worker.py tests/hub/test_hub_export_reconciliation.py tests/hub/test_hub_export_payloads.py
+        tests/hub/test_hub_export_cleanup.py tests/hub/test_hub_export_api.py -q --tb=short: 95 passed.
+        After final receipt-default normalization and canonical failure-enum changes, worker and reconciliation
+        suites rerun: 38 passed. endoreg-db tests/services/test_hub_video_provenance.py tests/services/test_segment_coordinates.py
+        tests/services/test_video_provenance_recovery.py: 48 passed. Sender Pyright: zero errors/warnings;
+        backend Pyright: zero errors, two pre-existing warnings. Ruff, both structure validators and diff
+        checks passed. Installed video_provenance.py, video_segment_timeline.py and evaluation/electrical.py
+        match /home/admin/lx-data-models byte-for-byte.'
+    - kind: test
+      reference: '2026-11-17 native hub authority: PYTHONPATH=/home/admin/endoreg-db pytest worker/reconciliation/payload/cleanup/API/concurrency
+        suites: 98 passed. API and persistence share the identical failure enum object. Separate PostgreSQL
+        threads race completion and failure in both commit orders and preserve completed state/receipt.
+        Sender Pyright and concurrency-test Pyright: zero errors/warnings; Ruff and structure checks passed.
+        Backend Rust tests: 46 passed; native parity/adapter tests: 80 passed; isolated native wheel/stub
+        verification passed. Rust owns acknowledgement/failure reduction and retry classification; startup
+        rejects mirror drift. Failure/status field definitions match existing migration state. No deployment;
+        native and Python packages must ship together.'
+    - kind: test
+      reference: '2026-11-17 release preparation: sender Pyright (worker and tests with checkout backend):
+        0 errors, 0 warnings. PYTHONPATH=/home/admin/endoreg-db .devenv/state/venv/bin/pytest tests/hub/test_hub_export_worker.py
+        tests/hub/test_hub_export_reconciliation.py tests/hub/test_hub_export_payloads.py tests/hub/test_hub_export_cleanup.py
+        tests/hub/test_hub_export_api.py tests/hub/test_hub_export_concurrency.py -q --tb=short: 99 passed
+        in 65.07s. New preparation regressions verify writer leases and decoder timeouts persist transient
+        failures, invalid timeline media persists configuration rejection, no network request occurs,
+        and job/transfer identity stays unchanged. Existing Rust-owned completion/failure thread races,
+        retry, and full local cleanup still pass. No deployment or production transfer acceptance claimed.'
+    - kind: test
+      reference: '2026-11-18: Reproduced both Celery task-double regressions (2 failed, 10 passed): MagicMock
+        failure_class rejected by Rust and missing SimpleNamespace.failure_class. Replaced worker-result
+        doubles with unsaved OutboundHubTransferJob models; parametrized all terminal categories, transient
+        and legacy retries, exhaustion and backoff. PYTHONPATH=/home/admin/endoreg-db .devenv/state/venv/bin/pytest
+        tests/hub/test_tasks.py tests/hub/test_hub_export_worker.py tests/hub/test_hub_export_reconciliation.py
+        tests/hub/test_hub_export_payloads.py tests/hub/test_hub_export_cleanup.py tests/hub/test_hub_export_api.py
+        tests/hub/test_hub_export_concurrency.py -q --tb=short: 124 passed in 69.06s. Selected sender
+        Pyright with explicit extraPaths to the endoreg-db checkout: 0 errors, 0 warnings. Backend project
+        Pyright: 0 errors, 2 existing warnings. Ruff and both structure validators passed. No production
+        deployment or readiness approval.'
+    - kind: test
+      reference: '2026-11-18 native contract verification against the checkout: .devenv/state/venv/bin/pytest
+        tests/rust_backend/test_hub_transfer_state.py tests/rust_backend/test_state_enum_parity.py -q
+        --tb=short: 128 passed, one existing pytest assert-rewrite warning. Native reducer and sender
+        integration agree; concurrent refactor files owned by claude-hub-refactor were not edited.'
+    assessed_by: codex-failure-class-20261118
+    assessed_at: '2026-11-18T08:20:24.187040Z'
 - id: retry_security_boundary
   category: security
   title: Retry preserves authentication and transport gates

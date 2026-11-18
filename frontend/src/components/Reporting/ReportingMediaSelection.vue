@@ -60,6 +60,7 @@
 
 <script setup lang="ts">
 import { computed } from 'vue'
+import { media_document_name } from '@/utils/patientIdentity'
 import type { PatientTimelineItem } from '@/api/reportingTimelineApi'
 import { useReportingFlowStore } from '@/stores/reportingFlowStore'
 
@@ -79,7 +80,7 @@ function label(item: PatientTimelineItem) {
   const date = item.timestamp
     ? new Date(item.timestamp).toLocaleDateString('de-DE')
     : 'Datum unbekannt'
-  return `${item.documentType || (item.mediaType === 'video' ? 'Video' : 'Bericht')} #${String(item.id)} · ${date} · Untersuchung ${String(item.patientExaminationId ?? 'nicht zugeordnet')}`
+  return `${media_document_name(item)} · ${item.documentType || (item.mediaType === 'video' ? 'Video' : 'Bericht')} #${String(item.id)} · ${date} · Untersuchung ${String(item.patientExaminationId ?? 'nicht zugeordnet')}`
 }
 function selectMedia(event: Event) {
   if (event.target instanceof HTMLSelectElement) flow.selectPatientMedia(event.target.value)

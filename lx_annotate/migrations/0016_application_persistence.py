@@ -138,6 +138,10 @@ def backwards(apps, schema_editor):
 
 
 class Migration(migrations.Migration):
+    # The copy requires identical historical table shapes. Add cleanup evidence
+    # only after the application-owned rows have moved to the backend.
+    run_before = [("endoreg_db", "0118_outbound_video_file_cleanup")]
+
     dependencies = [
         ("lx_annotate", "0015_move_studycohort_to_endoreg"),
         ("endoreg_db", "0097_application_persistence"),
