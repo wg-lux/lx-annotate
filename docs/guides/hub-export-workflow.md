@@ -805,6 +805,15 @@ clinical approvals and immutable provenance evidence. It cannot clear a failed
 outside-frame rebuild or a content-integrity failure. A replaced processed
 artifact needs fresh verification and a receipt for that exact generation.
 
+For an already-marked failed transfer, save the explicit recovery receipt, then retry
+that existing job in Hub Export. Saving recovery discards the selected video's old
+preflight result, refreshes the overview, and explains the separate retry action.
+If refresh fails, the page displays that failure; refresh before proceeding.
+Recovery alone does not queue a transfer. The retry
+keeps its transfer identity and local retention policy and rechecks normal export
+gates. Missing or recording-mismatched provenance messages point to this panel;
+unknown errors remain sanitized. A receipt does not reconstruct missing ancestry.
+
 Follow the canonical [endoreg-db recovery procedure](https://github.com/wg-lux/endoreg-db/blob/main/docs/video_storage_normalization.md#recover-usable-media-with-unresolved-frame-mapping).
 Deploy the shared contract, backend and frontend together on sender and receiver.
 

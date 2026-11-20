@@ -1,6 +1,11 @@
 <template>
   <div class="container-fluid py-4">
     <HubRecoveryReturnLink />
+    <AnnotationLabelSelector
+      v-model:scope="labelScope" :catalog="labelCatalog"
+      :disabled="videoStore.isSavingSegments || videoStore.isDraftSaving || validationRequestVideoId !== null"
+      :before-change="confirmLabelContextChange" @catalog="applyLabelCatalog"
+    />
     <VideoFeedbackAlert
       v-if="errorMessage"
       :message="errorMessage"
@@ -981,7 +986,10 @@ import VideoLabelOverlay from './VideoLabelOverlay.vue'
 import VideoAnnotatorControls from './VideoAnnotatorControls.vue'
 import VideoPredictionControls from './VideoPredictionControls.vue'
 import { storeToRefs } from 'pinia'
-import { formatTime, getTranslationForLabel } from '@/utils/videoUtils'
+import { formatTime } from '@/utils/videoUtils'
+import AnnotationLabelSelector from '@/components/AnnotationLabelSelector.vue'
+import { useAnnotationLabels } from '@/composables/useAnnotationLabels'
+import type { AnnotationLabelCatalog } from '@/api/annotationLabelsApi'
 import { buildVideoPlaybackUrls } from '@/utils/mediaUrls'
 import { useAuthenticatedVideoStream } from '@/composables/useAuthenticatedVideoStream'
 import { useRoute, useRouter } from 'vue-router'
@@ -1150,6 +1158,22 @@ const rejectedUnknown = (error: unknown): Promise<never> =>
 
 // Store setup
 const videoStore = useVideoStore()
+const { catalog: labelCatalog, scope: labelScope, studyCohortId, presentLabels, applyCatalog } = useAnnotationLabels()
+const getTranslationForLabel = (name: string): string => videoStore.getTranslationForLabel(name)
+function confirmLabelContextChange(): boolean {
+  return !videoStore.draftSegment || window.confirm('Label-Auswahl ändern? Eine nicht mehr zulässige Markierung wird verworfen; gespeicherte Segmente bleiben erhalten.')
+}
+function applyLabelCatalog(catalog: AnnotationLabelCatalog | null): void {
+  applyCatalog(catalog)
+  videoStore.setAnnotationLabelCatalog(catalog)
+  if (catalog === null) return
+  const allowed = new Set(catalog.labels.map((label) => label.name))
+  if (videoStore.draftSegment && !allowed.has(videoStore.draftSegment.label)) {
+    videoStore.cancelDraft()
+    showSuccessMessage('Die nicht mehr zulässige Label-Markierung wurde nach Bestätigung verworfen.')
+  }
+  if (!allowed.has(selectedLabelType.value)) selectedLabelType.value = catalog.labels[0]?.name ?? ''
+}
 const mediaStore = useMediaTypeStore()
 const authStore = useAuthKcStore()
 const videoStoreRefs = storeToRefs(videoStore)
@@ -1182,7 +1206,7 @@ const videoOverviewById = computed(
 // Use spread operator to convert readonly array to mutable array
 const timelineLabels = computed(() => {
   const storeLabels = videoStore.labels
-  return [...storeLabels] // Convert readonly array to mutable array
+  return presentLabels(storeLabels).map((label) => ({ ...label, color: label.color ?? undefined }))
 })
 
 function getVideoOverviewItem(videoId: number) {
@@ -2241,6 +2265,7 @@ onMounted(async () => {
 })
 
 onUnmounted(() => {
+  videoStore.setAnnotationLabelCatalog(null)
   stopTimelineResize()
   selectedVideoLoadSerial += 1
   clearFpsNormalizationPolling()
@@ -3329,6 +3354,7 @@ const submitVideoSegments = async (videoId: number): Promise<void> => {
     const response = await axiosInstance.post(
       r(`media/videos/${String(videoId)}/segments/validate-bulk/`),
       {
+        ...(studyCohortId.value === null ? {} : { studyCohortId: studyCohortId.value }),
         segmentIds: segmentPayload.map((s) => s.id),
         segments: segmentPayload,
         isValidated: true,
@@ -3572,6 +3598,7 @@ const importPredictionSegmentsToCorrection = async (): Promise<void> => {
   try {
     const payload = {
       replace_existing: true,
+      ...(studyCohortId.value === null ? {} : { study_cohort_id: studyCohortId.value }),
       segments: timelineSegmentsForSelectedVideo.value.map((segment) => ({
         label_name: segment.label,
         start_time: segment.startTime,

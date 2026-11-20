@@ -12,44 +12,6 @@
       <div class="reporting-command-main">
         <div class="small text-uppercase text-muted fw-semibold tracking-label">Reporting</div>
         <h4 class="mb-3">Bericht erstellen</h4>
-        <nav
-          aria-label="Kontexthierarchie"
-          class="mb-3"
-        >
-          <small>Auswahl- und Ladekontext: von der Untersuchung zum Detailwert</small>
-          <ol class="concept-hierarchy mt-1 mb-0">
-            <li
-              class="concept-label"
-              data-concept-kind="examination"
-            >
-              Untersuchung
-            </li>
-            <li
-              class="concept-label"
-              data-concept-kind="finding"
-            >
-              Befund
-            </li>
-            <li
-              class="concept-label"
-              data-concept-kind="classification"
-            >
-              Klassifikation
-            </li>
-            <li
-              class="concept-label"
-              data-concept-kind="classification_choice"
-            >
-              Auswahl
-            </li>
-            <li
-              class="concept-label"
-              data-concept-kind="descriptor"
-            >
-              Detailwert
-            </li>
-          </ol>
-        </nav>
         <div class="context-case-select w-100 w-xl-75">
           <ReportingContextSelection
             v-if="!missingPersistedExamination"
@@ -143,49 +105,6 @@
                 }}
               </option>
             </select>
-            <small class="form-text">
-              Die erste passende veröffentlichte Vorlage wird automatisch vorausgewählt.
-            </small>
-            <button
-              class="btn btn-warning mt-3"
-              type="button"
-              data-testid="report-template-overwrite"
-              :disabled="templateOverwriteSaving"
-              @click="templateOverwriteOpen = !templateOverwriteOpen"
-            >
-              Überschreiben
-            </button>
-            <div
-              v-if="templateOverwriteOpen"
-              class="mt-3"
-              data-testid="report-template-overwrite-panel"
-            >
-              <p>
-                Vorlage und Terminologiebindung dieser Untersuchung ersetzen. Befunde, Medikation
-                und Indikationen werden übernommen; Abschnittsnotizen und Berichtstext werden neu
-                erstellt.
-              </p>
-              <ReportingTemplatePicker
-                :key="activePatientExaminationId"
-                :examination="newExaminationName"
-                :language="flow.selectedReportLanguage"
-                :disabled="templateOverwriteSaving"
-                @select="overwriteTemplate = $event"
-              />
-              <button
-                class="btn btn-warning mt-3"
-                type="button"
-                data-testid="confirm-template-overwrite"
-                :disabled="!overwriteTemplate || templateOverwriteSaving"
-                @click="overwriteReportTemplate"
-              >
-                {{
-                  templateOverwriteSaving
-                    ? 'Wird überschrieben…'
-                    : 'Auswahl übernehmen und überschreiben'
-                }}
-              </button>
-            </div>
           </div>
 
           <details
@@ -400,6 +319,99 @@
                 ></i>
                 {{ isContextPanelOpen ? 'Kontext ausblenden' : 'Kontext einblenden' }}
               </button>
+              <button
+                class="btn btn-outline-secondary"
+                type="button"
+                aria-controls="reporting-technical-inspector"
+                :aria-expanded="isTechnicalInspectorOpen"
+                @click="isTechnicalInspectorOpen = !isTechnicalInspectorOpen"
+              >
+                <i
+                  class="fas fa-sliders-h me-1"
+                  aria-hidden="true"
+                ></i>
+                {{ isTechnicalInspectorOpen ? 'Technische Details ausblenden' : 'Technische Details' }}
+              </button>
+            </div>
+            <div
+              v-if="llmReport.servers.value.length"
+              class="d-flex flex-column flex-lg-row flex-lg-wrap gap-2 mt-2"
+            >
+              <div class="reporting-setting-field">
+                <label
+                  class="form-label form-label-sm mb-1"
+                  for="llm-model-select"
+                >
+                  KI-Modell
+                </label>
+                <select
+                  id="llm-model-select"
+                  class="form-select"
+                  data-testid="llm-model-select"
+                  :value="llmSelectionValue"
+                  :disabled="llmReport.busy.value"
+                  @change="onLlmModelChange"
+                >
+                  <optgroup
+                    v-for="server in llmReport.servers.value"
+                    :key="server.id"
+                    :label="server.ready ? server.label : `${server.label} (nicht erreichbar)`"
+                  >
+                    <option
+                      v-for="model in server.models"
+                      :key="`${server.id}::${model}`"
+                      :value="`${server.id}::${model}`"
+                    >
+                      {{ model }}
+                    </option>
+                  </optgroup>
+                </select>
+              </div>
+            </div>
+            <div
+              v-if="activePatientExaminationId"
+              class="mt-3"
+            >
+              <button
+                class="btn btn-outline-warning"
+                type="button"
+                data-testid="report-template-overwrite"
+                :disabled="templateOverwriteSaving"
+                @click="templateOverwriteOpen = !templateOverwriteOpen"
+              >
+                Berichtsvorlage ersetzen…
+              </button>
+              <div
+                v-if="templateOverwriteOpen"
+                class="mt-3"
+                data-testid="report-template-overwrite-panel"
+              >
+                <p>
+                  Vorlage und Terminologiebindung dieser Untersuchung ersetzen. Befunde, Medikation
+                  und Indikationen werden übernommen; Abschnittsnotizen und Berichtstext werden neu
+                  erstellt.
+                </p>
+                <ReportingTemplatePicker
+                  :key="activePatientExaminationId"
+                  :examination="newExaminationName"
+                  :language="flow.selectedReportLanguage"
+                  :disabled="templateOverwriteSaving"
+                  @select="overwriteTemplate = $event"
+                />
+                <button
+                  class="btn btn-warning mt-3"
+                  type="button"
+                  data-testid="confirm-template-overwrite"
+                  :disabled="!overwriteTemplate || templateOverwriteSaving"
+                  @click="overwriteReportTemplate"
+                >
+                  {{
+                    templateOverwriteSaving
+                      ? 'Wird überschrieben…'
+                      : 'Auswahl übernehmen und überschreiben'
+                  }}
+                </button>
+              </div>
             </div>
           </details>
           <div
@@ -554,39 +566,6 @@
     </section>
 
     <div class="reporting-workspace-toolbar">
-      <div
-        v-if="llmReport.servers.value.length"
-        class="d-flex align-items-center gap-2"
-      >
-        <label
-          class="form-label mb-0"
-          for="llm-model-select"
-        >
-          KI-Modell
-        </label>
-        <select
-          id="llm-model-select"
-          class="form-select form-select-sm"
-          data-testid="llm-model-select"
-          :value="llmSelectionValue"
-          :disabled="llmReport.busy.value"
-          @change="onLlmModelChange"
-        >
-          <optgroup
-            v-for="server in llmReport.servers.value"
-            :key="server.id"
-            :label="server.ready ? server.label : `${server.label} (nicht erreichbar)`"
-          >
-            <option
-              v-for="model in server.models"
-              :key="`${server.id}::${model}`"
-              :value="`${server.id}::${model}`"
-            >
-              {{ model }}
-            </option>
-          </optgroup>
-        </select>
-      </div>
       <button
         class="btn btn-primary btn-sm"
         type="button"
@@ -609,19 +588,6 @@
                 ? 'KI-Bericht erstellen…'
                 : 'KI-Bericht erstellen'
         }}
-      </button>
-      <button
-        class="btn btn-outline-secondary btn-sm"
-        type="button"
-        aria-controls="reporting-technical-inspector"
-        :aria-expanded="isTechnicalInspectorOpen"
-        @click="isTechnicalInspectorOpen = !isTechnicalInspectorOpen"
-      >
-        <i
-          class="fas fa-sliders-h me-1"
-          aria-hidden="true"
-        ></i>
-        {{ isTechnicalInspectorOpen ? 'Technische Details ausblenden' : 'Technische Details' }}
       </button>
     </div>
 
@@ -725,50 +691,53 @@
               class="finding-status-controls p-3"
             >
               <label
-                class="form-label small fw-semibold"
+                class="visually-hidden"
                 for="finding-status-search"
               >
-                Befunde filtern
+                Befund suchen
               </label>
               <input
                 id="finding-status-search"
                 v-model="findingStatusQuery"
                 class="form-control form-control-sm"
                 type="search"
-                placeholder="Name oder Kennung"
+                placeholder="Befund suchen oder hinzufügen"
+                autocomplete="off"
               />
-              <label
-                class="form-label small fw-semibold mt-2"
-                for="finding-status-filter"
+              <div
+                v-if="!findingStatusQuery.trim()"
+                class="btn-group btn-group-sm w-100 mt-2"
+                role="group"
+                aria-label="Befundliste"
+                data-testid="finding-status-scope"
               >
-                Status
-              </label>
-              <select
-                id="finding-status-filter"
-                v-model="findingStatusFilter"
-                class="form-select form-select-sm"
-              >
-                <option value="open">Nur offene</option>
-                <option value="missing">Fehlend</option>
-                <option value="warning">Zu prüfen</option>
-                <option value="all">Alle</option>
-                <option value="complete">Vollständig</option>
-                <option value="required">Erforderlich</option>
-                <option value="optional">Optional</option>
-              </select>
+                <button
+                  v-for="option in findingStatusScopeOptions"
+                  :key="option.value"
+                  type="button"
+                  class="btn"
+                  :class="findingStatusFilter === option.value ? 'btn-dark' : 'btn-outline-secondary'"
+                  :aria-pressed="findingStatusFilter === option.value"
+                  :data-filter="option.value"
+                  @click="findingStatusFilter = option.value"
+                >
+                  {{ option.label }}
+                </button>
+              </div>
               <div
                 class="finding-status-filter-summary mt-2"
                 aria-live="polite"
               >
                 {{ filteredFindingStatusSummary }}
-                <button
-                  v-if="hasFindingStatusFilter"
-                  class="btn btn-link btn-sm p-0"
-                  type="button"
-                  @click="resetFindingStatusFilters"
-                >
-                  Filter zurücksetzen
-                </button>
+              </div>
+              <div
+                v-if="findingAddMessage"
+                class="small mt-1"
+                :class="findingAddMessage.ok ? 'text-success' : 'text-danger'"
+                :role="findingAddMessage.ok ? 'status' : 'alert'"
+                data-testid="finding-add-message"
+              >
+                {{ findingAddMessage.text }}
               </div>
             </div>
             <div
@@ -781,32 +750,50 @@
                 class="finding-status-section"
               >
                 <div class="finding-status-section-title">{{ section.title }}</div>
-                <RouterLink
+                <div
                   v-for="row in section.rows"
                   :key="row.key"
-                  :to="findingStatusTarget(row)"
-                  class="finding-status-row"
-                  :data-finding-key="row.normalizedKey"
-                  :aria-label="`${row.label}: ${row.statusLabel}`"
-                  :title="row.label"
-                  :class="[
-                    `is-${row.status}`,
-                    { 'is-selected': row.normalizedKey === activeReferenceFindingKey }
-                  ]"
-                  @click="selectedReferenceFindingKey = row.normalizedKey"
+                  class="finding-status-item"
                 >
-                  <span
-                    class="finding-status-icon"
-                    aria-hidden="true"
+                  <RouterLink
+                    :to="findingStatusTarget(row)"
+                    class="finding-status-row"
+                    :data-finding-key="row.normalizedKey"
+                    :aria-label="`${row.label}: ${row.statusLabel}`"
+                    :title="row.label"
+                    :class="[
+                      `is-${row.status}`,
+                      { 'is-selected': row.normalizedKey === activeReferenceFindingKey }
+                    ]"
+                    @click="selectedReferenceFindingKey = row.normalizedKey"
                   >
-                    <i :class="row.iconClass"></i>
-                  </span>
-                  <span class="finding-status-copy">
-                    <span class="finding-status-label">{{ row.label }}</span>
-                    <span class="finding-status-meta">{{ row.statusLabel }}</span>
-                  </span>
-                  <span class="finding-status-count">{{ row.instanceCount }}</span>
-                </RouterLink>
+                    <span
+                      class="finding-status-icon"
+                      aria-hidden="true"
+                    >
+                      <i :class="row.iconClass"></i>
+                    </span>
+                    <span class="finding-status-copy">
+                      <span class="finding-status-label">{{ row.label }}</span>
+                      <span class="finding-status-meta">{{ row.statusLabel }}</span>
+                    </span>
+                    <span class="finding-status-count">{{ row.instanceCount }}</span>
+                  </RouterLink>
+                  <button
+                    v-if="canAddFindingFromRail(row)"
+                    type="button"
+                    class="btn btn-outline-primary btn-sm finding-status-add"
+                    data-testid="finding-status-add"
+                    :aria-label="`${row.label} zum Bericht hinzufügen`"
+                    :title="`${row.label} zum Bericht hinzufügen`"
+                    @click="addFindingFromRail(row)"
+                  >
+                    <i
+                      class="fas fa-plus"
+                      aria-hidden="true"
+                    ></i>
+                  </button>
+                </div>
               </section>
             </div>
             <div
@@ -826,7 +813,13 @@
               class="p-3 small text-muted"
               role="status"
             >
-              Keine Befunde entsprechen den gewählten Filtern.
+              {{
+                findingStatusQuery.trim()
+                  ? `Kein Befund zu „${findingStatusQuery.trim()}“ in Vorlage oder Katalog.`
+                  : findingStatusFilter === 'open'
+                    ? 'Keine offenen Befunde. Über die Suche weitere Befunde hinzufügen.'
+                    : 'Keine Befunde entsprechen den gewählten Filtern.'
+              }}
             </div>
             <div
               v-else
@@ -1336,7 +1329,7 @@
 import { patient_display_name } from '@/utils/patientIdentity'
 import ReportingContextSelection from '@/components/Reporting/ReportingContextSelection.vue'
 import ReportingExaminationRecovery from '@/components/Reporting/ReportingExaminationRecovery.vue'
-import { computed, onBeforeUnmount, onMounted, provide, ref, watch } from 'vue'
+import { computed, nextTick, onBeforeUnmount, onMounted, provide, ref, watch } from 'vue'
 import { RouterLink, useRoute, useRouter } from 'vue-router'
 import axiosInstance, { r } from '@/api/axiosInstance'
 import { getCoreConceptLocalizedName, type CoreConceptCollection } from '@/types/coreConcepts'
@@ -2212,21 +2205,39 @@ const findingStatusRows = computed<FindingStatusRow[]>(() => {
     return rows
   }
 
-  return (currentPayload.value?.patientFindings || []).map((finding) =>
+  // Without a template, mirror the capture page: catalog findings stay addable and
+  // draft findings outside the catalog remain visible.
+  const catalogRows = findingCatalog.value.map((finding) =>
     buildFindingStatusRow({
-      findingName: finding.finding,
-      sectionKey: 'runtime_draft',
-      sectionTitle: 'Lokaler Entwurf',
+      findingName: finding.name,
+      sectionKey: 'annotation_catalog',
+      sectionTitle: 'Befundkatalog',
       required: false,
       templateFinding: null
     })
   )
+  const catalogKeys = new Set(catalogRows.map((row) => row.normalizedKey))
+  const draftRows = [
+    ...new Set((currentPayload.value?.patientFindings || []).map((finding) => finding.finding))
+  ]
+    .filter((findingName) => !catalogKeys.has(normalizeKey(findingName)))
+    .map((findingName) =>
+      buildFindingStatusRow({
+        findingName,
+        sectionKey: 'runtime_draft',
+        sectionTitle: 'Lokaler Entwurf',
+        required: false,
+        templateFinding: null
+      })
+    )
+  return [...catalogRows, ...draftRows]
 })
 
 const filteredFindingStatusRows = computed(() =>
+  // A typed search looks across every status so not-yet-documented findings can be added.
   filterFindingStatuses(
     findingStatusRows.value,
-    findingStatusFilter.value,
+    findingStatusQuery.value.trim() ? 'all' : findingStatusFilter.value,
     findingStatusQuery.value
   )
 )
@@ -2246,13 +2257,38 @@ const filteredFindingStatusSummary = computed(
     `${String(filteredFindingStatusCount.value)} von ${String(findingStatusRows.value.length)} Befunden`
 )
 
-const hasFindingStatusFilter = computed(
-  () => findingStatusFilter.value !== 'open' || Boolean(findingStatusQuery.value.trim())
-)
+const findingStatusScopeOptions: ReadonlyArray<{ value: FindingStatusFilter; label: string }> = [
+  { value: 'open', label: 'Offene' },
+  { value: 'all', label: 'Alle' }
+]
 
-function resetFindingStatusFilters() {
-  findingStatusQuery.value = ''
-  findingStatusFilter.value = 'open'
+const findingAddMessage = ref<{ ok: boolean; text: string } | null>(null)
+
+function canAddFindingFromRail(row: FindingStatusRow): boolean {
+  if (!currentPayload.value || !activePatientExaminationId.value) {
+    return false
+  }
+  if (row.templateFinding) {
+    return row.templateFinding.multipleAllowed || row.instanceCount === 0
+  }
+  return catalogFindingsByName.value.has(row.normalizedKey)
+}
+
+async function addFindingFromRail(row: FindingStatusRow): Promise<void> {
+  const localId = flow.addFinding({ findingName: row.findingName })
+  if (!localId) {
+    findingAddMessage.value = {
+      ok: false,
+      text: `„${row.label}“ konnte dem Bericht nicht hinzugefügt werden.`
+    }
+    return
+  }
+  flow.noteFindingAdded(catalogFindingsByName.value.get(row.normalizedKey)?.id ?? 0)
+  selectedReferenceFindingKey.value = row.normalizedKey
+  findingAddMessage.value = { ok: true, text: `„${row.label}“ hinzugefügt.` }
+  await router.push(findingStatusTarget(row))
+  await nextTick()
+  document.getElementById(row.anchorId)?.scrollIntoView({ block: 'start', behavior: 'smooth' })
 }
 
 function showMoreFindingStatusRows() {
@@ -2261,10 +2297,18 @@ function showMoreFindingStatusRows() {
 
 watch([findingStatusQuery, findingStatusFilter], () => {
   findingStatusVisibleLimit.value = FINDING_STATUS_PAGE_SIZE
+  findingAddMessage.value = null
+})
+
+watch(activePatientExaminationId, () => {
+  findingAddMessage.value = null
 })
 
 const findingProgressSummary = computed(() => {
-  const rows = findingStatusRows.value
+  // Catalog rows are choices, not obligations; only template rows define completeness.
+  const rows = templateSectionsForReference.value.length
+    ? findingStatusRows.value
+    : findingStatusRows.value.filter((row) => row.instanceCount > 0)
   if (!rows.length) {
     return 'Keine Befunde'
   }
@@ -5449,7 +5493,20 @@ onBeforeUnmount(() => {
   letter-spacing: 0.04em;
 }
 
+.finding-status-item {
+  display: flex;
+  align-items: center;
+}
+
+.finding-status-add {
+  flex: 0 0 auto;
+  margin-right: 0.6rem;
+  padding: 0.15rem 0.45rem;
+}
+
 .finding-status-row {
+  flex: 1 1 auto;
+  min-width: 0;
   display: grid;
   grid-template-columns: 1.65rem minmax(0, 1fr) auto;
   gap: 0.55rem;

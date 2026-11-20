@@ -434,12 +434,16 @@ const clinicalStatus = computed(() => getClinicalStatus(props.file))
   max-width: 100%;
 }
 
-.filename-text {
-  display: block;
-  max-width: 100%;
+.filename-details {
+  flex: 1 1 auto;
   overflow-wrap: anywhere;
   word-break: break-word;
   white-space: normal;
+}
+
+.filename-text {
+  display: block;
+  max-width: 100%;
 }
 
 .upload-job-summary {

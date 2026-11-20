@@ -55,11 +55,16 @@ class ApplicationAutoSchema(AutoSchema):
             ExaminationRevisionRead,
         )
         from lx_dtypes.models.contracts.reference_catalog import ReferenceCatalogPayload
+        from lx_dtypes.models.contracts.study_label_presentation import (
+            StudyAnnotationLabelCatalog,
+        )
         from lx_dtypes.models.ledger.medical import (
             PatientMedicalLedger,
             PatientMedication,
         )
 
+        if self.path == "/media/videos/labels/catalog/":
+            return cast(_SerializerType, StudyAnnotationLabelCatalog)
         if self.path.startswith("/examination-revisions/"):
             return cast(_SerializerType, ExaminationRevisionRead)
         if self.path.startswith("/cases/"):
@@ -155,6 +160,14 @@ class ApplicationAutoSchema(AutoSchema):
     def get_override_parameters(self) -> list[OpenApiParameter | _SerializerType]:
         from endoreg_db.views.patient.patient import PatientViewSet
 
+        if self.path == "/media/videos/labels/catalog/":
+            return [
+                OpenApiParameter(
+                    "study_cohort_id",
+                    {"type": "integer", "minimum": 1},
+                    OpenApiParameter.QUERY,
+                )
+            ]
         if self.path.startswith("/examination-revisions/"):
             return (
                 [OpenApiParameter("id", int, OpenApiParameter.PATH)]

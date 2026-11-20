@@ -17,6 +17,9 @@ from django.db.models import (
 )
 from django.db.models.functions import ExtractDay, ExtractMonth, ExtractYear
 from endoreg_db.models import PatientExamination, PatientFinding
+from endoreg_db.services.annotations.label_presentation import (
+    validate_label_presentation,
+)
 from lx_dtypes.models.contracts.dtypes_record_persistence import (
     DtypesRecordPersistencePayload,
 )
@@ -35,6 +38,7 @@ def _names(value: str | list[str]) -> list[str]:
 
 
 def validate_study_terminology(metadata: StudyMetadata) -> None:
+    validate_label_presentation(metadata.label_presentation)
     try:
         packages = {
             (requirement.module, requirement.version): load_registered_package(

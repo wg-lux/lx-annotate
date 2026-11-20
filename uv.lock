@@ -959,7 +959,7 @@ sdist = { url = "https://files.pythonhosted.org/packages/62/59/e47bbd0542d0e6f4c
 
 [[package]]
 name = "endoreg-db"
-version = "1.8.6"
+version = "1.8.8"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "celery", extra = ["redis"] },
@@ -1026,9 +1026,9 @@ dependencies = [
     { name = "xlrd" },
     { name = "ziglang" },
 ]
-sdist = { url = "https://files.pythonhosted.org/packages/24/89/158f5e7647b6371ac405b78e7e34ba4f72450c000e0e18e96e2b76561c6a/endoreg_db-1.8.6.tar.gz", hash = "sha256:68d4266824145e66eea254bfd9c76481bce9f77256a92224e729ebd9b0d416fa", size = 1604968, upload-time = "2026-11-18T13:53:37.818Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/77/11/309b467d9ae1be4c4262974fa4a72fec9f7985cc84326e4e1e7db75a7b0f/endoreg_db-1.8.8.tar.gz", hash = "sha256:51491b10efb96e2ba37eaf0acf0fecbd93f9fc4b4500a89f845d0b694694c96c", size = 1606442, upload-time = "2026-11-19T11:53:27.327Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/a9/3b/97c3cb8a454d28f9df258eb2b5d32bb346a37ffced1bd57dba6e0cf7a081/endoreg_db-1.8.6-cp312-cp312-manylinux_2_17_x86_64.manylinux2014_x86_64.whl", hash = "sha256:6bab17f752bbf3af579d0f5bf276f164300eca2a392e7b81e78d05bdcf1790a5", size = 2790030, upload-time = "2026-11-18T13:53:35.298Z" },
+    { url = "https://files.pythonhosted.org/packages/45/64/4a95ace669b2555fe18f4b2fb3b89c91cea4206da04f384a8caed74f72d6/endoreg_db-1.8.8-cp312-cp312-manylinux_2_17_x86_64.manylinux2014_x86_64.whl", hash = "sha256:649cbbcb20f62f9dc3c510839d97512a379892864a1a9178b594dd1fe1e4b12a", size = 2792074, upload-time = "2026-11-19T11:53:24.983Z" },
 ]
 
 [[package]]
@@ -1709,7 +1709,7 @@ torch = [
 
 [[package]]
 name = "lx-annotate"
-version = "1.8.1"
+version = "1.8.3"
 source = { editable = "." }
 dependencies = [
     { name = "asgiref" },
@@ -1812,7 +1812,7 @@ requires-dist = [
     { name = "djangorestframework", specifier = ">=3.12.4" },
     { name = "djangorestframework-types", marker = "extra == 'dev'", specifier = ">=0.9.0" },
     { name = "drf-spectacular", specifier = ">=0.28.0" },
-    { name = "endoreg-db", specifier = "==1.8.6" },
+    { name = "endoreg-db", specifier = "==1.8.8" },
     { name = "flake8", marker = "extra == 'dev'", specifier = ">=7.3.0" },
     { name = "furo", marker = "extra == 'dev'", specifier = ">=2025.9.25" },
     { name = "furo", marker = "extra == 'docs'", specifier = ">=2025.9.25" },
@@ -1820,7 +1820,7 @@ requires-dist = [
     { name = "linkify-it-py", marker = "extra == 'dev'", specifier = ">=2.0.3" },
     { name = "linkify-it-py", marker = "extra == 'docs'", specifier = ">=2.0.3" },
     { name = "lx-anonymizer", extras = ["gpu"], specifier = "==1.1.2" },
-    { name = "lx-dtypes", specifier = ">=0.6.6" },
+    { name = "lx-dtypes", specifier = "==0.7.0" },
     { name = "mozilla-django-oidc", specifier = ">=4.0.1" },
     { name = "mypy", marker = "extra == 'dev'", specifier = ">=1.16.0" },
     { name = "myst-parser", marker = "extra == 'dev'", specifier = ">=4.0.1" },
@@ -1915,7 +1915,7 @@ gpu = [
 
 [[package]]
 name = "lx-dtypes"
-version = "0.6.9"
+version = "0.7.0"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "bibtexparser" },
@@ -1941,9 +1941,9 @@ dependencies = [
     { name = "tomli-w" },
     { name = "types-pyyaml" },
 ]
-sdist = { url = "https://files.pythonhosted.org/packages/fd/36/5c5b378a7524f0dd46d0ae75e50c57b406fddf5cb0b654915f60d168b37a/lx_dtypes-0.6.9.tar.gz", hash = "sha256:2f4c48bdb9a0650e2c951b5a3299c03b9b03782ca092af5c4ac1c69308f2cfa8", size = 5083742, upload-time = "2026-11-17T14:27:33.244Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/33/a5/efbc87be0a0000940e75c75e3ea40ae9dc75a7a677c6f2d6710fb95e79b0/lx_dtypes-0.7.0.tar.gz", hash = "sha256:84158e681e2a285c72a9f9501e1c1a80f2a2ff5ceb61d9a8d65033da7856cd24", size = 5085210, upload-time = "2026-11-19T11:51:20.301Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/35/b3/8a5d0cddb08445beef2061d1ad6fd50a92dafddeac358a2077d24f1426b6/lx_dtypes-0.6.9-py3-none-any.whl", hash = "sha256:3abc7da43312b7f193760b615bd38380055a71b52a73123e63494a5827df8751", size = 1540100, upload-time = "2026-11-17T14:27:30.381Z" },
+    { url = "https://files.pythonhosted.org/packages/56/d2/9512bad3af69f3f309b9155143d2189d0a451d22fef7e718978273ce6b1e/lx_dtypes-0.7.0-py3-none-any.whl", hash = "sha256:4ee56bf38df7cc49a1f08a4286b39a26655ee4057ac803b80450334f8a440a20", size = 1541378, upload-time = "2026-11-19T11:51:17.692Z" },
 ]
 
 [[package]]

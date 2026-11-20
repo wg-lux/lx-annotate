@@ -15,6 +15,7 @@ export interface FrameAnnotationBulkUpsertItem {
 }
 
 export interface FrameAnnotationBulkUpsertPayload {
+  studyCohortId?: number
   videoId?: number
   aiDatasetId?: number
   annotations: FrameAnnotationBulkUpsertItem[]

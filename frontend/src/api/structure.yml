@@ -37,6 +37,7 @@ tests:
   command: "npm --prefix frontend run test:unit -- --run src/api/__tests__/apiPrefixContract.test.ts"
 
 files:
+  - annotationLabelsApi.ts
   - studyCohortApi.ts
   - __tests__/frameAnnotationExportJobsApi.test.ts
   - studyTextExtractionApi.ts

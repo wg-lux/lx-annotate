@@ -33,6 +33,8 @@ submodules:
     manifest: "src/api/structure.yml"
     summary: "Typed frontend API adapters and canonical request/response case conversion."
 contracts:
+  - name: "study annotation label configuration"
+    doc: "../docs/guides/study-label-configuration.md"
   - name: "annotation workflow"
     doc: "../docs/guides/segment-annotation-workflow.md"
   - name: "media workflow frontend"
@@ -46,6 +48,12 @@ tests:
   command: "npm --prefix frontend run test:unit -- --run src/api/__tests__/apiPrefixContract.test.ts"
 
 files:
+  - src/components/AnnotationLabelSelector.vue
+  - src/components/__tests__/AnnotationLabelSelector.test.ts
+  - src/composables/useAnnotationLabels.ts
+  - src/composables/__tests__/useAnnotationLabels.test.ts
+  - src/components/StudyLabelPresentationEditor.vue
+  - src/components/StudyLabelPresentationEditor.test.ts
   - src/components/Reporting/ReportingTemplatePicker.vue
   - src/components/Reporting/__tests__/ReportingTemplatePicker.test.ts
   - src/components/Anonymizer/AnonymizationValidationComponent.vue
@@ -109,6 +117,9 @@ files:
   - src/utils/__tests__/timeHelpers.test.ts
   - src/components/StudyTerminologySelect.vue
   - src/components/StudyTerminologySelect.test.ts
+  - src/components/StudyConceptSearch.vue
+  - src/components/StudyConceptSearch.test.ts
+  - src/composables/useStudyTerminologyConcepts.ts
   - src/components/StudyRuleEditor.vue
   - src/components/StudyAnalysisEditor.vue
   - src/components/StudyAnalysisEditor.test.ts

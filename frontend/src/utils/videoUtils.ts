@@ -20,8 +20,8 @@ export type LabelKey = keyof typeof translationMap
 
 const translationsByLabel = new Map<string, string>(Object.entries(translationMap))
 
-export function getTranslationForLabel(label: string): string {
-  return translationsByLabel.get(label) ?? label
+export function getTranslationForLabel(label: string, displayName?: string | null): string {
+  return displayName || translationsByLabel.get(label) || label
 }
 
 const colourMap: Record<string, string> = {

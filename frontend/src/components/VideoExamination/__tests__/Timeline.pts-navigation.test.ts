@@ -78,6 +78,19 @@ describe('Timeline PTS navigation', () => {
     wrapper.unmount()
   })
 
+  it('retains historical segments without offering forbidden labels when an empty label list is supplied', async () => {
+    const wrapper = mount(Timeline, {
+      props: {
+        video: { duration: 100 }, labels: [],
+        segments: [{ id: 1, label: 'historical', startTime: 10, endTime: 20, avgConfidence: 1, labelID: 1, isDraft: false }]
+      }
+    })
+    expect(wrapper.findAll('.segment')).toHaveLength(1)
+    await wrapper.get('.segment').trigger('contextmenu', { clientX: 20, clientY: 20 })
+    expect(wrapper.findAll('#segment-label-select option')).toHaveLength(0)
+    wrapper.unmount()
+  })
+
   it('zooms the track and seeks using its expanded, scrolled bounds', async () => {
     const wrapper = mount(Timeline, { props: { video: { duration: VIDEO_DURATION_SECONDS } } })
     const zoomIn = wrapper.get('button[aria-label="Timeline vergrößern"]')

@@ -148,6 +148,55 @@ describe('VideoStore Performance Optimization', () => {
     await request
   })
 
+  it('shares concurrent label loads and allows an explicit reload afterward', async () => {
+    const store = useVideoStore()
+    let resolveLabels!: (value: { data: unknown[] }) => void
+    axiosGet.mockReturnValueOnce(new Promise((resolve) => { resolveLabels = resolve }))
+
+    const first = store.fetchLabels()
+    const second = store.fetchLabels()
+    expect(axiosGet).toHaveBeenCalledTimes(1)
+    resolveLabels({ data: [{ id: 1, name: 'polyp' }] })
+    const results = await Promise.all([first, second])
+    expect(results[0]).toEqual(results[1])
+    expect(store.videoList.labels[0]?.name).toBe('polyp')
+
+    axiosGet.mockResolvedValueOnce({ data: [{ id: 2, name: 'blood' }] })
+    await store.fetchLabels()
+    expect(axiosGet).toHaveBeenCalledTimes(2)
+    expect(store.videoList.labels.map((label) => label.name)).toEqual(['blood'])
+  })
+
+  it('rejects every concurrent caller on failure and permits a retry', async () => {
+    const store = useVideoStore()
+    axiosGet.mockRejectedValueOnce(new Error('Labels unavailable'))
+    const results = await Promise.allSettled([store.fetchLabels(), store.fetchLabels()])
+    expect(results.map((result) => result.status)).toEqual(['rejected', 'rejected'])
+    expect(axiosGet).toHaveBeenCalledTimes(1)
+    expect(store.videoList.labels).toEqual([])
+
+    axiosGet.mockResolvedValueOnce({ data: [{ id: 1, name: 'polyp' }] })
+    await store.fetchLabels()
+    expect(axiosGet).toHaveBeenCalledTimes(2)
+    expect(store.videoList.labels[0]?.name).toBe('polyp')
+  })
+
+  it('reloads label presentation without changing segment identity and restores unscoped labels', async () => {
+    const store = useVideoStore()
+    axiosGet.mockResolvedValue({ data: [{ id: 1, name: 'water_jet', displayName: 'Water jet' }] })
+    await store.fetchLabels()
+    store.setAnnotationLabelCatalog({
+      studyCohortId: 7, locked: true,
+      labels: [{ id: 1, name: 'water_jet', displayName: 'Water', color: '#123456' }], scopes: []
+    })
+    expect(store.getTranslationForLabel('water_jet')).toBe('Water')
+    expect(store.getColorForLabel('water_jet')).toBe('#123456')
+    expect(store.labels[0].name).toBe('water_jet')
+    store.setAnnotationLabelCatalog(null)
+    expect(store.getTranslationForLabel('water_jet')).toBe('Water jet')
+    expect(store.studyCohortId).toBeNull()
+  })
+
   it('normalizes prediction segment origin metadata from the backend', () => {
     const segment = backendSegmentToSegment({
       id: 700,

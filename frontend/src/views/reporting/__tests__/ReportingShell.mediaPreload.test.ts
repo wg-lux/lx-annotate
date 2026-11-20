@@ -258,6 +258,8 @@ function buildFlowStore() {
     selectedTemplateName: null as string | null,
     currentRuntimeDraft: null as ReportingRuntimeDraft | null,
     runtimeDraftsByPatientExaminationId: initialDrafts,
+    addFinding: vi.fn((_params: { findingName: string }): string | null => 'finding_local_new'),
+    noteFindingAdded: vi.fn(),
     mediaPreload: null as TimelineLatestPayload | null,
     mediaPreloadStatus: 'idle',
     mediaPreloadError: null as string | null,
@@ -2136,37 +2138,48 @@ describe('ReportingShell media preload', () => {
     const wrapper = mountShell()
     await flushPromises()
 
-    expect(wrapper.get('#finding-status-filter').element).toHaveProperty('value', 'open')
+    const scope = wrapper.get('[data-testid="finding-status-scope"]')
+    expect(scope.get('[data-filter="open"]').attributes('aria-pressed')).toBe('true')
     expect(wrapper.get('.finding-status-filter-summary').text()).toContain('2 von 102 Befunden')
     expect(wrapper.get('.finding-status-section-title').text()).toBe('Indikation und Sedierung')
 
     const search = wrapper.get('#finding-status-search')
     await search.setValue('endoscopy_medication_administration')
     expect(wrapper.findAll('.finding-status-row')).toHaveLength(1)
+    await wrapper.get('.finding-status-row').trigger('click')
+    // A typed search spans every status, so already documented findings are found too.
+    await search.setValue('stable_finding_000')
+    expect(wrapper.findAll('.finding-status-row')).toHaveLength(1)
+    expect(wrapper.get('.finding-status-row').classes()).toContain('is-complete')
+    expect(wrapper.find('[data-testid="finding-status-scope"]').exists()).toBe(false)
+    // Single-instance findings that are already documented cannot be added twice.
+    expect(wrapper.find('[data-testid="finding-status-add"]').exists()).toBe(false)
+
+    await search.setValue('required_follow_up')
+    expect(wrapper.get('.finding-status-row').classes()).toContain('is-missing')
+    hoisted.routerRef.current.push.mockClear()
+    await wrapper.get('[data-testid="finding-status-add"]').trigger('click')
+    await flushPromises()
+    expect(hoisted.flowRef.current.addFinding).toHaveBeenCalledWith({
+      findingName: 'required_follow_up'
+    })
+    expect(hoisted.flowRef.current.noteFindingAdded).toHaveBeenCalled()
+    expect(hoisted.routerRef.current.push).toHaveBeenCalledWith(
+      expect.objectContaining({ path: '/reporting/314/findings' })
+    )
+    expect(wrapper.get('[data-testid="finding-add-message"]').text()).toContain('hinzugefügt')
+
+    hoisted.flowRef.current.addFinding.mockReturnValueOnce(null)
+    await wrapper.get('[data-testid="finding-status-add"]').trigger('click')
+    await flushPromises()
+    expect(wrapper.get('[data-testid="finding-add-message"]').attributes('role')).toBe('alert')
+
     await search.setValue('nicht vorhanden')
     expect(wrapper.findAll('.finding-status-row')).toHaveLength(0)
-    expect(wrapper.text()).toContain('Keine Befunde entsprechen den gewählten Filtern.')
+    expect(wrapper.text()).toContain('Kein Befund zu „nicht vorhanden“ in Vorlage oder Katalog.')
     await search.setValue('')
 
-    await wrapper.get('#finding-status-filter').setValue('missing')
-    expect(wrapper.findAll('.finding-status-row')).toHaveLength(1)
-    expect(wrapper.get('.finding-status-row').classes()).toContain('is-missing')
-
-    await wrapper.get('#finding-status-filter').setValue('warning')
-    expect(wrapper.findAll('.finding-status-row')).toHaveLength(1)
-    expect(wrapper.get('.finding-status-row').classes()).toContain('is-warning')
-    await wrapper.get('.finding-status-row').trigger('click')
-
-    await wrapper.get('#finding-status-filter').setValue('required')
-    expect(wrapper.findAll('.finding-status-row')).toHaveLength(1)
-    expect(wrapper.get('.finding-status-row').classes()).toContain('is-missing')
-
-    await wrapper.get('#finding-status-filter').setValue('optional')
-    expect(wrapper.findAll('.finding-status-row')).toHaveLength(50)
-    expect(wrapper.get('.finding-status-row').classes()).toContain('is-warning')
-    expect(wrapper.text()).toContain('Weitere Befunde anzeigen')
-
-    await wrapper.get('#finding-status-filter').setValue('all')
+    await wrapper.get('[data-testid="finding-status-scope"] [data-filter="all"]').trigger('click')
     expect(wrapper.get('.finding-status-filter-summary').text()).toContain('102 von 102 Befunden')
     expect(wrapper.findAll('.finding-status-row')).toHaveLength(50)
     expect(wrapper.findAll('.finding-status-row')[0].attributes('data-finding-key')).toBe(
@@ -2181,7 +2194,7 @@ describe('ReportingShell media preload', () => {
     expect(wrapper.findAll('.finding-status-row')[2].attributes('aria-label')).toContain(
       'Stable Finding 000'
     )
-    expect(wrapper.findAll('.finding-status-row')[0].classes()).toContain('is-selected')
+    expect(wrapper.get('[data-finding-key="required_follow_up"]').classes()).toContain('is-selected')
 
     const showMoreButton = wrapper
       .findAll('button')
@@ -2214,17 +2227,8 @@ describe('ReportingShell media preload', () => {
 
     expect(wrapper.findAll('.finding-status-row')[0].classes()).toContain('is-complete')
 
-    await wrapper.get('#finding-status-filter').setValue('complete')
-    expect(wrapper.findAll('.finding-status-row')).toHaveLength(50)
-    expect(wrapper.get('.finding-status-filter-summary').text()).toContain('101 von 102 Befunden')
-
-    await wrapper.get('#finding-status-search').setValue('unbekannt')
-    const resetButton = wrapper
-      .findAll('button')
-      .find((button) => button.text().includes('Filter zurücksetzen'))
-    expect(resetButton).toBeDefined()
-    await resetButton?.trigger('click')
-    expect(wrapper.get('#finding-status-filter').element).toHaveProperty('value', 'open')
+    await wrapper.get('[data-testid="finding-status-scope"] [data-filter="open"]').trigger('click')
+    expect(wrapper.get('.finding-status-filter-summary').text()).toContain('1 von 102 Befunden')
     expect(wrapper.findAll('.finding-status-row')).toHaveLength(1)
     expect(wrapper.get('.finding-status-row').classes()).toContain('is-missing')
   })

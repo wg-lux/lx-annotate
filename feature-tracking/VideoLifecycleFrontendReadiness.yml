@@ -27,6 +27,9 @@ definition_of_done:
   - An audited typed recovery receipt retains current hashes and processed PTS, available original PTS
     and known recording start/end. Normal transfer gates remain; electrical matching is prohibited for
     unresolved mapping.
+  - Saving recovery refreshes the Hub Export row and discards its stale preflight. An already-marked failed
+    job is retried only by a separate operator action using its existing job identity; recovery neither
+    dispatches transfer work nor requests local cleanup.
   - Segment review success is distinguished from media rebuild failure; worker failures retain actionable
     diagnostics.
   required: true
@@ -40,8 +43,15 @@ definition_of_done:
     evidence:
     - kind: test
       reference: frontend/src/components/VideoExamination/__tests__/VideoProvenanceRepairPanel.test.ts
-    assessed_by: codex-hub-repair-20261013
-    assessed_at: '2026-10-13T14:38:59.331659Z'
+    - kind: test
+      reference: '2026-11-19: nix develop ./frontend --command bash frontend verification: vue-tsc --build
+        --force and vue-tsc --noEmit -p tsconfig.vitest.json passed; ESLint for changed component/test
+        passed; Vitest HubExportOverviewComponent and VideoProvenanceRepairPanel: 32 passed. Integration
+        exercises preview, explicit acknowledgment, stale-preflight invalidation, no automatic dispatch/cleanup,
+        and separate retry of the existing job. Structure/tracker validation passed. Not deployed; production
+        acceptance remains open.'
+    assessed_by: codex-gc10-20261118-a
+    assessed_at: '2026-11-19T07:46:01.249826Z'
 - id: browser_video_annotation_downloads
   category: functionality
   title: Export page offers video and timestamp CSV downloads

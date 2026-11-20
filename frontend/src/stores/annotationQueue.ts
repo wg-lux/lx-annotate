@@ -3,6 +3,7 @@ import { computed, ref, watch } from 'vue'
 import axiosInstance, { r } from '@/api/axiosInstance'
 import { fetchApplicationSettings } from '@/api/applicationSettingsApi'
 import { endpoints } from '@/types/api/endpoints'
+import type { AnnotationLabel } from '@/api/annotationLabelsApi'
 
 const SELECTED_GROUP_STORAGE_KEY = 'annotationQueue.selectedLabelGroupId.v1'
 const TASK_MODE_STORAGE_KEY = 'annotationQueue.taskMode.v1'
@@ -160,7 +161,7 @@ export interface AnnotationTask {
     datasetSelectionLabelName?: string
     datasetSelectionSource?: string
     datasetBucket?: string
-    labelOptions?: Array<{ id: number; name: string }>
+    labelOptions?: AnnotationLabel[]
     manualAnnotations?: Array<{
       id?: number
       labelId: number
@@ -268,21 +269,24 @@ function firstDefined(values: unknown[]): unknown {
   return undefined
 }
 
-function normalizeLabelOptions(value: unknown): Array<{ id: number; name: string }> {
+function normalizeLabelOptions(value: unknown): AnnotationLabel[] {
   if (!Array.isArray(value)) {
     return []
   }
   return value
-    .map((item) => {
+    .map<AnnotationLabel | null>((item) => {
       if (!item || typeof item !== 'object') {
         return null
       }
       const labelRecord = item as Record<string, unknown>
       const labelId = Number(labelRecord.id)
       const name = typeof labelRecord.name === 'string' ? labelRecord.name.trim() : ''
-      return Number.isFinite(labelId) && name ? { id: labelId, name } : null
+      if (!Number.isFinite(labelId) || !name) return null
+      const displayName = optionalTrimmedString(rawField(labelRecord, 'displayName', 'display_name'))
+      const color = optionalTrimmedString(labelRecord.color)
+      return { id: labelId, name, ...(displayName ? { displayName } : {}), ...(color ? { color } : {}) }
     })
-    .filter((item): item is { id: number; name: string } => item !== null)
+    .filter((item): item is AnnotationLabel => item !== null)
 }
 
 function normalizeAnnotationId(value: unknown): number | undefined {
@@ -479,6 +483,9 @@ export const useAnnotationQueueStore = defineStore('annotationQueue', () => {
   const samplingStrategy = ref<AnnotationSamplingStrategy>(loadStoredSamplingStrategy())
   const predictionSegmentsOnly = ref<boolean>(loadStoredPredictionSegmentsOnly())
   const annotatorPrincipal = ref<string | null>(null)
+  const studyCohortId = ref<number | null>(null)
+  const studyLabelsLocked = ref(false)
+  const taskLabelGroupId = computed(() => studyLabelsLocked.value ? null : selectedLabelGroupId.value)
   const taskQueue = ref<AnnotationTask[]>([])
   const reservedFrameIds = new Set<number>()
   let queueGeneration = 0
@@ -501,7 +508,7 @@ export const useAnnotationQueueStore = defineStore('annotationQueue', () => {
         predictionSegmentsOnly.value ? '1' : '0'
       }|${aiDatasetId.value ?? ''}|${aiDatasetName.value ?? ''}|${
         aiDatasetType.value ?? ''
-      }|${annotatorPrincipal.value ?? ''}`
+      }|${annotatorPrincipal.value ?? ''}|${String(studyCohortId.value ?? '')}|${String(studyLabelsLocked.value)}`
   )
 
   watch(selectedLabelGroupId, (next) => {
@@ -631,16 +638,21 @@ export const useAnnotationQueueStore = defineStore('annotationQueue', () => {
     applyAiDatasetDefaults(settings)
   }
 
+  function studyRequestParams(): Record<string, number> {
+    return studyCohortId.value === null ? {} : { study_cohort_id: studyCohortId.value }
+  }
+
   function buildTaskRequestParams(
     batchSize: number,
     mode: AnnotationTaskMode
   ): Record<string, string | number> {
     const params: Record<string, string | number> = {
-      limit: batchSize
+      limit: batchSize,
+      ...studyRequestParams()
     }
 
-    if (selectedLabelGroupId.value) {
-      params.label_group_id = selectedLabelGroupId.value
+    if (taskLabelGroupId.value) {
+      params.label_group_id = taskLabelGroupId.value
     }
     params.task_mode = mode
     const targetLabel = targetLabelName.value.trim()
@@ -897,6 +909,8 @@ export const useAnnotationQueueStore = defineStore('annotationQueue', () => {
     aiDatasetName,
     aiDatasetType,
     annotatorPrincipal,
+    studyCohortId,
+    studyLabelsLocked,
     taskQuerySignature,
     taskQueue,
     isInitialLoading,

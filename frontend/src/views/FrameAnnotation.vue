@@ -1,5 +1,10 @@
 <template>
   <div class="container-fluid py-4">
+    <AnnotationLabelSelector
+      v-model:scope="labelScope" :catalog="labelCatalog"
+      :disabled="isSubmitting || isSavingBoxAnnotations"
+      :before-change="confirmLabelContextChange" :before-scope-change="confirmLabelScopeChange" @catalog="applyLabelCatalog"
+    />
     <div class="row mb-3">
       <div class="col-12">
         <h4 class="mb-2">Frame-Annotation</h4>
@@ -90,6 +95,7 @@
           v-if="labelGroupOptions.length > 0"
           id="label-group-id"
           v-model="selectedLabelGroupId"
+          :disabled="studyLabelsLocked"
           class="form-select"
         >
           <option value="">Label-Gruppe auswählen</option>
@@ -105,10 +111,12 @@
           v-else
           id="label-group-id"
           v-model="selectedLabelGroupId"
+          :disabled="studyLabelsLocked"
           type="text"
           class="form-control"
           placeholder="e.g. 1"
         />
+        <p v-if="studyLabelsLocked" class="small text-muted mt-1">Die gesperrte Studie legt die Labels fest; die bisherige Label-Gruppe wird nicht verwendet.</p>
         <div class="d-flex align-items-center gap-2 mt-2">
           <button
             class="btn btn-outline-secondary btn-sm mb-0"
@@ -211,7 +219,7 @@
             :key="labelName"
             :value="labelName"
           >
-            {{ labelName }}
+            {{ labelDisplayName(labelName) }}
           </option>
         </select>
         <small
@@ -446,7 +454,7 @@
                     :style="boxAnnotationStyle(box)"
                     @pointerdown.stop="activeBoxClientId = box.clientId"
                   >
-                    <span class="box-annotation-rect__label">{{ box.labelName }}</span>
+                    <span class="box-annotation-rect__label">{{ labelDisplayName(box.labelName) }}</span>
                   </div>
                   <div
                     v-if="draftBox"
@@ -466,6 +474,10 @@
                     KI-Vorschlag übernehmen
                   </button>
                 </div>
+                <p v-if="hasBoxesOutsideStudy" class="text-warning" role="status">Bestehende Boxen außerhalb der gesperrten Studienlabels bleiben sichtbar. Zum Speichern dieser Boxen wählen Sie „Ohne Studie“.</p>
+                <p v-for="annotation in historicalLabels" :key="annotation.labelId" class="small mb-1" data-test="historical-label">
+                  {{ labelDisplayName(annotation.labelName) }}: {{ annotation.value ? 'vorhanden' : 'nicht vorhanden' }} (bestehende Annotation außerhalb der aktuellen Auswahl)
+                </p>
                 <div
                   v-if="annotationLabelOptions.length === 0"
                   class="text-muted"
@@ -480,6 +492,7 @@
                     v-for="label in annotationLabelOptions"
                     :key="label.id"
                     class="label-option border rounded p-2"
+                    :style="label.color ? { boxShadow: `inset 4px 0 0 ${label.color}` } : undefined"
                   >
                     <div class="form-check mb-1">
                       <input
@@ -489,7 +502,7 @@
                         type="checkbox"
                         :value="label.id"
                       />
-                      <span class="form-check-label">{{ label.name }}</span>
+                      <span class="form-check-label">{{ labelDisplayName(label.name) }}</span>
                     </div>
                     <div class="d-flex gap-1 flex-wrap">
                       <span
@@ -542,7 +555,7 @@
                     <button
                       type="button"
                       class="btn btn-outline-success btn-sm mb-0"
-                      :disabled="isSavingBoxAnnotations || !currentTask || !canSubmitFrame"
+                      :disabled="isSavingBoxAnnotations || !currentTask || !canSubmitFrame || hasBoxesOutsideStudy"
                       data-test="box-save-button"
                       @click="submitBoxAnnotations"
                     >
@@ -552,7 +565,7 @@
                       v-if="isPhiRegionMode"
                       type="button"
                       class="btn btn-outline-warning btn-sm mb-0"
-                      :disabled="isSavingBoxAnnotations || !currentTask || !canSubmitFrame"
+                      :disabled="isSavingBoxAnnotations || !currentTask || !canSubmitFrame || hasBoxesOutsideStudy"
                       data-test="phi-empty-background-button"
                       @click="submitEmptyPhiBackgroundFrame"
                     >
@@ -589,7 +602,7 @@
                         :key="label.id"
                         :value="label.id"
                       >
-                        {{ label.name }}
+                        {{ labelDisplayName(label.name) }}
                       </option>
                     </select>
                     <small
@@ -633,7 +646,7 @@
                     @click="activeBoxClientId = box.clientId"
                   >
                     <div>
-                      <strong>{{ box.labelName }}</strong>
+                      <strong>{{ labelDisplayName(box.labelName) }}</strong>
                       <small class="text-muted d-block">{{ formatFrameBox(box) }}</small>
                     </div>
                     <button
@@ -790,7 +803,7 @@
 </template>
 
 <script setup lang="ts">
-import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
+import { computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue'
 import { v7 as uuidv7 } from 'uuid'
 import { isAxiosError, type AxiosResponse } from 'axios'
 import axiosInstance, { r } from '@/api/axiosInstance'
@@ -801,6 +814,9 @@ import {
 } from '@/api/frameAnnotationsApi'
 import { fetchAiDatasetOptions, type AiDatasetOption } from '@/api/aiDatasetApi'
 import { endpoints } from '@/types/api/endpoints'
+import AnnotationLabelSelector from '@/components/AnnotationLabelSelector.vue'
+import { useAnnotationLabels } from '@/composables/useAnnotationLabels'
+import type { AnnotationLabelCatalog } from '@/api/annotationLabelsApi'
 import { useAnnotationQueueStore } from '@/stores/annotationQueue'
 import { requireDecodedFrameUrl } from '@/utils/frameStreams'
 import { useAuthKcStore } from '@/stores/auth_kc'
@@ -1007,11 +1023,13 @@ const targetLabelName = computed({
   }
 })
 
-const targetLabelOptions = computed(
-  () =>
-    labelGroupOptions.value.find((group) => group.id === selectedLabelGroupId.value)?.labelNames ??
-    []
-)
+const targetLabelOptions = computed(() => {
+  const names = labelGroupOptions.value.find((group) => group.id === selectedLabelGroupId.value)?.labelNames ?? []
+  if (!labelCatalog.value) return names
+  if (studyLabelsLocked.value) return labelCatalog.value.labels.map((label) => label.name)
+  const group = new Set(names)
+  return labelCatalog.value.labels.map((label) => label.name).filter((name) => group.has(name))
+})
 
 const filterLabelName = computed({
   get: () => queueStore.filterLabelName ?? '',
@@ -1072,7 +1090,51 @@ const frameFileType = computed({
   }
 })
 
-const annotationLabelOptions = computed(() => currentTask.value?.data.labelOptions ?? [])
+const { catalog: labelCatalog, scope: labelScope, studyCohortId, presentLabels, displayName: catalogDisplayName, applyCatalog } = useAnnotationLabels()
+const taskLabelNames = computed(() => new Map((currentTask.value?.data.labelOptions ?? []).map((label) => [label.name, label.displayName])))
+function labelDisplayName(name: string): string {
+  return catalogDisplayName(name, taskLabelNames.value.get(name))
+}
+const studyLabelsLocked = computed(() => studyCohortId.value !== null && Boolean(labelCatalog.value?.locked))
+const allowedAnnotationLabelOptions = computed(() => {
+  if (!currentTask.value) return []
+  const taskLabels = currentTask.value.data.labelOptions ?? []
+  const names = new Set(taskLabels.map((label) => label.name))
+  const additional = studyLabelsLocked.value
+    ? (labelCatalog.value?.labels ?? []).filter((label) => !names.has(label.name))
+    : []
+  return presentLabels([...taskLabels, ...additional], false)
+})
+const annotationLabelOptions = computed(() => presentLabels(allowedAnnotationLabelOptions.value))
+const hasBoxesOutsideStudy = computed(() => Boolean(labelCatalog.value?.locked && boxAnnotations.value.some(
+  (box) => !labelCatalog.value?.labels.some((label) => label.name === box.labelName)
+)))
+const historicalLabels = computed(() => {
+  const editable = new Set(annotationLabelOptions.value.map((label) => label.id))
+  return (currentTask.value?.data.manualAnnotations ?? []).filter((annotation) => !editable.has(annotation.labelId))
+})
+function confirmLabelScopeChange(): boolean {
+  return !currentTask.value || window.confirm('Label-Bereich wechseln? Nicht gespeicherte Änderungen außerhalb des neuen Bereichs werden beim Speichern nicht übernommen. Bestehende Annotationen bleiben erhalten.')
+}
+function confirmLabelContextChange(): boolean {
+  return !currentTask.value || window.confirm('Studienlabels neu laden oder wechseln? Beim Studienwechsel wird die aktuelle Aufgabe ersetzt. Nicht gespeicherte Änderungen gehen dann verloren.')
+}
+async function applyLabelCatalog(catalog: AnnotationLabelCatalog | null): Promise<void> {
+  const sameStudy = studyCohortId.value === (catalog?.studyCohortId ?? null)
+  const wasReloading = isReloadingAnnotationQueue
+  if (sameStudy) isReloadingAnnotationQueue = true
+  try {
+    applyCatalog(catalog)
+    queueStore.studyCohortId = catalog?.studyCohortId ?? null
+    queueStore.studyLabelsLocked = studyLabelsLocked.value
+    if (targetLabelName.value && !targetLabelOptions.value.includes(targetLabelName.value)) {
+      targetLabelName.value = ''
+    }
+    await nextTick()
+  } finally {
+    if (sameStudy) isReloadingAnnotationQueue = wasReloading
+  }
+}
 const selectedBoxLabel = computed(
   () => annotationLabelOptions.value.find((label) => label.id === selectedBoxLabelId.value) ?? null
 )
@@ -1878,21 +1940,32 @@ async function loadBoxAnnotationsForTask(task: typeof currentTask.value): Promis
   }
 }
 
-async function submitBoxAnnotations(): Promise<void> {
-  if (!currentTask.value) {
-    return
+function studyContextPayload(): { studyCohortId?: number } {
+  return studyCohortId.value === null ? {} : { studyCohortId: studyCohortId.value }
+}
+
+function getBoxTask(): typeof currentTask.value {
+  if (hasBoxesOutsideStudy.value) {
+    boxAnnotationError.value = 'Bestehende Boxen liegen außerhalb der gesperrten Studienlabels. Wählen Sie „Ohne Studie“, um diese Boxen weiter zu bearbeiten.'
+    return null
   }
+  return currentTask.value
+}
+
+async function submitBoxAnnotations(): Promise<void> {
+  const task = getBoxTask()
+  if (!task) return
   if (frameImageLoadState.value !== 'loaded') {
     boxAnnotationError.value =
       'Box-Annotationen können erst gespeichert werden, wenn der Frame sichtbar ist.'
     return
   }
-  const task = currentTask.value
   isSavingBoxAnnotations.value = true
   boxAnnotationError.value = null
   try {
     await axiosInstance.post(r(endpoints.annotation.frameBoxes), {
       frame_id: task.data.frameId,
+      ...studyContextPayload(),
       replace: true,
       information_source_name: informationSource.value,
       annotator: activeAnnotatorPrincipal.value,
@@ -1919,7 +1992,7 @@ async function submitBoxAnnotations(): Promise<void> {
       }
     }
     await submitLabelsWithSelection([...completedLabelIds])
-    if (currentTask.value.id === task.id) {
+    if (currentTask.value?.id === task.id) {
       await loadBoxAnnotationsForTask(task)
     }
   } catch (error: unknown) {
@@ -2213,8 +2286,8 @@ function getSubmittableTask(): NonNullable<typeof currentTask.value> | null {
     errorMessage.value = 'Labels können erst gespeichert werden, wenn der Frame sichtbar ist.'
     return null
   }
-  if ((currentTask.value.data.labelOptions ?? []).length === 0) {
-    errorMessage.value = 'Für diesen Frame sind keine Labels verfügbar.'
+  if (annotationLabelOptions.value.length === 0) {
+    errorMessage.value = 'Für diesen Frame und die aktuelle Label-Auswahl sind keine Labels verfügbar.'
     return null
   }
   return currentTask.value
@@ -2237,7 +2310,7 @@ function buildFrameAnnotationPayload(
   selectedIds: number[]
 ): FrameAnnotationBulkUpsertPayload {
   const selectedSet = new Set(selectedIds)
-  const annotations = (task.data.labelOptions ?? []).map((label) => {
+  const annotations = annotationLabelOptions.value.map((label) => {
     const existingManual = (task.data.manualAnnotations ?? []).find(
       (annotation) => annotation.labelId === label.id
     )
@@ -2257,6 +2330,7 @@ function buildFrameAnnotationPayload(
     }
   })
   const payload: FrameAnnotationBulkUpsertPayload = { annotations }
+  if (studyCohortId.value !== null) payload.studyCohortId = studyCohortId.value
   if (task.data.videoId !== undefined) {
     payload.videoId = task.data.videoId
   }
@@ -2343,6 +2417,7 @@ async function skipTask(): Promise<void> {
   try {
     await axiosInstance.post(r(endpoints.annotation.skip), {
       frameId: task.data.frameId,
+      ...studyContextPayload(),
       videoId: task.data.videoId,
       annotator: activeAnnotatorPrincipal.value,
       informationSourceName: informationSource.value
@@ -2366,6 +2441,8 @@ watch(
   },
   { immediate: true }
 )
+
+watch(annotationLabelOptions, ensureSelectedBoxLabel)
 
 watch(
   () => currentTask.value?.id,
@@ -2404,6 +2481,8 @@ onMounted(async () => {
 
 onUnmounted(() => {
   taskLoadGeneration += 1
+  queueStore.studyCohortId = null
+  queueStore.studyLabelsLocked = false
   queueStore.clearQueue()
   frameImageRequestsEnabled = false
   clearFrameImageRetryTimer()

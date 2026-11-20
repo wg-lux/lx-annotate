@@ -13,6 +13,7 @@ const hoisted = vi.hoisted(() => ({
 
 vi.mock('@/api/axiosInstance', () => ({
   r: (path: string) => `/api/${path}`,
+  silentRequestConfig: () => ({ suppressErrorToast: true }),
   default: {
     get: hoisted.get,
     post: hoisted.post
@@ -1181,6 +1182,48 @@ describe('hub recovery guidance', () => {
       recovery: { verification: 'stored_metadata', blockers, allowedActions: [action], checkedAt: null, completedCurrentArtifact: false }
     }]
   })
+  it('recovers a marked failed video and retries only its existing job after an explicit click', async () => {
+    const data = overview('preflight')
+    const item = { ...data.items[0], markedForUpload: true, outboundStatus: 'failed', outboundJobId: 'job-38' }
+    hoisted.get.mockResolvedValue({ data: { ...data, items: [item] } })
+    hoisted.post.mockResolvedValueOnce({ data: {
+      verification: 'stored_metadata', blockers: [{ code: 'provenance', detail: 'Missing provenance', action: 'administrator_recovery' }],
+      allowedActions: ['administrator_recovery'], completedCurrentArtifact: false
+    } })
+    const wrapper = mount(HubExportOverviewComponent)
+    await flushPromises()
+    await wrapper.get('[data-test="hub-next-step-38"]').trigger('click')
+    await flushPromises()
+    expect(wrapper.get('[data-test="hub-export-retry-job-38"]').attributes('disabled')).toBeDefined()
+    await wrapper.get('[data-test="hub-provenance-repair-38"]').trigger('click')
+    const panel = wrapper.get('[data-test="provenance-repair"]')
+    const response = { videoId: 38, mappingStatus: 'unresolved', electricalMatchingEligible: false, originalTimestampsAvailable: true }
+    hoisted.post.mockResolvedValueOnce({ data: { ...response, status: 'preview' } })
+    await panel.findAll('button')[0].trigger('click')
+    await flushPromises()
+    expect(hoisted.post).toHaveBeenLastCalledWith('/api/media/videos/38/provenance/recover/', {
+      acknowledge_unresolved: true, dry_run: true, recording_started_at: null, recording_ended_at: null
+    }, { suppressErrorToast: true })
+    hoisted.post.mockResolvedValueOnce({ data: { ...response, status: 'recovered' } })
+    await panel.findAll('button')[1].trigger('click')
+    await flushPromises()
+    expect(hoisted.post).toHaveBeenCalledTimes(3)
+    expect(hoisted.post).toHaveBeenLastCalledWith('/api/media/videos/38/provenance/recover/', {
+      acknowledge_unresolved: true, dry_run: false, recording_started_at: null, recording_ended_at: null
+    }, { suppressErrorToast: true })
+    expect(wrapper.text()).toContain('Die Wiederherstellung hat keine lokalen Dateien entfernt')
+    const retry = wrapper.get('[data-test="hub-export-retry-job-38"]')
+    expect(retry.attributes('disabled')).toBeUndefined()
+    hoisted.post.mockResolvedValueOnce({ data: { outboundJobId: 'job-38', transferKey: 'same-transfer', localStatus: 'queued' } })
+    hoisted.get.mockResolvedValue({ data: { ...data, items: [{ ...item, outboundStatus: 'queued' }] } })
+    await retry.trigger('click')
+    await flushPromises()
+    expect(hoisted.post).toHaveBeenCalledTimes(4)
+    expect(hoisted.post).toHaveBeenLastCalledWith('/api/hub-export/jobs/job-38/retry/')
+    expect(wrapper.find('[data-test="hub-export-retry-job-38"]').exists()).toBe(false)
+    wrapper.unmount()
+  })
+
   it('includes videos without jobs and preserves selection during refresh', async () => {
     hoisted.get.mockResolvedValue({ data: overview('preflight') })
     const wrapper = mount(HubExportOverviewComponent)

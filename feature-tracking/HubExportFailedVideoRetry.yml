@@ -251,6 +251,9 @@ definition_of_done:
   title: Operator retry behavior is recorded
   acceptance:
   - The tracked contract distinguishes bulk failed-video retry from the existing row-level job retry.
+  - Exact known missing or recording-mismatched provenance failures direct authenticated operators to
+    explicit unresolved recovery and then retry, without requiring administrator privileges or claiming
+    electrical matching. Unrecognized exception text remains hidden.
   - Verification evidence records the exact focused commands and results.
   required: true
   verification:
@@ -263,6 +266,13 @@ definition_of_done:
     evidence:
     - kind: code
       reference: feature-tracking/HubExportFailedVideoRetry.yml
-    note: The tracker records bulk versus row retry behavior and exact verification evidence.
-    assessed_by: codex-video-retry-20260826
-    assessed_at: '2026-08-26T07:06:41.946694Z'
+    - kind: test
+      reference: '2026-11-18: pyright lx_annotate/hub/hub_export_jobs.py: 0 errors/warnings; .devenv/state/venv/bin/pytest
+        tests/hub/test_hub_export_api.py -q --tb=short: 36 passed in 75.64s. Ruff lint/format, structure
+        validator and tracker validation passed. Exact historical recording-mismatch and missing-provenance
+        messages now point to explicit unresolved recovery; decorated arbitrary errors stay sanitized.
+        No deployment or production transfer acceptance.'
+    note: Operator guidance aligns with existing center-scoped recovery and explicit retry; recovery does
+      not imply verified ancestry or electrical matching.
+    assessed_by: codex-gc10-20261118-a
+    assessed_at: '2026-11-18T16:31:13.733186Z'

@@ -50,6 +50,53 @@ def definition(dataset_ids=()):
     }
 
 
+def test_label_configuration_save_reload_and_yaml_preserve_identity(setup_cohorts):
+    from lx_dtypes.utils.study_setup_yaml import parse_study_setup_yaml
+
+    client, _, _, _ = setup_cohorts
+    label = Label.objects.create(name="study_low_quality")
+    presentation = {
+        "locked": True,
+        "labels": [
+            {
+                "name": label.name,
+                "display_name": "Low image quality",
+                "color": "#336699",
+            }
+        ],
+        "scopes": [
+            {"name": "basic", "display_name": "Basic review", "labels": [label.name]}
+        ],
+    }
+    payload = {**definition(), "study_metadata": {"label_presentation": presentation}}
+    response = client.post(BASE, payload, format="json")
+    assert response.status_code == 201, response.data
+    url = f"{BASE}{response.data['id']}/"
+    assert client.get(url).data["study_metadata"]["label_presentation"] == presentation
+    parsed = parse_study_setup_yaml(client.get(f"{url}definition/").content.decode())
+    config = parsed.cohorts[0].study_metadata.label_presentation
+    assert config is not None
+    assert config.model_dump(mode="json") == presentation
+    label.refresh_from_db()
+    assert label.name == "study_low_quality"
+
+
+def test_unknown_label_configuration_does_not_create_study(setup_cohorts):
+    client, _, _, _ = setup_cohorts
+    payload = {
+        **definition(),
+        "study_metadata": {
+            "label_presentation": {
+                "locked": True,
+                "labels": [{"name": "missing_study_label"}],
+            }
+        },
+    }
+    response = client.post(BASE, payload, format="json")
+    assert response.status_code == 400
+    assert not StudyCohort.objects.exists()
+
+
 def analysis_metadata():
     rule = {"predicates": [{"classification": "result", "operator": "present"}]}
     return {

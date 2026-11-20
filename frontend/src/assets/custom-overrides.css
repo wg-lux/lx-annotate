@@ -342,22 +342,6 @@ body:has(.g-sidenav-hidden) .main-content {
   box-shadow: 0 0 0 0.2rem var(--lx-focus);
 }
 
-.concept-hierarchy {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 0.4rem 1.6rem;
-  padding-inline-start: 1.5rem;
-}
-
-.concept-hierarchy li::marker {
-  color: var(--lx-ink-strong);
-  font-weight: 700;
-}
-
-.concept-hierarchy .concept-label {
-  display: list-item;
-}
-
 html {
   color-scheme: light;
   background: var(--lx-canvas);

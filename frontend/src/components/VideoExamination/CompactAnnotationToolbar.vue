@@ -56,15 +56,16 @@
 </template>
 <script setup lang="ts">
 import { nextTick, ref, watch } from 'vue'
-import { getTranslationForLabel } from '@/utils/videoUtils'
+import { getTranslationForLabel as defaultLabelName } from '@/utils/videoUtils'
 const props = defineProps<{
-  labels: readonly { id: number; name: string }[]
+  labels: readonly { id: number; name: string; displayName?: string | null }[]
   selectedLabel: string
   draftLabel: string
   open: boolean
   marking: boolean
   disabled: boolean
 }>()
+const getTranslationForLabel = (name: string): string => defaultLabelName(name, props.labels.find((label) => label.name === name)?.displayName)
 const emit = defineEmits<{ toggle: []; select: [name: string]; mark: [] }>()
 const selector = ref<HTMLButtonElement | null>(null)
 const focusSelector = (): void => {

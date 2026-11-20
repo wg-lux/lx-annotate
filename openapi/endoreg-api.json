@@ -7975,6 +7975,130 @@
         "title": "SingleCategoricalValueDistributionReference",
         "type": "object"
       },
+      "StudyAnnotationLabel": {
+        "additionalProperties": false,
+        "properties": {
+          "color": {
+            "anyOf": [
+              {
+                "pattern": "^#[0-9A-Fa-f]{6}$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Color"
+          },
+          "display_name": {
+            "anyOf": [
+              {
+                "maxLength": 255,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Display Name"
+          },
+          "id": {
+            "exclusiveMinimum": 0,
+            "title": "Id",
+            "type": "integer"
+          },
+          "name": {
+            "maxLength": 255,
+            "minLength": 1,
+            "title": "Name",
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "id"
+        ],
+        "title": "StudyAnnotationLabel",
+        "type": "object"
+      },
+      "StudyAnnotationLabelCatalog": {
+        "additionalProperties": false,
+        "properties": {
+          "labels": {
+            "items": {
+              "$ref": "#/components/schemas/StudyAnnotationLabel"
+            },
+            "title": "Labels",
+            "type": "array"
+          },
+          "locked": {
+            "title": "Locked",
+            "type": "boolean"
+          },
+          "scopes": {
+            "items": {
+              "$ref": "#/components/schemas/StudyLabelScope"
+            },
+            "title": "Scopes",
+            "type": "array"
+          },
+          "study_cohort_id": {
+            "anyOf": [
+              {
+                "exclusiveMinimum": 0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Study Cohort Id"
+          }
+        },
+        "required": [
+          "locked",
+          "labels",
+          "scopes"
+        ],
+        "title": "StudyAnnotationLabelCatalog",
+        "type": "object"
+      },
+      "StudyLabelScope": {
+        "additionalProperties": false,
+        "properties": {
+          "display_name": {
+            "maxLength": 255,
+            "minLength": 1,
+            "title": "Display Name",
+            "type": "string"
+          },
+          "labels": {
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 1000,
+            "title": "Labels",
+            "type": "array"
+          },
+          "name": {
+            "maxLength": 255,
+            "minLength": 1,
+            "pattern": "^[a-z][a-z0-9_]*$",
+            "title": "Name",
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "display_name"
+        ],
+        "title": "StudyLabelScope",
+        "type": "object"
+      },
       "TagReference": {
         "additionalProperties": false,
         "properties": {
@@ -11196,6 +11320,37 @@
         "responses": {
           "200": {
             "description": "No response body"
+          }
+        },
+        "tags": [
+          "media"
+        ]
+      }
+    },
+    "/endoreg-api/media/videos/labels/catalog/": {
+      "get": {
+        "description": "Reload current label presentation for an optional owned study cohort.",
+        "operationId": "media_videos_labels_catalog_retrieve",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "study_cohort_id",
+            "schema": {
+              "minimum": 1,
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StudyAnnotationLabelCatalog"
+                }
+              }
+            },
+            "description": ""
           }
         },
         "tags": [

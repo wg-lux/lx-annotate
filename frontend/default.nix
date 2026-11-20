@@ -5,7 +5,7 @@
 
 buildNpmPackage rec {
   pname = "lx-annotate-frontend";
-  version = "1.8.1";
+  version = "1.8.3";
 
   src = ./.;
 
@@ -14,7 +14,7 @@ buildNpmPackage rec {
 # specified: the SHA-AA... default
 # (fake) got (your real hash)
 # Replace lib.fakeHash with the returned hash in default.nix
-  npmDepsHash = "sha256-v+fd9EA42KWEUu+A3Uus/Om0P7JYrHxWiEnFrjTEHDo=";
+  npmDepsHash = "sha256-8xqgQ1I2Q0loVJdDMOTpL2J3by0Z1FfWwuqdCuPVx8A=";
 
   # Keep Nix builds on the same Node/npm toolchain as the development shell.
   # The Nix default Node 20 toolchain rejects this lockfile's optional platform

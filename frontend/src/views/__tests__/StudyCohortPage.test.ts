@@ -38,6 +38,9 @@ vi.mock('@/api/terminologyApi', async (original) => ({
   ...await original<typeof import('@/api/terminologyApi')>(),
   fetchTerminologyBundles: vi.fn().mockResolvedValue({ revision: 'test-revision', active: null, bundles: [] })
 }))
+vi.mock('@/api/knowledgeBaseGraphApi', () => ({
+  fetchKnowledgeBaseGraphSnapshot: vi.fn().mockRejectedValue(new Error('not under test'))
+}))
 vi.mock('vue-router', () => ({
   useRouter: () => ({ push: hoisted.routerPush })
 }))

@@ -10,6 +10,9 @@ vi.mock('@/api/terminologyApi', async (original) => ({
   ...(await original<typeof import('@/api/terminologyApi')>()),
   fetchTerminologyBundles: vi.fn()
 }))
+vi.mock('@/api/knowledgeBaseGraphApi', () => ({
+  fetchKnowledgeBaseGraphSnapshot: vi.fn().mockRejectedValue(new Error('not under test'))
+}))
 const bundle = {
   moduleName: 'editor_package',
   version: '1.2.3',

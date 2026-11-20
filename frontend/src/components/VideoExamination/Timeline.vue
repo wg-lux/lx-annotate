@@ -690,7 +690,7 @@ const getTranslationForLabel = (label: string): string => {
 }
 
 const toCanonical = (s: Segment): CanonicalSegment => {
-  const color = s.color ?? getColorForLabel(s.label)
+  const color = videoStore.labels.find((label) => label.name === s.label)?.color ?? s.color ?? getColorForLabel(s.label)
 
   return {
     ...s,
@@ -711,11 +711,12 @@ const displayedSegments = computed(() => (props.segments || []).map(toCanonical)
 const labelOrder = computed((): string[] => {
   const labels = new Set<string>()
   displayedSegments.value.forEach((s) => labels.add(s.label))
-  return Array.from(labels).sort() // Sorts A-Z. Remove .sort() if you want random order.
+  const configured = (props.labels ?? []).map((label) => label.name).filter((name) => labels.has(name))
+  return [...configured, ...Array.from(labels).filter((name) => !configured.includes(name)).sort()]
 })
 
 const labelsForEditor = computed<LabelMeta[]>(() => {
-  if (props.labels?.length) {
+  if (props.labels !== undefined) {
     return props.labels
   }
 

@@ -310,6 +310,18 @@ class HubExportApiTests(TestCase):
                 "Retrying alone cannot repair",
             ),
             (
+                "Verified frame provenance is unavailable or inconsistent for this recording.",
+                "Frame-Herkunft reparieren",
+            ),
+            (
+                "Frame provenance must start at the transferred recording.",
+                "Electrical-data matching remains unavailable",
+            ),
+            (
+                "Frame provenance must start at the transferred recording. /private secret",
+                "configuration or payload was rejected",
+            ),
+            (
                 "Actual frame provenance is unavailable for this recording /private secret",
                 "configuration or payload was rejected",
             ),

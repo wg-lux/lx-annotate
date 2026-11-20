@@ -276,6 +276,13 @@ def test_drf_schema_has_unambiguous_operations_and_patient_parameters(
                     assert parameter["required"] is True
                     assert parameter["schema"]["type"] == "integer"
     assert patient_parameters == {"medication_id", "schedule_id"}
+    catalog = schema["paths"]["/media/videos/labels/catalog/"]["get"]
+    assert catalog["parameters"][0]["name"] == "study_cohort_id"
+    assert catalog["parameters"][0].get("required", False) is False
+    assert catalog["parameters"][0]["schema"]["minimum"] == 1
+    assert catalog["responses"]["200"]["content"]["application/json"]["schema"] == {
+        "$ref": "#/components/schemas/StudyAnnotationLabelCatalog"
+    }
     assert len(operation_ids) == len(set(operation_ids))
     for (path, method), operation_id in ApplicationAutoSchema.operation_ids.items():
         assert schema["paths"][path][method.lower()]["operationId"] == operation_id

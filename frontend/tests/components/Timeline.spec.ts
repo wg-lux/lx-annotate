@@ -3,6 +3,7 @@ import { mount } from '@vue/test-utils'
 import { nextTick } from 'vue'
 vi.mock('@/stores/videoStore', () => ({
   useVideoStore: () => ({
+    labels: [],
     getColorForLabel: vi.fn((label: string) => (label === 'outside' ? '#ff0000' : '#00aa00')),
     getTranslationForLabel: vi.fn((label: string) => label)
   })

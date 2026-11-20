@@ -4,12 +4,14 @@ from importlib.resources import files
 from io import StringIO
 
 import pytest
+import yaml
 from django.contrib.auth.models import Group, User
 from django.core.exceptions import ValidationError
 from django.core.management import CommandError, call_command
 from endoreg_db.models import (
     AIDataSet,
     Center,
+    Label,
     PortalUserInfo,
     Study,
     StudyCohort,
@@ -21,6 +23,45 @@ from lx_annotate.services.study_setup_import import import_study_setup
 
 pytestmark = pytest.mark.django_db
 URL = "/endoreg-api/media/studies/setup-import/"
+
+
+def test_import_preserves_label_defaults_and_rejects_unknown_labels(setup_import):
+    client, _, raw, _ = setup_import
+    Label.objects.create(name="study_import_quality")
+    document = yaml.safe_load(raw)
+    presentation = {
+        "locked": True,
+        "labels": [
+            {
+                "name": "study_import_quality",
+                "display_name": "Image quality",
+                "color": "#123456",
+            }
+        ],
+        "scopes": [],
+    }
+    document["cohorts"][0].setdefault("study_metadata", {})["label_presentation"] = (
+        presentation
+    )
+    configured = yaml.safe_dump(document)
+    response = client.post(URL, {"yaml": configured, "mode": "import"}, format="json")
+    assert response.status_code == 201, response.data
+    cohort = StudyCohort.objects.get(
+        pk=response.data["cohorts"][document["cohorts"][0]["definition_id"]]
+    )
+    assert cohort.study_metadata["label_presentation"] == presentation
+    assert (
+        cohort.definition_snapshot["cohorts"][0]["study_metadata"]["label_presentation"]
+        == presentation
+    )
+
+    document["definition_version"] = "9.0.0"
+    presentation["labels"][0]["name"] = "missing_study_import_label"
+    invalid = client.post(
+        URL, {"yaml": yaml.safe_dump(document), "mode": "import"}, format="json"
+    )
+    assert invalid.status_code == 422
+    assert StudySetupImport.objects.count() == 1
 
 
 @pytest.fixture

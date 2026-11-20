@@ -1,8 +1,8 @@
 <template>
   <div class="d-flex flex-column gap-3">
     <MedicalBlock
-      title="Befunderfassung & optionale Dokumentationsregeln"
-      subtitle="Befunde erfassen; eine aktive Terminologie ergänzt Vorlagen und Validierung"
+      title="Entwurf speichern und prüfen"
+      subtitle="Zwischenspeichern sichert den Stand; „Bericht prüfen“ zeigt fehlende Angaben."
       icon="ni ni-single-copy-04"
       icon-bg-class="bg-gradient-primary"
       :is-complete="
@@ -13,68 +13,9 @@
       :loading="templateLoading || findingSelectorsLoading || templateValidationLoading"
     >
       <template #default>
-        <div class="row g-3 mb-3">
-          <div class="col-md-4">
-            <label class="form-label">KB-Modul</label>
-            <input
-              class="form-control"
-              :value="selectedKbModule"
-              readonly
-            />
-          </div>
-          <div class="col-md-4">
-            <label class="form-label">Untersuchung</label>
-            <input
-              data-concept-kind="examination"
-              class="concept-input form-control"
-              :value="selectedExaminationDisplayName || ''"
-              readonly
-            />
-          </div>
-          <div class="col-md-4">
-            <label
-              class="form-label"
-              for="findings-template-select"
-              >Template</label
-            >
-            <select
-              id="findings-template-select"
-              class="form-select"
-              :value="selectedTemplateName || ''"
-              :disabled="templateLoading || !templateOptions.length"
-              @change="
-                selectTemplate(
-                  ($event.target as HTMLSelectElement).value,
-                  $event.target as HTMLSelectElement
-                )
-              "
-            >
-              <option
-                value=""
-                disabled
-              >
-                {{
-                  templateLoading
-                    ? 'Templates laden...'
-                    : selectedKbModule
-                      ? 'Template wählen'
-                      : 'Keine aktive Terminologie'
-                }}
-              </option>
-              <option
-                v-for="template in templateOptions"
-                :key="template.name"
-                :value="template.name"
-              >
-                {{ getReportTemplateDisplayName(template, flow.selectedReportLanguage) }}
-              </option>
-            </select>
-            <div class="form-text">Berichtsvorlage für die Befunderfassung wechseln.</div>
-          </div>
-        </div>
-
         <div class="d-flex flex-wrap gap-2 mb-3">
           <button
+            v-if="!templateOptions.length"
             class="btn btn-outline-secondary btn-sm"
             :disabled="templateLoading || !selectedExaminationName"
             @click="refreshTemplatesForExamination"
@@ -134,33 +75,11 @@
           {{ templateContextError }}
         </div>
         <div
-          v-if="templateStatusMessage"
-          class="alert alert-success py-2 mb-2"
+          v-if="templateStatusMessage && !templateOptions.length"
+          class="alert alert-info py-2 mb-2"
+          role="status"
         >
           {{ templateStatusMessage }}
-        </div>
-
-        <div
-          v-if="selectedTemplate"
-          class="small text-muted mb-2"
-        >
-          Abschnitte: {{ sectionBlocks.length }} · Validierungen:
-          {{ selectedTemplateValidatorCounts.examination }} auf Untersuchungsebene,
-          {{ selectedTemplateValidatorCounts.findings }} auf Befundebene
-        </div>
-        <div
-          v-if="currentRuntimeDraft"
-          class="small text-muted"
-        >
-          Entwurf:
-          {{
-            currentRuntimeDraft.hydratedFrom === 'session_storage' ||
-            currentRuntimeDraft.hydratedFrom === 'draft_api'
-              ? 'wiederhergestellt'
-              : 'initialisiert'
-          }}
-          · Befunde: {{ currentPayload?.patientFindings.length || 0 }} · Aktualisiert:
-          {{ new Date(currentRuntimeDraft.updatedAt).toLocaleTimeString('de-DE') }}
         </div>
       </template>
     </MedicalBlock>
@@ -510,19 +429,14 @@ import {
   resolveReportingExamination
 } from './reportingExaminationResolution'
 import { useReportingKnowledgeBase } from './useReportingKnowledgeBase'
-import { useReportTemplateSelection } from './reportTemplateSelectionContext'
 import {
   descriptorLabelsForSections,
   groupValidationMessages
 } from './reportingValidationPresentation'
 
-import {
-  getReportTemplateDisplayName,
-  validateReportTemplateRuntime
-} from '@/api/reportTemplatesApi'
+import { validateReportTemplateRuntime } from '@/api/reportTemplatesApi'
 
 const { getCatalogContext } = useReportingKnowledgeBase()
-const { selectTemplate } = useReportTemplateSelection()
 const flow = useReportingFlowStore()
 const terminology = useTerminologyStore()
 const examinationStore = useExaminationStore()
@@ -623,20 +537,6 @@ const selectedExamination = computed(() =>
 )
 const resolvedSelectedExaminationId = computed(() => selectedExamination.value?.id ?? null)
 const selectedExaminationName = computed(() => selectedExamination.value?.name || null)
-const selectedExaminationDisplayName = computed(
-  () => selectedExamination.value?.displayName || selectedExaminationName.value || null
-)
-const selectedTemplateValidatorCounts = computed(() => {
-  const validators = selectedTemplate.value?.validators
-  return {
-    examination: Array.isArray(validators?.examinationValidators)
-      ? validators.examinationValidators.length
-      : 0,
-    findings: Array.isArray(validators?.findingsValidators)
-      ? validators.findingsValidators.length
-      : 0
-  }
-})
 
 const captureSections = computed<ReportTemplateSectionBlock[]>(() => {
   const catalogDefinitions: ReportTemplateFinding[] = catalogFindings.value.map((finding) => ({

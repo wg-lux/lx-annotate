@@ -388,9 +388,11 @@ def _job_overview_fields(
 
 
 def _payload_repair_hint(error: str) -> str:
-    if error.removeprefix("Hub transfer configuration or payload rejected: ") == (
-        "Verified frame provenance is unavailable or inconsistent for this recording."
-    ):
+    error = error.removeprefix("Hub transfer configuration or payload rejected: ")
+    if error in {
+        "Verified frame provenance is unavailable or inconsistent for this recording.",
+        "Frame provenance must start at the transferred recording.",
+    }:
         error = "Actual frame provenance is unavailable for this recording"
     reasons = {
         "SensitiveMeta with patient_hash and examination_hash is required for hub transfer.": (
@@ -406,14 +408,14 @@ def _payload_repair_hint(error: str) -> str:
             "metadata review before retrying this transfer."
         ),
         "Actual frame provenance is unavailable for this recording": (
-            "Verified frame provenance is missing. An administrator must restore "
-            "authenticated provenance or reprocess the retained source and repeat "
-            "validation before retrying. Retrying alone cannot repair this recording."
+            "Frame provenance is missing or does not match the recording. Use "
+            "Frame-Herkunft reparieren to verify the media and explicitly acknowledge "
+            "an unresolved frame mapping. Electrical-data matching remains unavailable. "
+            "Then retry the existing transfer; all other export checks still apply. "
+            "Retrying alone cannot repair this recording."
         ),
     }
-    return reasons.get(
-        error.removeprefix("Hub transfer configuration or payload rejected: "), ""
-    )
+    return reasons.get(error, "")
 
 
 def _operator_failure_detail(job: OutboundHubTransferJob | None) -> str:

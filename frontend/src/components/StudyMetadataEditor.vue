@@ -152,13 +152,7 @@
             <option value="examination">Untersuchung</option>
           </select></label
         >
-        <label
-          >Terminologiename
-          <input
-            v-model="concept.name"
-            class="form-control concept-input"
-            required
-        /></label>
+        <StudyConceptSearch v-model="criterion.concepts[conceptIndex]" />
         <button
           type="button"
           class="btn btn-link"
@@ -190,13 +184,16 @@
       Kriterium hinzufügen
     </button>
     <StudyAnalysisEditor v-model="analyses" />
+    <StudyLabelPresentationEditor v-model="model.labelPresentation" />
   </fieldset>
 </template>
 
 <script setup lang="ts">
 import { computed } from 'vue'
 import StudyTerminologySelect from '@/components/StudyTerminologySelect.vue'
+import StudyConceptSearch from '@/components/StudyConceptSearch.vue'
 import StudyAnalysisEditor from '@/components/StudyAnalysisEditor.vue'
+import StudyLabelPresentationEditor from '@/components/StudyLabelPresentationEditor.vue'
 import type { StudyMetadata } from '@/api/studyCohortApi'
 
 const model = defineModel<StudyMetadata>({ required: true })

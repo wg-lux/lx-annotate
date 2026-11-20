@@ -1700,6 +1700,23 @@ export type paths = {
         patch?: never;
         trace?: never;
     };
+    "/endoreg-api/media/videos/labels/catalog/": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** @description Reload current label presentation for an optional owned study cohort. */
+        get: operations["media_videos_labels_catalog_retrieve"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/endoreg-api/media/videos/labels/list/": {
         parameters: {
             query?: never;
@@ -6352,6 +6369,46 @@ export type components = {
              */
             record_type: "single_categorical_value_distribution";
         };
+        /** StudyAnnotationLabel */
+        StudyAnnotationLabel: {
+            /**
+             * Color
+             * @default null
+             */
+            color: string | null;
+            /**
+             * Display Name
+             * @default null
+             */
+            display_name: string | null;
+            /** Id */
+            id: number;
+            /** Name */
+            name: string;
+        };
+        /** StudyAnnotationLabelCatalog */
+        StudyAnnotationLabelCatalog: {
+            /** Labels */
+            labels: components["schemas"]["StudyAnnotationLabel"][];
+            /** Locked */
+            locked: boolean;
+            /** Scopes */
+            scopes: components["schemas"]["StudyLabelScope"][];
+            /**
+             * Study Cohort Id
+             * @default null
+             */
+            study_cohort_id: number | null;
+        };
+        /** StudyLabelScope */
+        StudyLabelScope: {
+            /** Display Name */
+            display_name: string;
+            /** Labels */
+            labels?: string[];
+            /** Name */
+            name: string;
+        };
         /** TagReference */
         TagReference: {
             /** Name */
@@ -8762,6 +8819,27 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+        };
+    };
+    media_videos_labels_catalog_retrieve: {
+        parameters: {
+            query?: {
+                study_cohort_id?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["StudyAnnotationLabelCatalog"];
+                };
             };
         };
     };

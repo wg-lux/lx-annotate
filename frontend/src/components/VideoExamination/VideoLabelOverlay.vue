@@ -24,7 +24,7 @@
           :class="{ active: label.name === selectedLabel }"
           @click="emit('select', label.name)"
         >
-          {{ getTranslationForLabel(label.name) }}
+          {{ getTranslationForLabel(label.name, label.displayName) }}
         </button>
       </div>
     </div>
@@ -34,7 +34,7 @@
 <script setup lang="ts">
 import { getTranslationForLabel } from '@/utils/videoUtils'
 
-defineProps<{ labels: readonly { id: number; name: string }[]; selectedLabel: string }>()
+defineProps<{ labels: readonly { id: number; name: string; displayName?: string | null }[]; selectedLabel: string }>()
 const emit = defineEmits<{ close: []; select: [name: string] }>()
 </script>
 

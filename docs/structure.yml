@@ -24,6 +24,8 @@ dependencies:
   external: ["Sphinx","MyST"]
 submodules: []
 contracts:
+  - name: "study annotation label configuration"
+    doc: "guides/study-label-configuration.md"
   - name: "watcher scan and measurement contract"
     doc: "guides/watcher-scans.md"
   - name: "clinical boundaries"

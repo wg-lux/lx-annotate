@@ -276,6 +276,36 @@ describe('annotationQueue store', () => {
     })
   })
 
+  it('sends explicit study context and invalidates the task query identity when it changes', async () => {
+    hoisted.get.mockResolvedValue({ data: { tasks: [buildTask(101)] } })
+    const store = useAnnotationQueueStore()
+    store.setSelectedLabelGroupId('3')
+    const unscoped = store.taskQuerySignature
+    store.studyCohortId = 7
+    expect(store.taskQuerySignature).not.toBe(unscoped)
+    await store.fetchBatch(1)
+    expectLastTaskRequestParams({ study_cohort_id: 7 })
+    store.studyCohortId = null
+    store.clearQueue()
+    await store.fetchBatch(1)
+    expect(hoisted.get.mock.calls.at(-1)?.[1]?.params).not.toHaveProperty('study_cohort_id')
+  })
+
+  it('uses the locked study instead of an unrelated legacy label group', async () => {
+    hoisted.get.mockResolvedValue({ data: { tasks: [buildTask(101)] } })
+    const store = useAnnotationQueueStore()
+    store.setSelectedLabelGroupId('3')
+    store.studyCohortId = 7
+    store.studyLabelsLocked = true
+    await store.fetchBatch(1)
+    expectLastTaskRequestParams({ study_cohort_id: 7 })
+    expect(hoisted.get.mock.calls.at(-1)?.[1]?.params).not.toHaveProperty('label_group_id')
+    store.studyLabelsLocked = false
+    store.clearQueue()
+    await store.fetchBatch(1)
+    expectLastTaskRequestParams({ study_cohort_id: 7, label_group_id: '3' })
+  })
+
   it('hydrates the primary annotation dataset by stable id', async () => {
     hoisted.get.mockResolvedValueOnce({ data: { tasks: [buildTask(101)] } })
 

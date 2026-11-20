@@ -601,27 +601,13 @@ describe('FindingsCapturePage runtime draft flow', () => {
     expect(hoisted.flowRef.current.setTemplateSelection).not.toHaveBeenCalled()
   })
 
-  it('delegates inline template changes to the reporting shell workflow', async () => {
-    const wrapper = mountPage()
-    await flushPromises()
-    hoisted.flowRef.current.setTemplateSelection.mockClear()
-    hoisted.templateControls.selectTemplateByName.mockClear()
-
-    const select = wrapper.get('#findings-template-select')
-    await select.trigger('change')
-
-    expect(hoisted.selectTemplate).toHaveBeenCalledWith('star_upper_gi_main', select.element)
-    expect(hoisted.flowRef.current.setTemplateSelection).not.toHaveBeenCalled()
-    expect(hoisted.templateControls.selectTemplateByName).not.toHaveBeenCalled()
-  })
-
-  it('renders the active knowledge-base module as read-only context', async () => {
+  it('leaves template and context selection to the reporting shell', async () => {
     const wrapper = mountPage()
     await flushPromises()
 
-    const moduleInput = wrapper.find('input[value="report_template_examples"]')
-    expect(moduleInput.exists()).toBe(true)
-    expect(moduleInput.attributes()).toHaveProperty('readonly')
+    expect(wrapper.find('#findings-template-select').exists()).toBe(false)
+    expect(wrapper.find('input[value="report_template_examples"]').exists()).toBe(false)
+    expect(wrapper.text()).not.toContain('Templates für Untersuchung laden')
   })
 
   it('updates classification values on the local draft and validates them', async () => {
@@ -637,9 +623,9 @@ describe('FindingsCapturePage runtime draft flow', () => {
     await flushPromises()
 
     const selects = wrapper.findAll('select')
-    expect(selects.length).toBeGreaterThan(1)
+    expect(selects.length).toBeGreaterThan(0)
 
-    await selects[1].setValue('size_mm')
+    await selects[0].setValue('size_mm')
     await flushPromises()
 
     expect(hoisted.flowRef.current.updateClassificationValue).toHaveBeenCalledWith({
@@ -791,7 +777,7 @@ describe('FindingsCapturePage runtime draft flow', () => {
     const wrapper = mountPage()
     await flushPromises()
 
-    await wrapper.findAll('select')[1].setValue('size_mm')
+    await wrapper.findAll('select')[0].setValue('size_mm')
     await flushPromises()
 
     const descriptorInput = wrapper.get('input[type="number"]')
@@ -803,9 +789,6 @@ describe('FindingsCapturePage runtime draft flow', () => {
     expect(
       classification.get('[data-concept-kind="descriptor"]').find('input[type="number"]').exists()
     ).toBe(true)
-    expect(wrapper.get('input[data-concept-kind="examination"]').attributes()).toHaveProperty(
-      'readonly'
-    )
     await descriptorInput.setValue('12')
     await flushPromises()
 
@@ -835,7 +818,7 @@ describe('FindingsCapturePage runtime draft flow', () => {
     const wrapper = mountPage()
     await flushPromises()
 
-    await wrapper.findAll('select')[3].setValue('medication_administration_time_recorded')
+    await wrapper.findAll('select')[2].setValue('medication_administration_time_recorded')
     await flushPromises()
 
     const descriptorInput = wrapper.get('.runtime-finding-instance input[type="text"]')

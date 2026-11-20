@@ -5,7 +5,7 @@
       :key="provenanceRepairVideoId"
       :video-id="provenanceRepairVideoId"
       @close="provenanceRepairVideoId = null"
-      @repaired="refreshOverview"
+      @repaired="provenanceRecovered"
     />
     <div class="card">
       <div
@@ -1180,14 +1180,27 @@ const selectedMarkedItems = computed(() =>
     .map((item) => ({ id: item.id, resourceKind: item.resourceKind }))
 )
 
+const provenanceRecovered = async () => {
+  const videoId = provenanceRepairVideoId.value
+  if (videoId === null) return
+  preflights.value[videoId] = undefined
+  recoveryError.value = ''
+  recoveryMessage.value = `Ungeklärte Frame-Zuordnung für Video ${String(videoId)} gespeichert. Übersicht wird aktualisiert; es wurde kein Transfer gestartet.`
+  if (await refreshOverview()) {
+    recoveryMessage.value = `Ungeklärte Frame-Zuordnung für Video ${String(videoId)} gespeichert. Prüfen Sie die aktualisierte Zeile und wählen Sie bei einem fehlgeschlagenen Transfer „Erneut versuchen“. Die übrigen Exportprüfungen und die Aufbewahrungsregel des bestehenden Transfers gelten weiterhin. Die Wiederherstellung hat keine lokalen Dateien entfernt.`
+  }
+}
+
 const refreshOverview = async () => {
   try {
     const queryTarget = hubExportStore.hubNodes.length === 1 ? selectedTargetNodeKey.value : null
     const data = await hubExportStore.fetchOverview(queryTarget)
     selectedTargetNodeKey.value = data.selectedTargetNodeKey
     preflights.value = {}
+    return true
   } catch {
     // The store retains the status message so the page can inform the user.
+    return false
   }
 }
 

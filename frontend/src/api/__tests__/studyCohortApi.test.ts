@@ -3,6 +3,7 @@ import {
   fetchStudyCohorts,
   fetchStudyDefinition,
   fetchStudyStatistics,
+  emptyStudyMetadata,
   linkDatasetStudyCohort,
   previewStudyCohort,
   saveStudyCohort
@@ -145,5 +146,39 @@ describe('saved cohort API', () => {
     expect(sent.study_metadata.classification_text_extraction).toEqual([
       { ...rule, classification: 'paris', choice: 'ip' }
     ])
+  })
+
+  it('preserves ordered label configuration and explicit removal without adding legacy defaults', async () => {
+    const metadata = emptyStudyMetadata()
+    await saveStudyCohort({ ...definition, studyMetadata: metadata }, 3)
+    const original = axios.put.mock.calls[0][1] as { study_metadata: Record<string, unknown> }
+    expect(original.study_metadata).not.toHaveProperty('label_presentation')
+
+    metadata.labelPresentation = {
+      locked: true,
+      labels: [
+        { name: 'low_quality', displayName: 'Low quality', color: '#123456' },
+        { name: 'polyp', displayName: null, color: null }
+      ],
+      scopes: [
+        { name: 'experienced', displayName: 'Experienced', labels: ['polyp', 'low_quality'] }
+      ]
+    }
+    await saveStudyCohort({ ...definition, studyMetadata: metadata }, 3)
+    const configured = axios.put.mock.calls[1][1] as { study_metadata: Record<string, unknown> }
+    expect(configured.study_metadata.label_presentation).toEqual({
+      locked: true,
+      labels: [
+        { name: 'low_quality', display_name: 'Low quality', color: '#123456' },
+        { name: 'polyp', display_name: null, color: null }
+      ],
+      scopes: [
+        { name: 'experienced', display_name: 'Experienced', labels: ['polyp', 'low_quality'] }
+      ]
+    })
+    metadata.labelPresentation = null
+    await saveStudyCohort({ ...definition, studyMetadata: metadata }, 3)
+    const removed = axios.put.mock.calls[2][1] as { study_metadata: Record<string, unknown> }
+    expect(removed.study_metadata.label_presentation).toBeNull()
   })
 })

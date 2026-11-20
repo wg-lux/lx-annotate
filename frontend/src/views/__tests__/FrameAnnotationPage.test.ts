@@ -9,6 +9,7 @@ import type {
   FrameFileType
 } from '@/stores/annotationQueue'
 import FrameAnnotation from '../FrameAnnotation.vue'
+import AnnotationLabelSelector from '@/components/AnnotationLabelSelector.vue'
 
 enableAutoUnmount(afterEach)
 
@@ -219,6 +220,7 @@ function mountFrameAnnotation() {
   return mount(FrameAnnotation, {
     global: {
       stubs: {
+        AnnotationLabelSelector: true,
         RouterLink: {
           props: ['to'],
           template: '<a :data-to="typeof to === \'string\' ? to : JSON.stringify(to)"><slot /></a>'
@@ -419,6 +421,121 @@ describe('FrameAnnotation route', () => {
     })
     expect(hoisted.queueStore.popNextTask).toHaveBeenCalledTimes(2)
     expect(wrapper.text()).toContain('Keine Annotationsaufgaben verfügbar.')
+  })
+
+  it('renders study display names but writes original task IDs and preserves historical labels', async () => {
+    hoisted.post.mockResolvedValue({ data: { ok: true } })
+    const wrapper = mountFrameAnnotation()
+    await flushPromises()
+    await markFrameLoaded(wrapper)
+    wrapper.findComponent(AnnotationLabelSelector).vm.$emit('catalog', {
+      studyCohortId: 7, locked: true,
+      labels: [{ id: 999, name: 'Polyp', displayName: 'Lesion', color: '#123456' }], scopes: []
+    })
+    await flushPromises()
+    expect(wrapper.get('[data-test="historical-label"]').text()).toContain('Bleeding')
+    expect(wrapper.get('.label-grid').text()).toContain('Lesion')
+    await wrapper.get('button.btn-success').trigger('click')
+    await flushPromises()
+    expect(requireLastPostCall().payload).toMatchObject({ studyCohortId: 7, annotations: [{ labelId: 11, value: true }] })
+    expect(requireLastPostCall().payload.annotations).toHaveLength(1)
+  })
+
+  it('reloads the same study without replacing the current task when its target leaves the whitelist', async () => {
+    const wrapper = mountFrameAnnotation()
+    await flushPromises()
+    const selector = wrapper.findComponent(AnnotationLabelSelector)
+    selector.vm.$emit('catalog', {
+      studyCohortId: 7, locked: true,
+      labels: [{ id: 11, name: 'Polyp', displayName: 'Lesion', color: null }], scopes: []
+    })
+    await flushPromises()
+    const loads = hoisted.queueStore.popNextTask.mock.calls.length
+    hoisted.queueStore.setTargetLabelName.mockImplementation((name: string) => {
+      hoisted.queueStore.targetLabelName = name
+      hoisted.queueStore.taskQuerySignature = `target:${name}`
+    })
+    selector.vm.$emit('catalog', {
+      studyCohortId: 7, locked: true,
+      labels: [{ id: 12, name: 'Bleeding', displayName: 'Blood', color: null }], scopes: []
+    })
+    await flushPromises()
+    expect(hoisted.queueStore.targetLabelName).toBe('')
+    expect(hoisted.queueStore.popNextTask).toHaveBeenCalledTimes(loads)
+    expect(wrapper.get('.label-grid').text()).toContain('Blood')
+  })
+
+  it('uses configured locked-study labels even when the old label group is disjoint', async () => {
+    hoisted.post.mockResolvedValue({ data: { ok: true } })
+    const wrapper = mountFrameAnnotation()
+    await flushPromises()
+    await markFrameLoaded(wrapper)
+    wrapper.findComponent(AnnotationLabelSelector).vm.$emit('catalog', {
+      studyCohortId: 7, locked: true,
+      labels: [{ id: 20, name: 'water_jet', displayName: 'Water jet', color: null }], scopes: []
+    })
+    await flushPromises()
+    expect(wrapper.get('.label-grid').text()).toContain('Water jet')
+    expect(wrapper.get('#label-group-id').attributes('disabled')).toBeDefined()
+    expect(wrapper.get('#target-label-name').text()).toContain('Water jet')
+    await wrapper.get('#frame-label-20').setValue(true)
+    await wrapper.get('button.btn-success').trigger('click')
+    await flushPromises()
+    expect(requireLastPostCall().payload).toMatchObject({ studyCohortId: 7, annotations: [{ labelId: 20, value: true }] })
+  })
+
+  it('never submits unseen label IDs or false annotations outside the selected expertise scope', async () => {
+    hoisted.post.mockResolvedValue({ data: { ok: true } })
+    const wrapper = mountFrameAnnotation()
+    await flushPromises()
+    await markFrameLoaded(wrapper)
+    const selector = wrapper.findComponent(AnnotationLabelSelector)
+    selector.vm.$emit('catalog', {
+      studyCohortId: 7, locked: true,
+      labels: [{ id: 11, name: 'Polyp', displayName: 'Lesion', color: null }, { id: 12, name: 'Bleeding', displayName: 'Blood', color: null }],
+      scopes: [{ name: 'expert', displayName: 'Expert', labels: ['Bleeding'] }]
+    })
+    await flushPromises()
+    selector.vm.$emit('update:scope', 'expert')
+    await flushPromises()
+    expect(wrapper.find('#frame-label-11').exists()).toBe(false)
+    await wrapper.get('#frame-label-12').setValue(true)
+    await wrapper.get('button.btn-success').trigger('click')
+    await flushPromises()
+    expect(requireLastPostCall().payload.annotations).toEqual([
+      expect.objectContaining({ labelId: 12, value: true })
+    ])
+  })
+
+  it('clears an incompatible study target when returning to the legacy unscoped group', async () => {
+    const wrapper = mountFrameAnnotation()
+    await flushPromises()
+    const selector = wrapper.findComponent(AnnotationLabelSelector)
+    selector.vm.$emit('catalog', {
+      studyCohortId: 7, locked: true,
+      labels: [{ id: 20, name: 'water_jet', displayName: 'Water jet', color: null }], scopes: []
+    })
+    await flushPromises()
+    hoisted.queueStore.setTargetLabelName('water_jet')
+    selector.vm.$emit('catalog', null)
+    await flushPromises()
+    expect(hoisted.queueStore.targetLabelName).toBe('')
+    expect(wrapper.get('#label-group-id').attributes('disabled')).toBeUndefined()
+    expect(wrapper.get('#target-label-name').text()).not.toContain('Water jet')
+  })
+
+  it('keeps the screen usable but refuses an empty locked label selection', async () => {
+    const wrapper = mountFrameAnnotation()
+    await flushPromises()
+    await markFrameLoaded(wrapper)
+    wrapper.findComponent(AnnotationLabelSelector).vm.$emit('catalog', {
+      studyCohortId: 7, locked: true, labels: [], scopes: []
+    })
+    await flushPromises()
+    await wrapper.get('button.btn-success').trigger('click')
+    expect(hoisted.post).not.toHaveBeenCalled()
+    expect(wrapper.text()).toContain('aktuelle Label-Auswahl sind keine Labels verfügbar')
+    expect(wrapper.find('[data-test="frame-id-badge"]').exists()).toBe(true)
   })
 
   it('keeps the task open and allows retry after an explicitly uncommitted retryable write', async () => {

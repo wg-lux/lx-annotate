@@ -4,7 +4,8 @@ import axiosInstance, { r } from '../api/axiosInstance'
 import { MediaManagementAPI } from '@/api/mediaManagement'
 import { AxiosError, type AxiosRequestConfig, type AxiosResponse } from 'axios'
 import { buildVideoStreamUrl } from '@/utils/mediaUrls'
-import { formatTime, getTranslationForLabel, getColorForLabel } from '@/utils/videoUtils'
+import { formatTime, getTranslationForLabel as defaultLabelName, getColorForLabel as defaultLabelColor } from '@/utils/videoUtils'
+import type { AnnotationLabelCatalog } from '@/api/annotationLabelsApi'
 import { useAnonymizationStore, type FileItem } from './anonymizationStore'
 import { useToastStore } from './toastStore'
 import { endpoints } from '@/types/api/endpoints'
@@ -250,6 +251,7 @@ export interface VideoMeta {
 export interface LabelMeta {
   id: number
   name: string
+  displayName?: string | null
   color?: string
 }
 
@@ -755,6 +757,20 @@ export const useVideoStore = defineStore('video', () => {
   const videoUrl = ref<string>('')
   const segmentsByLabel = reactive<Record<string, Segment[]>>({ ...defaultSegments })
   const videoList = ref<VideoList>({ videos: [], labels: [] })
+  const annotationLabelCatalog = ref<AnnotationLabelCatalog | null>(null)
+  const studyCohortId = computed(() => annotationLabelCatalog.value?.studyCohortId ?? null)
+  const labelPresentation = computed(() => new Map(
+    (annotationLabelCatalog.value?.labels ?? videoList.value.labels).map((label) => [label.name, label])
+  ))
+  function getTranslationForLabel(name: string): string {
+    return defaultLabelName(name, labelPresentation.value.get(name)?.displayName)
+  }
+  function getColorForLabel(name: string): string {
+    return labelPresentation.value.get(name)?.color || defaultLabelColor(name)
+  }
+  function setAnnotationLabelCatalog(catalog: AnnotationLabelCatalog | null): void {
+    annotationLabelCatalog.value = catalog
+  }
   const predictionModels = ref<PredictionModelMeta[]>([])
   const defaultHuggingfaceModelId = ref<string>('wg-lux/colo_segmentation_RegNetX800MF_base')
   const defaultPredictionLabelsetName = ref<string>('multilabel_classification_colonoscopy_default')
@@ -765,6 +781,7 @@ export const useVideoStore = defineStore('video', () => {
   const segmentAiDatasetId = ref<string | null>(null)
   const _fetchToken = ref<number>(0)
   let labelsLoaded = false
+  let labelsRequest: Promise<LabelMeta[]> | null = null
   const draftSegment = ref<DraftSegment | null>(null)
   const pendingDraftIds = reactive(new Set<number>())
   const draftCommits = new Map<number, Promise<Segment | null>>()
@@ -786,12 +803,10 @@ export const useVideoStore = defineStore('video', () => {
   function withSelectedAiDataset<T extends Record<string, unknown>>(
     payload: T
   ): T & { aiDatasetId?: number } {
-    if ('aiDatasetId' in payload || 'ai_dataset_id' in payload) {
-      return payload
-    }
     return {
       ...payload,
-      ...selectedAiDatasetPayload()
+      ...('aiDatasetId' in payload || 'ai_dataset_id' in payload ? {} : selectedAiDatasetPayload()),
+      ...(studyCohortId.value === null ? {} : { studyCohortId: studyCohortId.value })
     }
   }
 
@@ -835,7 +850,9 @@ export const useVideoStore = defineStore('video', () => {
 
   const segments = computed<Segment[]>(() => currentVideo.value?.segments || [])
 
-  const labels = computed<LabelMeta[]>(() => videoList.value.labels)
+  const labels = computed<LabelMeta[]>(() => annotationLabelCatalog.value
+    ? annotationLabelCatalog.value.labels.map((label) => ({ ...label, color: label.color ?? undefined }))
+    : videoList.value.labels)
 
   // ✅ NEW: Fast lookup table für Label-Namen zu IDs (wird nur einmal berechnet)
   // maps 'polyp' → 3  |  'blood' → 7 ...
@@ -1195,7 +1212,14 @@ export const useVideoStore = defineStore('video', () => {
    */
   // assuming: interface LabelMeta { id: number; name: string; color: string }
 
-  async function fetchLabels(): Promise<LabelMeta[]> {
+  function fetchLabels(): Promise<LabelMeta[]> {
+    labelsRequest ??= loadLabels().finally(() => {
+      labelsRequest = null
+    })
+    return labelsRequest
+  }
+
+  async function loadLabels(): Promise<LabelMeta[]> {
     logger.debug('labels.fetch-started')
     try {
       // 🔹 NEW: use media/labels/ instead of deprecated videos/
@@ -1210,7 +1234,8 @@ export const useVideoStore = defineStore('video', () => {
         return {
           id: Number(label.id),
           name,
-          color: typeof label.color === 'string' ? label.color : getColorForLabel(name)
+          ...(readStringField(label, 'displayName', 'display_name') ? { displayName: readStringField(label, 'displayName', 'display_name') } : {}),
+          color: typeof label.color === 'string' ? label.color : defaultLabelColor(name)
         }
       })
 
@@ -2615,6 +2640,8 @@ export const useVideoStore = defineStore('video', () => {
     assignUserToVideo,
     hasRawVideoFileFn,
     setSegmentAiDatasetId,
+    studyCohortId,
+    setAnnotationLabelCatalog,
 
     // Backend calls this on save
     persistDirtySegments,

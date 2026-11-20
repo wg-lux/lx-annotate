@@ -141,7 +141,26 @@ export interface StudyClassificationTextRule {
   pattern: Record<string, unknown>[]
 }
 
+export interface StudyLabelAppearance {
+  name: string
+  displayName: string | null
+  color: string | null
+}
+
+export interface StudyLabelScope {
+  name: string
+  displayName: string
+  labels: string[]
+}
+
+export interface StudyLabelPresentation {
+  locked: boolean
+  labels: StudyLabelAppearance[]
+  scopes: StudyLabelScope[]
+}
+
 export interface StudyMetadata {
+  labelPresentation?: StudyLabelPresentation | null
   analysisDefinitions?: StudyAnalysisDefinition[]
   textExtraction?: StudyFindingTextRule[]
   classificationTextExtraction?: StudyClassificationTextRule[]
@@ -162,6 +181,26 @@ export function emptyStudyMetadata(): StudyMetadata {
 
 function metadataPayload(metadata: StudyMetadata) {
   return {
+    ...(metadata.labelPresentation !== undefined
+      ? {
+          label_presentation:
+            metadata.labelPresentation === null
+              ? null
+              : {
+                  locked: metadata.labelPresentation.locked,
+                  labels: metadata.labelPresentation.labels.map((label) => ({
+                    name: label.name,
+                    display_name: label.displayName,
+                    color: label.color
+                  })),
+                  scopes: metadata.labelPresentation.scopes.map((scope) => ({
+                    name: scope.name,
+                    display_name: scope.displayName,
+                    labels: scope.labels
+                  }))
+                }
+        }
+      : {}),
     ...(metadata.analysisDefinitions ? { analysis_definitions: metadata.analysisDefinitions } : {}),
     // Saving from the page must not silently drop rules authored in the study YAML.
     ...(metadata.textExtraction ? { text_extraction: metadata.textExtraction } : {}),
