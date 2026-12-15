@@ -87,6 +87,28 @@ installed tree as the service user before copying it into the served directory.
 
 ## Regression Tests
 
+### Disposable web pod preparation
+
+`python -m django prepare_web_assets` populates `DJANGO_STATIC_ROOT` from the
+verified installed wheel before starting a containerized web service. Give
+each web pod a separate writable static volume and mount it read-only in its
+Nginx sidecar. Do not point it at the package source or a shared mutable static
+tree used by another release.
+
+The command uses Django's collector with the packaged release as its source,
+copies only the validated `.vite/manifest.json` through the atomic filesystem
+wrapper, and validates the served tree. Other hidden files stay excluded.
+Missing assets, overlapping paths and failed writes abort startup. It does not
+build assets, fetch a release, migrate the database, or change media storage.
+It must be included in the selected container artifact; older images cannot
+use the corresponding LuxNix web-pod startup command.
+
+```bash
+.devenv/state/venv/bin/python -m pytest -q tests/system/test_prepare_web_assets.py
+```
+
+### Packaged asset verification
+
 Run the dependency-free checker and packaging tests, as CI does:
 
 ```bash

@@ -33,7 +33,7 @@ let
         extra
       ];
     }).config;
-  configured = evaluate { };
+  configured = evaluate { services.lx-annotate.loadBaseData.enable = true; };
   app = configured.services.lx-annotate;
   backgroundUnits = [
     "lx-annotate-celery-worker"
@@ -76,6 +76,28 @@ in
         assert
           configured.systemd.services.lx-annotate-idle-video-transcode.serviceConfig.CPUSchedulingPolicy
           == "idle";
+        "${pkgs.coreutils}/bin/true";
+    }
+    {
+      name = "catalogue-reconciliation-is-on-demand";
+      type = "script";
+      script =
+        let
+          services = configured.systemd.services;
+          loader = "lx-annotate-load-base-data.service";
+          migration = "lx-annotate-migrate.service";
+        in
+        assert services.lx-annotate-load-base-data.wantedBy == [ ];
+        assert builtins.elem migration services.lx-annotate-load-base-data.requires;
+        assert builtins.all (
+          name: let service = services.${name}; in
+          !(builtins.elem loader (service.after ++ service.requires ++ service.wants))
+        ) ([ "lx-annotate" ] ++ backgroundUnits);
+        assert builtins.all (name: builtins.elem migration services.${name}.requires) [
+          "lx-annotate"
+          "lx-annotate-celery-worker"
+          app.fileWatcher.unitName
+        ];
         "${pkgs.coreutils}/bin/true";
     }
     {

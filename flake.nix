@@ -56,85 +56,124 @@
           workspaceRoot = ./.;
         };
 
-        pyprojectHacks = pkgs.callPackage pyproject-nix.build.hacks { };
+        cpuWheels = (import ./nix/cpu-wheels.nix).${system};
 
         uvOverlay = workspace.mkPyprojectOverlay {
           sourcePreference = "wheel";
         };
 
-        pythonSet =
+        mkPythonSet =
+          cuda:
           (pkgs.callPackage pyproject-nix.build.packages {
             python = pkgs.python312;
           }).overrideScope
             (
-              pkgs.lib.composeManyExtensions [
-                pyproject-build-systems.overlays.wheel
-                uvOverlay
-                (
-                  final: prev:
-                  let
-                    setuptoolsBackedPackages = [
-                      "antlr4-python3-runtime"
-                      "bibtexparser"
-                      "connection-pool"
-                      "docopt"
-                      "encodec"
-                      "ffprobe"
-                      "googlemaps"
-                      "langdetect"
-                      "ordereddict"
-                      "pptree"
-                      "py-ubjson"
-                      "python-environ"
-                      "sops"
-                      "sqlitedict"
-                      "tesseract"
-                      "wikipedia-api"
-                    ];
-                    withSetuptools =
-                      pkg:
-                      pkg.overrideAttrs (old: {
-                        nativeBuildInputs = (old.nativeBuildInputs or [ ]) ++ [ final.setuptools ];
+              pkgs.lib.composeManyExtensions (
+                [
+                  pyproject-build-systems.overlays.wheel
+                  uvOverlay
+                  (
+                    final: prev:
+                    let
+                      setuptoolsBackedPackages = [
+                        "antlr4-python3-runtime"
+                        "bibtexparser"
+                        "connection-pool"
+                        "docopt"
+                        "encodec"
+                        "ffprobe"
+                        "googlemaps"
+                        "langdetect"
+                        "ordereddict"
+                        "pptree"
+                        "py-ubjson"
+                        "python-environ"
+                        "sops"
+                        "sqlitedict"
+                        "tesseract"
+                        "wikipedia-api"
+                      ];
+                      withSetuptools =
+                        pkg:
+                        pkg.overrideAttrs (old: {
+                          nativeBuildInputs = (old.nativeBuildInputs or [ ]) ++ [ final.setuptools ];
+                        });
+                      withCpuWheel =
+                        name: package:
+                        package.overrideAttrs (old: {
+                          src =
+                            if cuda then
+                              old.src
+                            else
+                              pkgs.fetchurl (
+                                cpuWheels.${name}
+                                // {
+                                  name = pkgs.lib.replaceStrings [ "%2B" ] [ "+" ] (builtins.baseNameOf cpuWheels.${name}.url);
+                                }
+                              );
+                          buildInputs =
+                            (old.buildInputs or [ ])
+                            ++ pkgs.lib.optionals (name == "torchaudio") [
+                              pkgs.ffmpeg_6-headless
+                              pkgs.sox
+                            ];
+                          # Torio ships alternative plugins for FFmpeg 4, 5 and 6.
+                          # Package the supported FFmpeg 6 plugin with its libraries.
+                          postInstall =
+                            (old.postInstall or "")
+                            + pkgs.lib.optionalString (name == "torchaudio") ''
+                              rm "$out/${pkgs.python312.sitePackages}/torio/lib/"*ffmpeg[45].so
+                            '';
+                          preFixup =
+                            (old.preFixup or "")
+                            +
+                              pkgs.lib.optionalString
+                                (builtins.elem name [
+                                  "torchaudio"
+                                  "torchvision"
+                                ])
+                                ''
+                                  addAutoPatchelfSearchPath "${final.torch}/${pkgs.python312.sitePackages}/torch/lib"
+                                '';
+                        });
+                      cudaWheelDependencyNames = [
+                        "nvidia-cublas-cu12"
+                        "nvidia-cuda-cupti-cu12"
+                        "nvidia-cuda-nvrtc-cu12"
+                        "nvidia-cuda-runtime-cu12"
+                        "nvidia-cudnn-cu12"
+                        "nvidia-cufft-cu12"
+                        "nvidia-curand-cu12"
+                        "nvidia-cusolver-cu12"
+                        "nvidia-cusparse-cu12"
+                        "nvidia-nccl-cu12"
+                        "nvidia-nvjitlink-cu12"
+                        "nvidia-nvtx-cu12"
+                        "triton"
+                      ];
+                      torchWithoutCudaDependencies = prev.torch.overrideAttrs (old: {
+                        passthru = (old.passthru or { }) // {
+                          dependencies = builtins.removeAttrs old.passthru.dependencies cudaWheelDependencyNames;
+                        };
                       });
-                    fromNixpkgs =
-                      nativePackage: pyprojectPackage:
-                      pyprojectHacks.nixpkgsPrebuilt {
-                        from = nativePackage;
-                        prev = pyprojectPackage;
-                      };
-                    cudaWheelDependencyNames = [
-                      "nvidia-cublas-cu12"
-                      "nvidia-cuda-cupti-cu12"
-                      "nvidia-cuda-nvrtc-cu12"
-                      "nvidia-cuda-runtime-cu12"
-                      "nvidia-cudnn-cu12"
-                      "nvidia-cufft-cu12"
-                      "nvidia-curand-cu12"
-                      "nvidia-cusolver-cu12"
-                      "nvidia-cusparse-cu12"
-                      "nvidia-nccl-cu12"
-                      "nvidia-nvjitlink-cu12"
-                      "nvidia-nvtx-cu12"
-                      "triton"
-                    ];
-                    torchWithoutCudaDependencies = prev.torch.overrideAttrs (old: {
-                      passthru = (old.passthru or { }) // {
-                        dependencies = builtins.removeAttrs old.passthru.dependencies cudaWheelDependencyNames;
-                      };
-                    });
-                  in
-                  pkgs.lib.genAttrs setuptoolsBackedPackages (name: withSetuptools prev.${name})
-                  // {
-                    numba = fromNixpkgs pkgs.python312Packages.numba prev.numba;
-                    onnxruntime-gpu = fromNixpkgs pkgs.python312Packages.onnxruntime prev.onnxruntime-gpu;
-                    torch = fromNixpkgs pkgs.python312Packages.torch torchWithoutCudaDependencies;
-                    torchaudio = fromNixpkgs pkgs.python312Packages.torchaudio prev.torchaudio;
-                    torchvision = fromNixpkgs pkgs.python312Packages.torchvision prev.torchvision;
-                  }
-                )
-              ]
+                    in
+                    pkgs.lib.genAttrs setuptoolsBackedPackages (name: withSetuptools prev.${name})
+                    // {
+                      numba = prev.numba.overrideAttrs (old: {
+                        buildInputs = (old.buildInputs or [ ]) ++ [ pkgs.tbb_2021_11 ];
+                      });
+                      onnxruntime-gpu = withCpuWheel "onnxruntime-gpu" prev.onnxruntime-gpu;
+                      torch = withCpuWheel "torch" (if cuda then prev.torch else torchWithoutCudaDependencies);
+                      torchaudio = withCpuWheel "torchaudio" prev.torchaudio;
+                      torchvision = withCpuWheel "torchvision" prev.torchvision;
+                    }
+                  )
+                ]
+                ++ pkgs.lib.optional cuda (import ./nix/gpu-runtime.nix pkgs)
+              )
             );
 
+        pythonSet = mkPythonSet false;
         resolvedUvDeps = pythonSet.resolveVirtualEnv workspace.deps.default;
 
         pythonDeps = builtins.filter (
@@ -162,8 +201,37 @@
         ];
 
         lx-annotate = pkgs.callPackage ./package.nix {
-          inherit runtimeLibs frontend pythonDeps featureProviders;
+          inherit
+            runtimeLibs
+            frontend
+            pythonDeps
+            featureProviders
+            ;
           featureSpecifications = feature-specifications;
+        };
+
+        image = pkgs.callPackage ./nix/image.nix { inherit lx-annotate; };
+        image-check = pkgs.callPackage ./nix/image-check.nix { inherit lx-annotate; };
+        image-release = pkgs.callPackage ./nix/image-release.nix { };
+        cudaPythonSet = mkPythonSet true;
+        cudaPythonDeps = builtins.filter (
+          drv:
+          !(builtins.elem (drv.pname or (pkgs.lib.getName drv)) [
+            "lx-annotate"
+            "lx_annotate"
+          ])
+        ) (cudaPythonSet.resolveVirtualEnv workspace.deps.default);
+        lx-annotate-cuda = lx-annotate.override {
+          pythonDeps = cudaPythonDeps;
+          extraRuntimeLibraryPath = cudaPythonSet.torch.cudaRuntimeLibraryPath;
+        };
+        image-cuda = pkgs.callPackage ./nix/image.nix {
+          lx-annotate = lx-annotate-cuda;
+          profile = "cuda";
+        };
+        image-check-cuda = pkgs.callPackage ./nix/image-check.nix {
+          lx-annotate = lx-annotate-cuda;
+          profile = "cuda";
         };
 
         nixtestSuite = ntlib.mkNixtest {
@@ -179,12 +247,24 @@
         packages = {
           default = lx-annotate;
           inherit frontend feature-specifications lx-annotate;
+          inherit image image-check image-release;
           nixtest = nixtestSuite;
+        }
+        // pkgs.lib.optionalAttrs (system == "x86_64-linux") {
+          inherit lx-annotate-cuda image-cuda image-check-cuda;
         };
 
         apps.default = {
           type = "app";
           program = "${lx-annotate}/bin/lx-annotate-web";
+        };
+        apps.image-release = {
+          type = "app";
+          program = "${image-release}/bin/lx-annotate-image-release";
+        };
+        apps.image-check = {
+          type = "app";
+          program = "${image-check}/bin/lx-annotate-image-check";
         };
 
         checks = {

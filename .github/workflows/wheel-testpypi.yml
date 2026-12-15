@@ -137,6 +137,9 @@ jobs:
           command -v redis-server
           uv run --no-sync pytest -q -s tests/system/test_production_celery_redis_recovery.py
 
+      - name: Install the Rust WebAssembly target
+        run: rustup target add wasm32-unknown-unknown
+
       - name: Run frontend tests and static checks
         run: |
           npm --prefix frontend run test:unit -- --run
@@ -237,7 +240,7 @@ jobs:
         if: runner.os == 'Linux'
         run: |
           sudo apt-get update
-          sudo apt-get install -y ffmpeg tesseract-ocr tesseract-ocr-deu libgl1 libglib2.0-0 libxcb1 libmagic1
+          sudo apt-get install -y ffmpeg tesseract-ocr tesseract-ocr-deu libgl1 libglib2.0-0 libxcb1 libmagic1 postgresql
 
       - name: Download distribution artifacts
         uses: actions/download-artifact@v8
@@ -370,6 +373,22 @@ jobs:
                   raise SystemExit(f"unexpected packaged terminology source: {source}")
               if len(source["content_sha256"]) != 64 or "input_dirs" in entry:
                   raise SystemExit(f"unstable packaged terminology registry entry: {entry}")
+
+      - name: Check out hub acceptance tests
+        uses: actions/checkout@v7
+        with:
+          path: hub-acceptance
+          sparse-checkout-cone-mode: false
+          sparse-checkout: /tests/
+
+      - name: Exercise hub transfers against the installed wheel
+        working-directory: hub-acceptance
+        run: |
+          python="$GITHUB_WORKSPACE/.venv-wheel-smoke/bin/python"
+          "$python" -m pip install pytest pytest-django pytest-postgresql
+          "$python" -m pytest -q \
+            tests/hub/test_hub_export_end_to_end.py \
+            tests/hub/test_hub_export_mtls_integration.py
 
   publish-testpypi:
     name: Publish To TestPyPI

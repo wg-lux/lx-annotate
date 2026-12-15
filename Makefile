@@ -28,7 +28,7 @@ endif
 
 .PHONY: help doctor check-tools check-repo ensure-repo-dir ensure-git-repo \
 	setup bootstrap update submodules reset-branch migrate load-base-data static \
-	deploy-prod deploy start-app start-watcher start-export shell django-check \
+	image-release start-app start-watcher start-export shell django-check \
 	test lint frontend-build frontend-build-force frontend-lock-check frontend-npm-deps-hash \
 	backend-server docs-build docs-publish package-migrations \
 	migrate-force verify-vite-artifacts verify-vite-manifest package package-check package-upload
@@ -112,7 +112,7 @@ migrate-force: check-repo check-tools ## Force-apply database migrations and ref
 	@cd "$(REPO_DIR)" && { find . -type f -path '*/migrations/*.py' ! -name '__init__.py' -print0 | sort -z | xargs -0 -r sha256sum; } | sha256sum | awk '{print $$1}' > "$(MIGRATIONS_HASH_FILE)"
 
 load-base-data: check-repo check-tools ## Load baseline application data
-	cd "$(REPO_DIR)" && $(DEVENV_RUN) python manage.py load_base_db_data
+	cd "$(REPO_DIR)" && $(DEVENV_RUN) python manage.py load_base_db_data --module-version 2.0.0
 
 static: check-repo check-tools ## Collect static files
 	cd "$(REPO_DIR)" && $(DEVENV_RUN) python manage.py collectstatic --noinput --clear
@@ -152,11 +152,8 @@ package-check: ## Validate built sdist and wheel metadata
 package-upload: package-check ## Upload built distributions with twine
 	cd "$(REPO_DIR)" && $(DEVENV_RUN) uv run --with twine python -m twine upload dist/* --skip-existing --verbose
 
-deploy-prod: update submodules verify-vite-artifacts migrate load-base-data static ## Update code and prepare prod assets
-	@echo "Production deploy steps completed."
-
-deploy: deploy-prod ## Alias for deploy-prod
-	@true
+image-release: ## Build, load, test and record one immutable Nix image from a clean checkout
+	cd "$(REPO_DIR)" && nix run .\#image-release -- "$(IMAGE_OUTPUT)"
 
 frontend-build: check-repo check-tools ## Build frontend assets only when frontend/src changed
 	@$(MKDIR_P) "$(CACHE_DIR)"
@@ -198,6 +195,16 @@ lint-structure: ## Validate hierarchical context schema and references
 
 test: lint-structure check-repo check-tools ## Run backend tests (pytest)
 	cd "$(REPO_DIR)" && $(DEVENV_RUN) pytest
+
+ENDOREG_CHECKOUT ?= $(HOME)/endoreg-db
+DTYPES_CHECKOUT ?= $(HOME)/lx-data-models
+.PHONY: test-api-checkout
+test-api-checkout: ## Verify frontend contracts against local Endoreg and dtypes sources
+	test -x frontend/node_modules/.bin/openapi-typescript
+	$(DEVENV_RUN) env PYTHONPATH="$(ENDOREG_CHECKOUT):$(DTYPES_CHECKOUT)$${PYTHONPATH:+:$$PYTHONPATH}" \
+		ENDOREG_CHECKOUT="$(ENDOREG_CHECKOUT)" DTYPES_CHECKOUT="$(DTYPES_CHECKOUT)" \
+		python -m pytest -n 0 tests/contracts/test_frontend_backend_api_contract.py \
+		tests/system/test_openapi_type_generation.py
 
 test-real: lint-structure check-repo check-tools ## Run backend tests through devenv print-dev-env and the repo venv
 	cd "$(REPO_DIR)" && ./scripts/run-backend-checks.sh

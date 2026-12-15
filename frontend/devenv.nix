@@ -11,9 +11,11 @@
 
   packages = [
     pkgs.git
+    pkgs.rustc
   ];
 
   env = {
+    LX_TIMELINE_WASM_LINKER = "${pkgs.lld}/bin/wasm-ld";
     LX_ENABLE_BASE_API = "1";
     LX_DTYPES_HOST_MODELS_MODULE = "endoreg_db.integrations.lx_dtypes_host_models";
   };

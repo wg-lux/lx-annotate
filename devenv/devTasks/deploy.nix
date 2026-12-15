@@ -43,7 +43,7 @@ let
       };
       "deploy:load-base-db-data" = {
         after = ["deploy:migrate"];
-        exec = "${pkgs.uv}/bin/uv run python manage.py load_base_db_data";
+        exec = "${pkgs.uv}/bin/uv run python manage.py load_base_db_data --module-version 2.0.0";
       };
       "deploy:collectstatic" = {
         after = ["deploy:load-base-db-data"];
@@ -54,7 +54,7 @@ let
           set -euo pipefail
           devenv tasks run deploy:verify-vite-artifacts
           ${pkgs.uv}/bin/uv run python manage.py migrate
-          ${pkgs.uv}/bin/uv run python manage.py load_base_db_data || true
+          ${pkgs.uv}/bin/uv run python manage.py load_base_db_data --module-version 2.0.0
           ${pkgs.uv}/bin/uv run python manage.py collectstatic --noinput
           echo "Deploy pipeline complete."
         '';

@@ -6,7 +6,7 @@ summary: "Nix development environment modules, services, processes, and task com
 responsibilities:
   - "Pass non-secret center/generation pins; resolve identity bundles only at process launch outside Nix evaluation."
   - "Compose developer dependencies and local process definitions."
-  - "Expose backend, frontend, and environment maintenance tasks."
+  - "Expose backend, frontend, and environment maintenance tasks; base-data setup selects catalogue 2.0.0 and propagates import failures."
 boundaries:
   - "Do not treat developer environment roots as production deployment sources."
 entrypoints:

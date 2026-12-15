@@ -105,7 +105,7 @@ in
         ${verifyViteArtifactsExec}
         ${repoRootSetup}
         ${pkgs.uv}/bin/uv run python manage.py migrate
-        ${pkgs.uv}/bin/uv run python manage.py load_base_db_data || true
+        ${pkgs.uv}/bin/uv run python manage.py load_base_db_data --module-version 2.0.0
         ${pkgs.uv}/bin/uv run python manage.py collectstatic --noinput
         echo "✅ Deploy pipeline complete"
       '';
@@ -212,7 +212,7 @@ in
             ;;
           load-base-data)
             ${repoRootSetup}
-            ${pkgs.uv}/bin/uv run python manage.py load_base_db_data
+            ${pkgs.uv}/bin/uv run python manage.py load_base_db_data --module-version 2.0.0
             ;;
           static)
             ${repoRootSetup}

@@ -5,25 +5,17 @@ different deployment assets in this repository fit together.
 
 ## Overview
 
-`lx-annotate` now separates build-time concerns from runtime concerns.
+The application image workflow is built and tested with Nix. Run
+`nix run .#image-release -- /absolute/durable/new-release` from a clean reviewed
+checkout. It produces an immutable archive and a candidate pin only after image
+acceptance passes. See [the canonical image workflow](../../container/README.md)
+for its prerequisites, evidence and host-migration gates.
 
-- CI builds the frontend with Node.js.
-- CI packages the Django app and built frontend assets into a Python wheel via
-  `hatchling`.
-- Production installs that wheel into a Python virtual environment.
-- Production provides system binaries such as FFmpeg and Tesseract outside the
-  wheel.
+## Existing Production Hosts
 
-This means production no longer needs the full repository checkout, Node.js, or
-the full `devenv` shell just to run the application.
-
-## Preferred Production Path
-
-The preferred production path is wheel-based deployment.
-
-Build artifact:
-
-- `dist/*.whl`
+Current LuxNix hosts still consume wheel pins. Their compatibility procedures
+remain here until the image runtime adapter passes host-level integration tests;
+the image workflow does not automatically convert those hosts.
 
 Runtime layout:
 
@@ -74,19 +66,11 @@ Runtime services:
 
 ## Build Strategy
 
-The GitHub Actions workflow in `.github/workflows/ci-cd.yml` performs
-three deployment-related jobs:
-
-1. Run backend and frontend tests.
-2. Build the Vue frontend into `staticfiles/`.
-3. Build a Python distribution with `python -m build`.
-
-The wheel includes:
-
-- Django application code
-- Django templates
-- built frontend staticfiles
-- Vite manifest output required by Django at runtime
+The image job in `.github/workflows/ci-cd.yml` runs the same Nix release
+command as local verification. It builds the frontend and application together,
+loads and tests the exact image ID, and uploads the archive with its release
+record and JUnit evidence. `.github/workflows/wheel-testpypi.yml` retains wheel
+publication for existing hosts; it is not an alternative image build path.
 
 ## Runtime Strategy
 
@@ -468,9 +452,11 @@ deployment sequence explicit:
 3. `lx-annotate-migrate.service` runs
    `lx-annotate-manage migrate --noinput` with the same generated database
    environment as the application services.
-4. Base-data loading and the master-key check require the migration unit.
-   `lx-annotate.service` requires those successful prerequisites before it
-   accepts traffic. Its application startup then runs the live schema gate.
+4. The master-key check requires the migration unit. Application and intake
+   services start against the migrated schema and verified storage, then the
+   application runs its live schema gate. Base-data reconciliation is an
+   explicit maintenance operation after migrations, with conflicts recorded
+   by its own unit.
 5. `lx-annotate-acceptance.service` is the preferred post-deployment check
    because it exercises Django checks with the generated production
    environment as well as the encrypted-storage and Nginx handoff contracts.

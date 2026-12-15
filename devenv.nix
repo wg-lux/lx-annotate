@@ -240,8 +240,10 @@ in
   packages =
     devenv_utils.buildInputs
     ++ runtimeLibraries
-    ++ runtimeTools;
+    ++ runtimeTools
+    ++ [ pkgs.rustc ];
   env = baseEnv // {
+    LX_TIMELINE_WASM_LINKER = "${pkgs.lld}/bin/wasm-ld";
     UV_PROJECT_ENVIRONMENT = lib.mkForce "${config.devenv.state}/venv";    
     LD_LIBRARY_PATH = runtimeLibraryPath;
     TESSDATA_PREFIX = "${myTesseract}/share/tessdata";

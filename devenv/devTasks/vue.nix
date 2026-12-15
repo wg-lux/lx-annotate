@@ -46,6 +46,7 @@ let
           frontend/package.json \
           frontend/package-lock.json \
           frontend/vite.config.ts \
+          frontend/vite.config.wasm.ts \
           frontend/vite.config.js \
           frontend/vitest.config.ts \
           frontend/tsconfig.app.json \
@@ -82,6 +83,7 @@ let
       "frontend/package.json"
       "frontend/package-lock.json"
       "frontend/vite.config.ts"
+      "frontend/vite.config.wasm.ts"
       "frontend/vite.config.js"
       "frontend/vitest.config.ts"
       "frontend/tsconfig.app.json"

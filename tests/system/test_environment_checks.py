@@ -364,3 +364,13 @@ def test_assert_runtime_checks_pass_fails_closed_on_critical_messages(monkeypatc
 
     with pytest.raises(ImproperlyConfigured, match="schema drift"):
         checks_module.assert_runtime_checks_pass()
+
+
+def test_audit_scan_uses_the_backend_interval_and_maintenance_route(settings):
+    from endoreg_db.config.env import get_celery_audit_ledger_integrity_interval_seconds
+
+    job = settings.CELERY_BEAT_SCHEDULE["audit-ledger-integrity-refresh"]
+    assert job["task"] == "endoreg_db.refresh_audit_ledger_integrity_status"
+    assert job["schedule"] == get_celery_audit_ledger_integrity_interval_seconds()
+    assert job["options"]["expires"] == job["schedule"]
+    assert job["options"]["queue"] == settings.CELERY_MAINTENANCE_QUEUE

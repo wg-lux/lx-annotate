@@ -1,16 +1,9 @@
 from __future__ import annotations
 
 import ast
-import json
-import os
 import re
-import shutil
-import subprocess
-import sys
 import tomllib
 from pathlib import Path
-
-import pytest
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 
@@ -54,6 +47,9 @@ REQUIRED_HOST_ENVIRONMENT_KEYS = frozenset(
         "LX_ANNOTATE_HUB_EXPORT_STALE_AFTER_SECONDS",
         "LX_ANNOTATE_HUB_SOURCE_NODE_SECRET_FILE",
         "LX_ANNOTATE_REMOTE_MACHINES",
+        "LX_DTYPES_STUDY_PUBLICATION_SOURCE_NODE_KEY",
+        "LX_DTYPES_STUDY_PUBLICATION_TARGETS",
+        "LX_STUDY_VOCABULARY_PUBLISHERS",
         "LX_ANNOTATE_MASTER_KEY_FILE",
         "LX_ANNOTATE_MASTER_KEYRING_FILE",
         "DJANGO_IDENTITY_SALT_KEYRING_FILE",
@@ -94,7 +90,9 @@ RESTORED_CONSUMED_ENVIRONMENT_KEYS = frozenset(
         "LX_ANONYMIZER_PATH",
         "LX_DTYPES_KB_REGISTRY",
         "LX_DTYPES_TERMINOLOGY_IMPORT_ROOT",
+        "LX_DTYPES_STUDY_VOCABULARY_PATH",
         "MEDIA_URL",
+        "MODEL_TRAINING_STAGING_ROOT",
         "NGINX_PROTECTED_MEDIA_URL",
         "OLLAMA_BIN",
         "RUN_VIDEO_TESTS",

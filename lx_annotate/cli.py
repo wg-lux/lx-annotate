@@ -87,7 +87,9 @@ def migrate(argv: Sequence[str] | None = None) -> int:
 
 
 def load_base_data(argv: Sequence[str] | None = None) -> int:
-    return manage(["load_base_db_data", *_command_args(argv)])
+    return manage(
+        ["load_base_db_data", "--module-version", "2.0.0", *_command_args(argv)]
+    )
 
 
 def export_frames(argv: Sequence[str] | None = None) -> int:

@@ -21,8 +21,9 @@ from endoreg_db.models import (
     VideoFile,
     VideoState,
 )
-from endoreg_db.models.state.video_segment_validation import (
+from endoreg_db.services.media.state import (
     mark_post_validation_complete,
+    update_media_state,
 )
 from endoreg_db.utils.encryption.encrypted import MAGIC, EncryptedStorage
 from endoreg_db.utils.file_operations import atomic_write_file
@@ -97,12 +98,16 @@ def candidate_inputs(db, tmp_path, monkeypatch):
         )
         dataset.image_annotations.add(annotation)
         mark_post_validation_complete(video)
-        VideoState.objects.filter(pk=video.state.pk).update(
-            anonymization_validated=True,
-            ready_for_export=True,
-            ready_for_export_by=user.username,
-            ready_for_export_at=timezone.now(),
-            processed_file_sha256=digest,
+        video.state.refresh_from_db()
+        update_media_state(
+            video.state,
+            changes=dict(
+                anonymization_validated=True,
+                ready_for_export=True,
+                ready_for_export_by=user.username,
+                ready_for_export_at=timezone.now(),
+                processed_file_sha256=digest,
+            ),
         )
         VideoFile.objects.filter(pk=video.pk).update(processed_video_hash=digest)
         video.refresh_from_db()
@@ -199,8 +204,10 @@ def test_invalid_candidate_never_publishes_manifest(
     elif damage == "timeline":
         Frame.objects.filter(video=video).update(presentation_timestamp=99)
     elif damage == "not_reviewed":
-        VideoState.objects.filter(pk=video.state.pk).update(
-            anonymization_validated=False, ready_for_export=False
+        video.state.refresh_from_db()
+        update_media_state(
+            video.state,
+            changes=dict(anonymization_validated=False, ready_for_export=False),
         )
     elif damage == "label":
         kwargs["label_codes"] = {}

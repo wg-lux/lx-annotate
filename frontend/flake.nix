@@ -26,7 +26,9 @@
         devShells.default = pkgs.mkShell {
           packages = [
             pkgs.nodejs_22
+            pkgs.rustc
           ];
+          LX_TIMELINE_WASM_LINKER = "${pkgs.lld}/bin/wasm-ld";
         };
       }
     );

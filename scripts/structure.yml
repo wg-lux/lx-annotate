@@ -9,6 +9,9 @@ responsibilities:
 boundaries:
   - "Do not bypass application storage wrappers or production acceptance gates."
 entrypoints:
+  - name: "image release"
+    file: "image-release.py"
+    purpose: "Verify archive identity and emit an immutable candidate pin only after image acceptance"
   - name: "context validator"
     file: "lint_structure.py"
     purpose: "Offline manifest graph integrity"

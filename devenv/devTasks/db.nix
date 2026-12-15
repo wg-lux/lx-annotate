@@ -13,7 +13,7 @@
     exec = ''
       set -euo pipefail
       set -a; [ -f .env ] && source .env; set +a
-      ${pkgs.uv}/bin/uv run python manage.py load_base_db_data
+      ${pkgs.uv}/bin/uv run python manage.py load_base_db_data --module-version 2.0.0
     '';
     status = ''
       set -a; [ -f .env ] && source .env; set +a

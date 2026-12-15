@@ -164,6 +164,28 @@ def test_operational_entrypoints_delegate_to_management_commands(
     assert manage_calls == [[management_command, "--example"]]
 
 
+@pytest.mark.parametrize(
+    "arguments",
+    [[], ["--verify"], ["--module-version", "1.0.0", "--reconcile-legacy"]],
+)
+def test_base_data_entrypoint_selects_v2_and_preserves_explicit_arguments(
+    monkeypatch: pytest.MonkeyPatch, arguments: list[str]
+) -> None:
+    from lx_annotate import cli
+
+    manage_calls: list[list[str]] = []
+
+    def record_manage_call(args: Sequence[str]) -> int:
+        manage_calls.append(list(args))
+        return 0
+
+    monkeypatch.setattr(cli, "manage", record_manage_call)
+    assert cli.load_base_data(arguments) == 0
+    assert manage_calls == [
+        ["load_base_db_data", "--module-version", "2.0.0", *arguments]
+    ]
+
+
 def test_manage_exposes_command_to_app_startup_and_restores_argv(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:

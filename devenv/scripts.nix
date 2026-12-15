@@ -46,6 +46,6 @@ in
   # Core utility scripts
 
   deploy-migrate.exec = "${pkgs.uv}/bin/uv run python manage.py migrate";
-  deploy-load-base-db-data.exec = "${pkgs.uv}/bin/uv run python manage.py load_base_db_data";
+  deploy-load-base-db-data.exec = "${pkgs.uv}/bin/uv run python manage.py load_base_db_data --module-version 2.0.0";
   deploy-collectstatic.exec = "${pkgs.uv}/bin/uv run python manage.py collectstatic --noinput";
 }

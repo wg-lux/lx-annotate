@@ -238,7 +238,7 @@ let
         ''
       else
         ''
-          echo "lx-annotate load-base-data failed; continuing after successful migrations." >&2
+          echo "LX-Annotate catalogue reconciliation failed and failOnError is disabled." >&2
           exit 0
         ''
     }
@@ -415,15 +415,11 @@ let
         wantedBy = lib.optionals (workerCfg.mode == "always") [ "multi-user.target" ];
         after =
           [ "lx-dtypes-kb-bootstrap.service" ]
-          ++ lib.optionals cfg.loadBaseData.enable [ "lx-annotate-load-base-data.service" ]
-          ++ lib.optionals (cfg.migrate.enable && !cfg.loadBaseData.enable) [ "lx-annotate-migrate.service" ];
-        wants =
-          [ "lx-dtypes-kb-bootstrap.service" ]
-          ++ lib.optionals cfg.loadBaseData.enable [ "lx-annotate-load-base-data.service" ];
+          ++ lib.optionals cfg.migrate.enable [ "lx-annotate-migrate.service" ];
+        wants = [ "lx-dtypes-kb-bootstrap.service" ];
         requires =
           [ "lx-dtypes-kb-bootstrap.service" ]
-          ++ lib.optionals cfg.loadBaseData.enable [ "lx-annotate-load-base-data.service" ]
-          ++ lib.optionals (cfg.migrate.enable && !cfg.loadBaseData.enable) [ "lx-annotate-migrate.service" ];
+          ++ lib.optionals cfg.migrate.enable [ "lx-annotate-migrate.service" ];
         environment = workerEnvironment;
         serviceConfig = {
           ExecStart = mkCommand ([ "${cfg.package}/bin/lx-annotate-worker" ] ++ workerArgs);
@@ -603,7 +599,7 @@ in
     };
 
     loadBaseData = {
-      enable = lib.mkEnableOption "LX-Annotate base-data loading";
+      enable = lib.mkEnableOption "the on-demand LX-Annotate base-data reconciliation unit";
 
       extraArgs = lib.mkOption {
         type = lib.types.listOf lib.types.str;
@@ -612,8 +608,8 @@ in
 
       failOnError = lib.mkOption {
         type = lib.types.bool;
-        default = false;
-        description = "Fail the unit when load_base_db_data exits non-zero.";
+        default = true;
+        description = "Fail the manual reconciliation unit when load_base_db_data exits non-zero.";
       };
 
       timeoutStartSec = lib.mkOption {
@@ -931,7 +927,6 @@ in
         description = "Strictly provision packaged lx-dtypes knowledge bases";
         before = [
           "lx-annotate-migrate.service"
-          "lx-annotate-load-base-data.service"
           "lx-annotate.service"
         ];
         serviceConfig = {
@@ -946,15 +941,11 @@ in
         description = "Packaged LX-Annotate web service";
         after =
           [ "lx-dtypes-kb-bootstrap.service" ]
-          ++ lib.optionals cfg.loadBaseData.enable [ "lx-annotate-load-base-data.service" ]
-          ++ lib.optionals (cfg.migrate.enable && !cfg.loadBaseData.enable) [ "lx-annotate-migrate.service" ];
-        wants =
-          [ "lx-dtypes-kb-bootstrap.service" ]
-          ++ lib.optionals cfg.loadBaseData.enable [ "lx-annotate-load-base-data.service" ];
+          ++ lib.optionals cfg.migrate.enable [ "lx-annotate-migrate.service" ];
+        wants = [ "lx-dtypes-kb-bootstrap.service" ];
         requires =
           [ "lx-dtypes-kb-bootstrap.service" ]
-          ++ lib.optionals cfg.loadBaseData.enable [ "lx-annotate-load-base-data.service" ]
-          ++ lib.optionals (cfg.migrate.enable && !cfg.loadBaseData.enable) [ "lx-annotate-migrate.service" ];
+          ++ lib.optionals cfg.migrate.enable [ "lx-annotate-migrate.service" ];
         serviceConfig = {
           ExecStart = "${cfg.package}/bin/lx-annotate-web";
           Slice = lib.mkDefault "lx-annotate-foreground.slice";
@@ -970,8 +961,7 @@ in
         requires = [ "lx-dtypes-kb-bootstrap.service" ];
         before = [
           "lx-annotate.service"
-        ]
-        ++ lib.optionals cfg.loadBaseData.enable [ "lx-annotate-load-base-data.service" ];
+        ];
         serviceConfig = {
           Type = "oneshot";
           RemainAfterExit = true;
@@ -981,7 +971,8 @@ in
       });
 
       lx-annotate-load-base-data = lib.mkIf cfg.loadBaseData.enable (mkBaseService {
-        description = "Load LX-Annotate base data";
+        description = "Reconcile the LX-Annotate reference catalogue on demand";
+        wantedBy = [ ];
         after =
           [ "lx-dtypes-kb-bootstrap.service" ]
           ++ lib.optionals cfg.migrate.enable [ "lx-annotate-migrate.service" ];
@@ -991,10 +982,8 @@ in
         requires =
           [ "lx-dtypes-kb-bootstrap.service" ]
           ++ lib.optionals cfg.migrate.enable [ "lx-annotate-migrate.service" ];
-        before = [ "lx-annotate.service" ];
         serviceConfig = {
           Type = "oneshot";
-          RemainAfterExit = true;
           ExecStart = loadBaseDataScript;
           TimeoutStartSec = cfg.loadBaseData.timeoutStartSec;
         };
@@ -1005,12 +994,11 @@ in
         background = true;
         wantedBy = lib.optionals (cfg.fileWatcher.mode == "service") [ "multi-user.target" ];
         after =
-          lib.optionals cfg.loadBaseData.enable [ "lx-annotate-load-base-data.service" ]
-          ++ lib.optionals (cfg.migrate.enable && !cfg.loadBaseData.enable) [ "lx-annotate-migrate.service" ];
-        wants = lib.optionals cfg.loadBaseData.enable [ "lx-annotate-load-base-data.service" ];
+          [ "lx-dtypes-kb-bootstrap.service" ]
+          ++ lib.optionals cfg.migrate.enable [ "lx-annotate-migrate.service" ];
         requires =
-          lib.optionals cfg.loadBaseData.enable [ "lx-annotate-load-base-data.service" ]
-          ++ lib.optionals (cfg.migrate.enable && !cfg.loadBaseData.enable) [ "lx-annotate-migrate.service" ];
+          [ "lx-dtypes-kb-bootstrap.service" ]
+          ++ lib.optionals cfg.migrate.enable [ "lx-annotate-migrate.service" ];
         serviceConfig = {
           Type = if cfg.fileWatcher.once then "oneshot" else "simple";
           ExecStart = mkCommand ([ "${cfg.package}/bin/lx-annotate-watch" ] ++ watcherArgs);

@@ -96,7 +96,7 @@ def test_clean_checkout_installs_dependencies_before_generated_staticfiles() -> 
 
     assert "uv sync --frozen --extra dev --no-install-project" in release_workflow
     assert "uv sync --frozen --extra dev\n" not in release_workflow
-    assert ci_workflow.count("uv sync --frozen --extra dev --no-install-project") == 2
+    assert ci_workflow.count("uv sync --frozen --extra dev --no-install-project") == 1
     for source in (release_workflow, ci_workflow):
         workflow = yaml.safe_load(source)
         for job in workflow["jobs"].values():
