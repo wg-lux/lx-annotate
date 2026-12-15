@@ -102,6 +102,23 @@ describe('study terminology settings', () => {
     expect(metadata.inclusionCriteria[0].concepts[0].version).toBe('0.9')
   })
 
+  it('reuses the study package for new analysis references while retaining existing concept pins', async () => {
+    const studyBundle = { ...bundle, version: '2.0', isActive: false }
+    vi.mocked(fetchTerminologyBundles).mockResolvedValue({
+      revision: 'r1',
+      active: bundle,
+      bundles: [bundle, studyBundle]
+    })
+    const { metadata, wrapper } = mountEditor(bundle.moduleName, bundle.version)
+    await flushPromises()
+
+    await wrapper.get('select').setValue('editor_package@@2.0')
+    await wrapper.get('[data-test="add-analysis"]').trigger('click')
+
+    expect(metadata.analysisDefinitions?.[0]).toMatchObject({ module: bundle.moduleName, version: '2.0' })
+    expect(metadata.inclusionCriteria[0].concepts[0].version).toBe(bundle.version)
+  })
+
   it('shows load errors and retries without inventing a version', async () => {
     vi.mocked(fetchTerminologyBundles).mockRejectedValueOnce(new Error('Registry unavailable'))
     const { metadata, wrapper } = mountEditor()

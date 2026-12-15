@@ -4,11 +4,11 @@
       class="d-block concept-label"
       data-concept-kind="terminology"
     >
-      Terminologiepaket
+      {{ label ?? 'Terminologiepaket' }}
       <select
         class="form-select concept-input"
         :value="selectedKey"
-        required
+        :required="!optional"
         :disabled="terminology.loading"
         @change="selectBundle"
       >
@@ -16,7 +16,9 @@
           value=""
           disabled
         >
-          In den Einstellungen ein Terminologiepaket aktivieren
+          {{
+            optional ? 'Paket auswählen' : 'In den Einstellungen ein Terminologiepaket aktivieren'
+          }}
         </option>
         <option
           v-if="selectedKey && !registered"
@@ -34,11 +36,13 @@
         </option>
       </select>
     </label>
-    <small
-      >Pakete aus lx-terminology-editor unter
-      <a href="/einstellungen">Einstellungen → Terminologie</a> importieren und aktivieren.
-      Gespeicherte Referenzen behalten ihre Version.</small
-    >
+    <slot>
+      <small>
+        Pakete aus lx-terminology-editor unter
+        <a href="/einstellungen">Einstellungen → Terminologie</a> importieren und aktivieren.
+        Gespeicherte Referenzen behalten ihre Version.
+      </small>
+    </slot>
     <p
       v-if="terminology.error"
       role="alert"
@@ -60,6 +64,11 @@
 import { computed, onMounted, watch } from 'vue'
 import { useTerminologyStore } from '@/stores/terminologyStore'
 
+const props = defineProps<{
+  studyTerminology?: { module: string; version: string }
+  label?: string
+  optional?: boolean
+}>()
 const model = defineModel<T>({ required: true })
 const terminology = useTerminologyStore()
 const selectedKey = computed(() =>
@@ -68,11 +77,17 @@ const selectedKey = computed(() =>
     : ''
 )
 const registered = computed(() => terminology.findBundleByKey(selectedKey.value))
+const defaultBundle = computed(() => {
+  const study = props.studyTerminology
+  return study
+    ? { moduleName: study.module, version: study.version }
+    : terminology.registryActiveBundle
+})
 
 watch(
-  () => terminology.registryActiveBundle,
-  (bundle) => {
-    if (bundle && !model.value.module && !model.value.version) {
+  [defaultBundle, selectedKey],
+  ([bundle, key]) => {
+    if (bundle && !key) {
       model.value = { ...model.value, module: bundle.moduleName, version: bundle.version }
     }
   },

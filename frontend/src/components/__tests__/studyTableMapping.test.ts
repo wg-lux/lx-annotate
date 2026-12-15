@@ -10,6 +10,8 @@ import {
   mappingDocument,
   matchValues,
   newFinding,
+  terminologyOptions,
+  terminologySpellings,
   valueColumns,
   type MappingDraft
 } from '@/components/studyTableMapping'
@@ -68,11 +70,55 @@ const READ = inspection([
 
 describe('study table mapping draft', () => {
   it('matches identical spellings, keeps valid choices and leaves the rest unmapped', () => {
-    expect(matchValues(['Female', 'm', 'x'], ['female', 'male'], { m: 'male', x: 'gone' })).toEqual({
-      Female: 'female',
-      m: 'male',
-      x: ''
+    expect(matchValues(['Female', 'm', 'x'], ['female', 'male'], { m: 'male', x: 'gone' })).toEqual(
+      {
+        Female: 'female',
+        m: 'male',
+        x: ''
+      }
+    )
+  })
+
+  it('uses eligible exact aliases and leaves ambiguous aliases for review', () => {
+    const terms = terminologyOptions(
+      {
+        ...vocabulary,
+        terms: [
+          { kind: 'Finding', name: 'colon_polyp', label: 'Darmpolyp', aliases: ['Polyp'] },
+          { kind: 'Finding', name: 'other_polyp', label: 'Polyp', aliases: [] },
+          { kind: 'ClassificationChoice', name: 'unrelated', label: 'Darmpolyp', aliases: [] }
+        ]
+      },
+      'Finding',
+      ['colon_polyp', 'other_polyp']
+    )
+    const spellings = terminologySpellings(terms)
+    expect(
+      matchValues(
+        [' Darmpolyp ', 'Polyp', 'colon_polyp'],
+        ['colon_polyp', 'other_polyp'],
+        {},
+        spellings
+      )
+    ).toEqual({
+      ' Darmpolyp ': 'colon_polyp',
+      Polyp: '',
+      colon_polyp: 'colon_polyp'
     })
+    expect(matchValues(['Darmpolyp'], ['colon_polyp'], { Darmpolyp: '' }, spellings)).toEqual({
+      Darmpolyp: ''
+    })
+  })
+
+  it('blocks terms left behind by a change of examination or classification', () => {
+    const draft = completeDraft()
+    draft.examination.value = 'gastroscopy'
+    draft.findings[0].classifications[0].values = { '0-Is': 'unrelated_choice' }
+    const { errors } = draftProblems(draft, READ)
+    expect(errors).toContain('Befund finding_1: Zuordnung enthält einen nicht zulässigen Begriff.')
+    expect(errors).toContain(
+      'Befund finding_1, Klassifikation polyp_paris: Zuordnung enthält einen nicht zulässigen Begriff.'
+    )
   })
 
   it('narrows findings to the examination and classifications to the mapped findings', () => {
@@ -176,7 +222,13 @@ describe('study table mapping draft', () => {
           output: 'first_name',
           dateFormat: null
         },
-        { field: 'examination_date', column: 'Datum', extractor: null, output: null, dateFormat: '%d.%m.%Y' },
+        {
+          field: 'examination_date',
+          column: 'Datum',
+          extractor: null,
+          output: null,
+          dateFormat: '%d.%m.%Y'
+        },
         { field: 'gender', column: 'Geschlecht', extractor: null, output: null, dateFormat: null },
         { field: 'finding', column: 'Befund', extractor: null, output: null, dateFormat: null }
       ],
@@ -186,7 +238,11 @@ describe('study table mapping draft', () => {
     })
     expect(applied).toEqual(['Vorname', 'Untersuchungsdatum', 'Geschlecht', 'Befund'])
     expect(draft.identity.row_id.column).toBe('own id')
-    expect(draft.identity.first_name).toEqual({ column: 'Patientenzeile', dateFormat: '', extractor: true })
+    expect(draft.identity.first_name).toEqual({
+      column: 'Patientenzeile',
+      dateFormat: '',
+      extractor: true
+    })
     expect(draft.identity.examination_date.dateFormat).toBe('%d.%m.%Y')
     expect(draft.findings.map((item) => item.column)).toEqual(['Befund'])
   })

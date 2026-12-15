@@ -147,11 +147,12 @@ export function buildStudyCohortPreviewQuery(
 }
 
 export async function fetchStudyCohortPreview(
-  filters: StudyCohortPreviewFilters = {}
+  filters: StudyCohortPreviewFilters = {},
+  signal?: AbortSignal
 ): Promise<StudyCohortPreviewResponse> {
   const { data } = await axiosInstance.get<StudyCohortPreviewResponse>(
     r(endpoints.study.cohortPreview),
-    { params: buildStudyCohortPreviewQuery(filters) }
+    { params: buildStudyCohortPreviewQuery(filters), signal }
   )
   return data
 }

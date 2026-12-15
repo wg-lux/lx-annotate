@@ -66,6 +66,22 @@ describe('stored study exchange panel', () => {
     wrapper.unmount()
   })
 
+  it('explains how to recover from an incompatible terminology upgrade', async () => {
+    api.importStudyLedgerWorkbook.mockRejectedValue({
+      isAxiosError: true,
+      response: { data: { code: 'study_terminology_migration_conflict' } }
+    })
+    const wrapper = mount(StudyLedgerExchange, { global: { stubs: { RouterLink: true } } })
+    await flushPromises()
+    const input = wrapper.get<HTMLInputElement>('input[type="file"]')
+    Object.defineProperty(input.element, 'files', { value: [new File(['workbook'], 'study.xlsx')] })
+    await input.trigger('change')
+    await wrapper.findAll('button')[3]?.trigger('click')
+    await flushPromises()
+    expect(wrapper.get('[role="status"]').text()).toContain('ursprüngliche Terminologieversion')
+    wrapper.unmount()
+  })
+
   it.each([
     [0, 'fetchStudyLedgerWorkbook', 'Export fehlgeschlagen'],
     [1, 'sendStudyLedgerToHub', 'Hub-Übertragung fehlgeschlagen'],

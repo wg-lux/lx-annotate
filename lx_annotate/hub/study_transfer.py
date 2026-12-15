@@ -27,6 +27,21 @@ from lx_annotate.hub.hub_export_worker import (
 )
 
 
+def study_publication_transport(
+    *, source_node_key: str
+) -> tuple[tuple[str, str], str, str]:
+    """Require the deployment CA and client identity even on optional-mTLS hosts."""
+    transport = resolve_hub_transport_config()
+    if (
+        not transport.cert
+        or not isinstance(transport.verify, str)
+        or not transport.verify
+    ):
+        raise ValueError("Study publication requires mutual TLS and an explicit CA")
+    secret = resolve_outbound_node_secret(source_node_key=source_node_key)
+    return transport.cert, transport.verify, secret
+
+
 class StudyTransferReceipt(BaseModel):
     """Verify the hub applied this exact immutable metadata transfer."""
 

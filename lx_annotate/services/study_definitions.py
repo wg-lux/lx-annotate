@@ -60,6 +60,8 @@ def persist_study_definition(cohort: StudyCohort) -> bytes:
     document = study_document(cohort)
     if cohort.definition_snapshot:
         previous = StudySetupDefinition.model_validate(cohort.definition_snapshot)
+        if "finding_tags" in previous.model_fields_set:
+            document.finding_tags = previous.finding_tags
         document.definition_version = previous.definition_version
         if document != previous:
             major, minor, patch = previous.definition_version.split(".")

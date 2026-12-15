@@ -24,9 +24,7 @@
           data-test="categorical-method"
           @change="reset(test)"
         >
-          <option value="fisher_exact">Fisher-Exakt-Test (2×2)</option>
-          <option value="chi_square">Pearson-Chi-Quadrat (2×2, ohne Yates-Korrektur)</option>
-          <option value="diagnostic_accuracy">Diagnostische Güte</option>
+          <StudyVocabularyOptions :options="choices.options('categorical_method')" />
         </select></label
       >
       <label
@@ -76,8 +74,7 @@
             required
             data-test="categorical-design"
           >
-            <option value="cohort">Kohorte / randomisierte Studie (Risiko- und Odds-Ratio)</option>
-            <option value="case_control">Fall-Kontroll-Studie (nur Odds-Ratio)</option>
+            <StudyVocabularyOptions :options="choices.options('design')" />
           </select></label
         >
         <label
@@ -118,8 +115,7 @@
           v-model="test.missing"
           class="form-select"
         >
-          <option value="error">Auswertung abbrechen</option>
-          <option value="complete_case">Vollständige Fälle verwenden, Ausschlüsse ausweisen</option>
+          <StudyVocabularyOptions :options="choices.options('missing')" />
         </select></label
       >
       <button
@@ -141,7 +137,10 @@
   </fieldset>
 </template>
 <script setup lang="ts">
+import StudyVocabularyOptions from '@/components/StudyVocabularyOptions.vue'
+import { useStudyVocabularyStore } from '@/stores/studyVocabularyStore'
 import type { StudyAnalysisDefinition, StudyCategorical } from '@/api/studyCohortApi'
+const choices = useStudyVocabularyStore()
 const model = defineModel<StudyAnalysisDefinition>({ required: true })
 function add(): void {
   model.value.categorical = [

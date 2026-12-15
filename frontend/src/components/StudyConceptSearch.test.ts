@@ -78,6 +78,16 @@ describe('StudyConceptSearch', () => {
     )
   })
 
+  it('lets keyboard users open the available terms and select one', async () => {
+    vi.mocked(fetchKnowledgeBaseGraphSnapshot).mockResolvedValue(snapshot())
+    const { reference, wrapper } = mountSearch()
+    await flushPromises()
+    await wrapper.get('[data-test="concept-search-input"]').trigger('keydown.down')
+    await wrapper.get('[data-test="concept-search-result"]').trigger('keydown.enter')
+    expect(reference.name).toBe('colon_polyp')
+    expect(wrapper.find('[data-test="concept-search-result"]').exists()).toBe(false)
+  })
+
   it('does not request a snapshot without a pinned identity', async () => {
     const { wrapper } = mountSearch({ module: '', version: '' })
     await flushPromises()

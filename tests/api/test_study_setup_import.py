@@ -5,12 +5,13 @@ from io import StringIO
 
 import pytest
 import yaml
-from django.contrib.auth.models import Group, User
+from django.contrib.auth.models import Group, Permission, User
 from django.core.exceptions import ValidationError
 from django.core.management import CommandError, call_command
 from endoreg_db.models import (
     AIDataSet,
     Center,
+    Finding,
     Label,
     PortalUserInfo,
     Study,
@@ -23,6 +24,36 @@ from lx_annotate.services.study_setup_import import import_study_setup
 
 pytestmark = pytest.mark.django_db
 URL = "/endoreg-api/media/studies/setup-import/"
+
+
+def test_setup_tags_are_validated_deployed_and_preserved_on_replay(setup_import):
+    client, user, raw, _ = setup_import
+    finding = Finding.objects.create(name="setup_finding")
+    document = yaml.safe_load(raw)
+    document["finding_tags"] = {finding.name: ["visible lesion"]}
+    raw = yaml.safe_dump(document)
+    assert (
+        client.post(URL, {"yaml": raw, "mode": "import"}, format="json").status_code
+        == 403
+    )
+    user.user_permissions.add(
+        Permission.objects.get(codename="add_findingtagassignment")
+    )
+    client.force_authenticate(User.objects.get(pk=user.pk))
+    for mode, status in [("dry_run", 200), ("import", 201), ("import", 200)]:
+        response = client.post(URL, {"yaml": raw, "mode": mode}, format="json")
+        assert response.status_code == status, response.data
+        assert finding.tag_assignments.count() == int(mode == "import")
+    assert finding.tag_assignments.get().source == "system"
+    cohort = StudyCohort.objects.get(pk=response.data["cohorts"]["image_review"])
+    assert cohort.definition_snapshot["finding_tags"] == document["finding_tags"]
+    document["definition_version"] = "9.0.0"
+    document["finding_tags"]["missing_definition"] = ["new"]
+    invalid = client.post(
+        URL, {"yaml": yaml.safe_dump(document), "mode": "import"}, format="json"
+    )
+    assert invalid.status_code == 422
+    assert StudySetupImport.objects.count() == 1
 
 
 def test_import_preserves_label_defaults_and_rejects_unknown_labels(setup_import):
@@ -114,6 +145,40 @@ def test_validate_dry_run_import_reload_and_idempotent_replay(setup_import):
     assert StudySetupImport.objects.count() == 1
     with pytest.raises(ValidationError, match="immutable"):
         receipt.save()
+
+
+def test_replay_follows_explicit_replacement_and_keeps_import_receipt(setup_import):
+    from endoreg_db.models.other.reference_review import DatasetMigrationLink
+    from endoreg_db.models.other.study_vocabulary_publication import (
+        StudyVocabularyResolution,
+    )
+
+    client, user, raw, _ = setup_import
+    command = {"yaml": raw, "mode": "import"}
+    created = client.post(URL, command, format="json")
+    assert created.status_code == 201
+    original = created.data["datasets"]["colorectal_images"]
+    replacement = AIDataSet.objects.create(name="Replacement", owner=user)
+    resolution = StudyVocabularyResolution.objects.create(
+        actor=user,
+        global_source="catalogue:" + "a" * 64,
+        snapshot_digest="b" * 64,
+        dataset_mode="replace",
+        decisions=[{"group": "gender", "value": "other", "action": "reedit"}],
+    )
+    DatasetMigrationLink.objects.create(
+        resolution=resolution, source_id=original, destination_id=replacement.pk
+    )
+    AIDataSet.objects.get(pk=original).delete()
+    result = client.post(URL, command, format="json")
+    assert result.status_code == 200, result.data
+    assert result.data["datasets"]["colorectal_images"] == replacement.pk
+    assert (
+        StudySetupImport.objects.get(owner=user)
+        .validated_receipt()
+        .datasets["colorectal_images"]
+        == original
+    )
 
 
 def test_conflict_rejected_and_new_version_preserves_original(setup_import):

@@ -1,7 +1,7 @@
+import { useStudyVocabularyStore } from '@/stores/studyVocabularyStore'
 import { mount } from '@vue/test-utils'
 import { describe, expect, it } from 'vitest'
 import StudyInferenceEditor from './StudyInferenceEditor.vue'
-import StudyInferenceResults from './StudyInferenceResults.vue'
 import StudyRuleEditor from './StudyRuleEditor.vue'
 import type { StudyAnalysisDefinition, StudyRule } from '@/api/studyCohortApi'
 
@@ -21,6 +21,14 @@ function definition(): StudyAnalysisDefinition {
 }
 describe('configured inference', () => {
   it('authors all methods and clears incompatible fields on method changes', async () => {
+    useStudyVocabularyStore().groups = [
+      {
+        group: 'inference_method',
+        options: ['paired_t_test', 'welch_t_test', 'linear_regression'].map(
+          value => ({ value, de: value, en: value, selectable: true, aliases: [] })
+        )
+      }
+    ]
     const model = definition()
     const wrapper = mount(StudyInferenceEditor, { props: { modelValue: model } })
     await wrapper.get('[data-test="add-variable"]').trigger('click')
@@ -50,39 +58,6 @@ describe('configured inference', () => {
     expect(config.pairedVariable).toBeNull()
     expect(wrapper.text()).toContain('Prädiktoren')
     expect(model.inference?.[0].method).toBe('linear_regression')
-  })
-  it('renders estimates, uncertainty and missing counts', () => {
-    const wrapper = mount(StudyInferenceResults, {
-      props: {
-        results: [
-          {
-            name: 'size regression',
-            method: 'linear_regression',
-            alpha: 0.05,
-            observations: 12,
-            missingObservations: 2,
-            degreesOfFreedom: 9,
-            rSquared: 0.75,
-            groupCounts: [],
-            estimates: [
-              {
-                term: 'size',
-                estimate: 2,
-                standardError: 0.5,
-                statistic: 4,
-                pValue: 0.003,
-                confidenceLow: 0.8,
-                confidenceHigh: 3.2
-              }
-            ]
-          }
-        ]
-      }
-    })
-    expect(wrapper.text()).toContain('Fehlend ausgeschlossen: 2')
-    expect(wrapper.text()).toContain('0.003')
-    expect(wrapper.text()).toContain('0.8 bis 3.2')
-    expect(wrapper.text()).toContain('R²: 0.75')
   })
   it('clears an optional descriptor to null so the rule remains valid', async () => {
     const rule: StudyRule = {

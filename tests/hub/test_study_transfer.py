@@ -16,6 +16,72 @@ from lx_dtypes.study_exchange import study_exchange_digest
 
 from lx_annotate.hub.study_transfer import send_study_to_hub
 from lx_annotate.hub.transfer_transport import TransferTransportConfig
+from lx_annotate.settings.config import parse_study_peers
+
+
+def test_study_peer_configuration():
+    assert parse_study_peers("", "{}", "[]") == ("", {}, ())
+    assert parse_study_peers(
+        "hub_1", '{"site":"https://site.test:8443"}', '["other-hub"]'
+    ) == ("hub_1", {"site": "https://site.test:8443"}, ("other-hub",))
+
+
+@pytest.mark.parametrize(
+    ("source", "targets", "publishers"),
+    [
+        ("", '{"site":"https://site.test"}', "[]"),
+        ("hub", '{"hub":"https://site.test"}', "[]"),
+        ("hub", '{"site":"http://site.test"}', "[]"),
+        ("hub", '{"site":"https://user@site.test"}', "[]"),
+        ("hub", '{"site":"https://site.test/api"}', "[]"),
+        ("hub", '{"site":"https://site.test:65536"}', "[]"),
+        ("hub", '{"site":"https://site.test","site":"https://other.test"}', "[]"),
+        ("hub", '{"a":"https://site.test","b":"https://SITE.test"}', "[]"),
+        ("hub", "{}", '["source","source"]'),
+        ("hub", "{}", '["bad key"]'),
+        ("hub", "[]", "{}"),
+    ],
+)
+def test_study_peer_configuration_rejects_ambiguous_routes(source, targets, publishers):
+    with pytest.raises(ValueError):
+        parse_study_peers(source, targets, publishers)
+
+
+@pytest.mark.parametrize(("cert", "verify"), [(None, "ca"), (("cert", "key"), True)])
+def test_study_publication_requires_client_identity_and_explicit_ca(cert, verify):
+    from lx_annotate.hub.study_transfer import study_publication_transport
+
+    module = "lx_annotate.hub.study_transfer."
+    with (
+        patch(
+            module + "resolve_hub_transport_config",
+            return_value=TransferTransportConfig(cert, verify),
+        ),
+        patch(module + "resolve_outbound_node_secret") as secret,
+        pytest.raises(ValueError, match="mutual TLS"),
+    ):
+        study_publication_transport(source_node_key="hub")
+    secret.assert_not_called()
+
+
+def test_study_publication_reuses_host_transport(settings):
+    from django.utils.module_loading import import_string
+
+    resolve = import_string(settings.LX_DTYPES_STUDY_PUBLICATION_TRANSPORT)
+    module = "lx_annotate.hub.study_transfer."
+    transport = TransferTransportConfig(("cert", "key"), "ca")
+    with (
+        patch(module + "resolve_hub_transport_config", return_value=transport),
+        patch(
+            module + "resolve_outbound_node_secret", return_value="credential"
+        ) as secret,
+    ):
+        assert resolve(source_node_key="hub") == (
+            transport.cert,
+            transport.verify,
+            "credential",
+        )
+    secret.assert_called_once_with(source_node_key="hub")
 
 
 def _payload():

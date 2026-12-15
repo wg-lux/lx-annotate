@@ -5,10 +5,11 @@
       Regeln verwenden die exakte Terminologieversion. Fehlende Beobachtungen werden separat
       gezählt. Entwürfe sind nicht auswertbar; deskriptive Ergebnisse bestätigen keine Hypothese.
     </p>
-    <article
+    <StudyAnalysisTerms
       v-for="(analysis, index) in model"
       :key="index"
-      class="border rounded p-3 mb-3"
+      v-slot="{ findings, vocabulary }"
+      :identity="analysis"
     >
       <div class="row g-2">
         <label class="col-md-4"
@@ -17,20 +18,27 @@
             class="form-control"
             required
         /></label>
-        <StudyTerminologySelect v-model="model[index]" class="col-md-8" />
-        <label class="col-md-6"
-          >Befund als Auswertungseinheit<input
+        <StudyTerminologySelect
+          v-model="model[index]"
+          :study-terminology="studyTerminology"
+          class="col-md-8"
+        />
+        <div class="col-md-6">
+          <StudyTermField
             v-model="analysis.unitFinding"
-            class="form-control"
+            label="Befund als Auswertungseinheit"
+            :options="findings"
+            empty-label="Befund auswählen"
+            hint="Dieser Befund bestimmt die Klassifikationen für die Rolle „Indexbefund“."
             required
-        /></label>
+          />
+        </div>
         <label class="col-md-6"
           >Protokollstatus<select
             v-model="analysis.status"
             class="form-select"
           >
-            <option value="draft">Entwurf</option>
-            <option value="ready">Auswertbar</option>
+            <StudyVocabularyOptions :options="choices.options('analysis_status')" />
           </select></label
         >
         <label class="col-12"
@@ -44,6 +52,8 @@
       <StudyRuleEditor
         v-if="analysis.inclusion"
         v-model="analysis.inclusion"
+        :vocabulary="vocabulary"
+        :unit-finding="analysis.unitFinding"
         label="Analysepopulation"
       />
       <button
@@ -65,6 +75,8 @@
         /></label>
         <StudyRuleEditor
           v-model="group.rule"
+          :vocabulary="vocabulary"
+          :unit-finding="analysis.unitFinding"
           label="Gruppenzuordnung"
         />
         <button
@@ -95,15 +107,21 @@
         /></label>
         <StudyRuleEditor
           v-model="endpoint.positive"
+          :vocabulary="vocabulary"
+          :unit-finding="analysis.unitFinding"
           label="Positives Ergebnis"
         />
         <StudyRuleEditor
           v-model="endpoint.negative"
+          :vocabulary="vocabulary"
+          :unit-finding="analysis.unitFinding"
           label="Negatives Ergebnis"
         />
         <StudyRuleEditor
           v-if="endpoint.eligible"
           v-model="endpoint.eligible"
+          :vocabulary="vocabulary"
+          :unit-finding="analysis.unitFinding"
           label="Für Endpunkt geeignet"
         />
         <button
@@ -144,9 +162,12 @@
           Analyse entfernen
         </button>
       </div>
-      <StudyInferenceEditor v-model="model[index]" />
+      <StudyInferenceEditor
+        v-model="model[index]"
+        :vocabulary="vocabulary"
+      />
       <StudyCategoricalEditor v-model="model[index]" />
-    </article>
+    </StudyAnalysisTerms>
     <button
       type="button"
       class="btn btn-outline-secondary btn-sm"
@@ -158,11 +179,17 @@
   </fieldset>
 </template>
 <script setup lang="ts">
+import StudyVocabularyOptions from '@/components/StudyVocabularyOptions.vue'
+import { useStudyVocabularyStore } from '@/stores/studyVocabularyStore'
 import type { StudyAnalysisDefinition, StudyRule } from '@/api/studyCohortApi'
 import StudyTerminologySelect from '@/components/StudyTerminologySelect.vue'
+import StudyAnalysisTerms from '@/components/StudyAnalysisTerms.vue'
+import StudyTermField from '@/components/StudyTermField.vue'
 import StudyRuleEditor from '@/components/StudyRuleEditor.vue'
 import StudyInferenceEditor from '@/components/StudyInferenceEditor.vue'
 import StudyCategoricalEditor from '@/components/StudyCategoricalEditor.vue'
+const choices = useStudyVocabularyStore()
+defineProps<{ studyTerminology?: { module: string; version: string } }>()
 const model = defineModel<StudyAnalysisDefinition[]>({ required: true })
 function emptyRule(): StudyRule {
   return {

@@ -568,6 +568,40 @@ def test_ledger_import_rejects_invalid_workbook() -> None:
     assert "LX exchange format" in response.json()["detail"]
 
 
+def test_ledger_import_reports_terminology_migration_conflict(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from django.core.files.uploadedfile import SimpleUploadedFile
+    from endoreg_db.services.reference_data.clinical_projection import (
+        ClinicalPackageRequiredError,
+    )
+    from lx_dtypes.models.contracts.study_exchange import StudyExchangeBundle
+    from lx_dtypes.study_exchange import study_exchange_to_xlsx
+
+    from lx_annotate.views import study_ledger_exchange
+
+    class MigrationConflict(ClinicalPackageRequiredError):
+        code = "study_terminology_migration_conflict"
+
+    def reject_upgrade(**_kwargs: object) -> None:
+        raise MigrationConflict("example_package", "2.0.0")
+
+    monkeypatch.setattr(
+        study_ledger_exchange.exchange,
+        "import_study_workbook",
+        reject_upgrade,
+        raising=False,
+    )
+    workbook = study_exchange_to_xlsx(StudyExchangeBundle(studies=[]))
+    response = authorized_client().post(
+        "/endoreg-api/media/studies/ledger/import/",
+        {"file": SimpleUploadedFile("study.xlsx", workbook)},
+        format="multipart",
+    )
+    assert response.status_code == 409
+    assert response.data["code"] == "study_terminology_migration_conflict"
+
+
 def test_stored_study_workbook_download_import_roundtrip() -> None:
     from django.core.files.uploadedfile import SimpleUploadedFile
     from endoreg_db.models.other.study import Study

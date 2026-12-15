@@ -1,7 +1,11 @@
-import { ref, watch, type Ref } from 'vue'
+import { computed, ref, shallowRef, watch, type Ref } from 'vue'
 import { fetchKnowledgeBaseGraphSnapshot } from '@/api/knowledgeBaseGraphApi'
-import type { StudyConceptReference } from '@/api/studyCohortApi'
-import { getCoreConceptLocalizedName, type CoreConceptBase } from '@/types/coreConcepts'
+import type { StudyConceptReference, StudyPredicate } from '@/api/studyCohortApi'
+import {
+  getCoreConceptLocalizedName,
+  type CoreConceptBase,
+  type CoreConceptCollection
+} from '@/types/coreConcepts'
 
 export interface StudyTerminologyConcept {
   name: string
@@ -12,9 +16,9 @@ export interface StudyTerminologyConcept {
 type ConceptsByKind = Record<StudyConceptReference['kind'], StudyTerminologyConcept[]>
 
 // Pinned module/version snapshots are immutable, so one request per identity is shared.
-const snapshotRequests = new Map<string, Promise<ConceptsByKind>>()
+const snapshotRequests = new Map<string, Promise<CoreConceptCollection>>()
 
-function toConcept(concept: CoreConceptBase): StudyTerminologyConcept {
+export function toStudyTerminologyConcept(concept: CoreConceptBase): StudyTerminologyConcept {
   return {
     name: concept.name,
     label: getCoreConceptLocalizedName(concept, 'de', concept.name),
@@ -22,14 +26,11 @@ function toConcept(concept: CoreConceptBase): StudyTerminologyConcept {
   }
 }
 
-function loadConcepts(module: string, version: string): Promise<ConceptsByKind> {
+function loadConcepts(module: string, version: string): Promise<CoreConceptCollection> {
   const key = `${module}@@${version}`
   let request = snapshotRequests.get(key)
   if (!request) {
-    request = fetchKnowledgeBaseGraphSnapshot(module, version).then(({ concepts }) => ({
-      finding: concepts.finding.map(toConcept),
-      examination: concepts.examination.map(toConcept)
-    }))
+    request = fetchKnowledgeBaseGraphSnapshot(module, version).then(({ concepts }) => concepts)
     // Failed loads must stay retryable instead of caching the rejection.
     request.catch(() => snapshotRequests.delete(key))
     snapshotRequests.set(key, request)
@@ -42,7 +43,15 @@ export function clearStudyTerminologyConceptCache(): void {
 }
 
 export function useStudyTerminologyConcepts(identity: Ref<{ module: string; version: string }>) {
-  const concepts = ref<ConceptsByKind | null>(null)
+  const vocabulary = shallowRef<CoreConceptCollection | null>(null)
+  const concepts = computed<ConceptsByKind | null>(() =>
+    vocabulary.value
+      ? {
+          finding: vocabulary.value.finding.map(toStudyTerminologyConcept),
+          examination: vocabulary.value.examination.map(toStudyTerminologyConcept)
+        }
+      : null
+  )
   const loading = ref(false)
   const error = ref<string | null>(null)
   let serial = 0
@@ -50,7 +59,7 @@ export function useStudyTerminologyConcepts(identity: Ref<{ module: string; vers
   async function load(): Promise<void> {
     const { module, version } = identity.value
     const current = ++serial
-    concepts.value = null
+    vocabulary.value = null
     error.value = null
     if (!module || !version) {
       loading.value = false
@@ -59,7 +68,7 @@ export function useStudyTerminologyConcepts(identity: Ref<{ module: string; vers
     loading.value = true
     try {
       const loaded = await loadConcepts(module, version)
-      if (current === serial) concepts.value = loaded
+      if (current === serial) vocabulary.value = loaded
     } catch (cause) {
       if (current === serial) {
         error.value = `Terminologie ${module} · ${version} konnte nicht geladen werden: ${
@@ -77,7 +86,40 @@ export function useStudyTerminologyConcepts(identity: Ref<{ module: string; vers
     { immediate: true }
   )
 
-  return { concepts, loading, error, reload: load }
+  return { concepts, vocabulary, loading, error, reload: load }
+}
+
+export function studyClassifications(
+  vocabulary: CoreConceptCollection | null | undefined,
+  unitFinding: string,
+  role: StudyPredicate['role']
+) {
+  if (!vocabulary) return undefined
+  const finding = vocabulary.finding.find(({ name }) => name === unitFinding)
+  return vocabulary.classification
+    .filter(({ name }) => role !== 'index' || finding?.classifications.includes(name))
+    .map(toStudyTerminologyConcept)
+}
+
+export function studyClassificationDescriptors(
+  vocabulary: CoreConceptCollection | null | undefined,
+  classification: string,
+  numericOnly = false
+) {
+  if (!vocabulary) return undefined
+  const choices = vocabulary.classification.find(
+    ({ name }) => name === classification
+  )?.classificationChoices
+  const descriptorNames = new Set(
+    vocabulary.classificationChoice
+      .filter(({ name }) => choices?.includes(name))
+      .flatMap(({ classificationChoiceDescriptors }) => classificationChoiceDescriptors)
+  )
+  return vocabulary.classificationChoiceDescriptor.filter(
+    ({ name, classificationChoiceDescriptorType }) =>
+      descriptorNames.has(name) &&
+      (!numericOnly || classificationChoiceDescriptorType === 'numeric')
+  )
 }
 
 export function searchStudyTerminologyConcepts(

@@ -23,7 +23,6 @@ from endoreg_db.models.medical.finding.finding_classification import (
     FindingClassification,
     FindingClassificationChoice,
 )
-from endoreg_db.models.state.raw_pdf import RawPdfState
 from endoreg_db.services.reports import finding_extraction, text_finding_approval
 from lx_dtypes.models.contracts.study_metadata import StudyMetadata
 from rest_framework.test import APIClient
@@ -31,6 +30,7 @@ from rest_framework.test import APIClient
 from lx_annotate.models import StudyCohort
 from lx_annotate.services import study_text_extraction
 from lx_annotate.services.study_eligibility import apply_study_eligibility
+from tests.media_state_helpers import create_report_state
 
 pytestmark = pytest.mark.django_db
 BASE = "/endoreg-api/media/studies/cohorts/"
@@ -195,7 +195,7 @@ def linked_report(env, *, real=False, text="Polyp gestielt entfernt. Kein Divert
         text="Patient Max Mustermann: " + text,
         examination=case,
         center=env.center,
-        state=RawPdfState.objects.create(anonymization_validated=True),
+        state=create_report_state(anonymization_validated=True),
     )
     return case, report
 

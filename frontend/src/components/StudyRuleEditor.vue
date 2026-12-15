@@ -6,8 +6,7 @@
       class="form-select"
       aria-label="Regelverknüpfung"
     >
-      <option value="all">Alle Bedingungen</option>
-      <option value="any">Mindestens eine Bedingung</option>
+      <StudyVocabularyOptions :options="choices.options('rule_mode')" />
     </select>
     <div
       v-for="(predicate, index) in model.predicates"
@@ -19,46 +18,59 @@
           v-model="predicate.role"
           class="form-select"
         >
-          <option value="index">Indexbefund</option>
-          <option value="polyp">Polyp</option>
-          <option value="previous_follow_up">Vorherige Kontrolle</option>
-          <option value="follow_up">Kontrolle</option>
+          <StudyVocabularyOptions :options="choices.options('role')" />
         </select></label
       >
-      <label
+      <div
         class="col-md-3 concept-label"
         data-concept-kind="classification"
-        >Klassifikation<input
+      >
+        <StudyTermField
           v-model="predicate.classification"
-          class="form-control concept-input"
+          label="Klassifikation"
+          :options="studyClassifications(vocabulary, unitFinding, predicate.role)"
+          empty-label="Klassifikation wählen"
+          :hint="
+            vocabulary
+              ? 'Für den Indexbefund gilt die Auswertungseinheit.'
+              : 'Exakte Kennung der Klassifikation im Analysepaket.'
+          "
           required
-      /></label>
-      <label
+        />
+      </div>
+      <div
         class="col-md-3 concept-label"
         data-concept-kind="descriptor"
-        >Deskriptor (optional)<input
-          :value="predicate.descriptor ?? ''"
-          class="form-control concept-input"
-          @input="setDescriptor(predicate, $event)"
-      /></label>
+      >
+        <StudyTermField
+          :model-value="predicate.descriptor ?? ''"
+          label="Deskriptor (optional)"
+          :options="
+            studyClassificationDescriptors(
+              vocabulary,
+              predicate.classification,
+              numeric(predicate)
+            )?.map(toStudyTerminologyConcept)
+          "
+          empty-label="Ohne Deskriptor"
+          hint="Wählen Sie ein Merkmal der Klassifikation oder vergleichen Sie die Klassifikationsauswahl direkt."
+          @update:model-value="predicate.descriptor = $event || null"
+        />
+      </div>
       <label class="col-md-3"
         >Operator<select
           v-model="predicate.operator"
           class="form-select"
           @change="resetValue(predicate)"
         >
-          <option value="eq">gleich</option>
-          <option value="ne">ungleich</option>
-          <option value="ge">≥</option>
-          <option value="gt">&gt;</option>
-          <option value="le">≤</option>
-          <option value="lt">&lt;</option>
-          <option value="in">in Auswahl</option>
-          <option value="present">vorhanden</option>
+          <StudyVocabularyOptions :options="choices.options('operator')" />
         </select></label
       >
       <label
-        v-if="predicate.operator === 'eq' || predicate.operator === 'ne'"
+        v-if="
+          (predicate.operator === 'eq' || predicate.operator === 'ne') &&
+          !choicesByPredicate.get(predicate)
+        "
         class="col-md-3"
         >Werttyp
         <select
@@ -66,9 +78,7 @@
           class="form-select"
           @change="setValueType(predicate, $event)"
         >
-          <option value="string">Auswahl / Text</option>
-          <option value="number">Zahl</option>
-          <option value="boolean">Wahrheitswert</option>
+          <StudyVocabularyOptions :options="choices.options('value_type')" />
         </select>
       </label>
       <label
@@ -76,18 +86,39 @@
         class="col-md-9"
         >{{ predicate.operator === 'in' ? 'Auswahlwerte (ein Wert pro Zeile)' : 'Wert' }}
         <textarea
-          v-if="predicate.operator === 'in'"
+          v-if="predicate.operator === 'in' && !choicesByPredicate.get(predicate)"
           :value="displayValue(predicate)"
           class="form-control"
           @input="setValue(predicate, $event)"
         ></textarea>
         <select
+          v-else-if="choicesByPredicate.get(predicate)"
+          v-model="predicate.value"
+          :multiple="predicate.operator === 'in'"
+          class="form-select"
+          required
+        >
+          <option
+            v-if="predicate.operator !== 'in'"
+            value=""
+            disabled
+          >
+            Wert auswählen
+          </option>
+          <option
+            v-for="option in choicesByPredicate.get(predicate)"
+            :key="option.name"
+            :value="option.name"
+          >
+            {{ option.label }}
+          </option>
+        </select>
+        <select
           v-else-if="typeof predicate.value === 'boolean'"
           v-model="predicate.value"
           class="form-select"
         >
-          <option :value="true">Ja</option>
-          <option :value="false">Nein</option>
+          <StudyVocabularyOptions :options="choices.options('boolean')" as-boolean />
         </select>
         <input
           v-else
@@ -98,6 +129,16 @@
           required
           @input="setValue(predicate, $event)"
         />
+        <small
+          v-if="
+            !choicesByPredicate.get(predicate) &&
+            !numeric(predicate) &&
+            typeof predicate.value !== 'boolean'
+          "
+          class="form-text"
+        >
+          Bei Auswahlwerten die Kennung aus der Klassifikation oder dem Deskriptor verwenden.
+        </small>
       </label>
       <button
         type="button"
@@ -126,11 +167,60 @@
   </fieldset>
 </template>
 <script setup lang="ts">
+import StudyVocabularyOptions from '@/components/StudyVocabularyOptions.vue'
+import { useStudyVocabularyStore } from '@/stores/studyVocabularyStore'
+import { computed } from 'vue'
 import type { StudyPredicate, StudyRule } from '@/api/studyCohortApi'
-defineProps<{ label: string }>()
+import type { CoreConceptCollection } from '@/types/coreConcepts'
+import StudyTermField from '@/components/StudyTermField.vue'
+import {
+  studyClassifications,
+  studyClassificationDescriptors,
+  toStudyTerminologyConcept
+} from '@/composables/useStudyTerminologyConcepts'
+
+const choices = useStudyVocabularyStore()
+const props = withDefaults(
+  defineProps<{ label: string; vocabulary?: CoreConceptCollection | null; unitFinding?: string }>(),
+  { unitFinding: '', vocabulary: null }
+)
 const model = defineModel<StudyRule>({ required: true })
-function setDescriptor(predicate: StudyPredicate, event: Event): void {
-  if (event.target instanceof HTMLInputElement) predicate.descriptor = event.target.value || null
+const choicesByPredicate = computed(
+  () => new Map(model.value.predicates.map((predicate) => [predicate, choicesFor(predicate)]))
+)
+
+function availableChoices(
+  predicate: StudyPredicate
+): { name: string; label: string }[] | undefined {
+  const vocabulary = props.vocabulary
+  if (!vocabulary || numeric(predicate) || !predicate.classification) return undefined
+  if (predicate.descriptor) {
+    const descriptor = studyClassificationDescriptors(vocabulary, predicate.classification)?.find(
+      ({ name }) => name === predicate.descriptor
+    )
+    return descriptor?.selectionOptions.map((name) => ({ name, label: name }))
+  }
+  const classification = vocabulary.classification.find(
+    ({ name }) => name === predicate.classification
+  )
+  return classification
+    ? vocabulary.classificationChoice
+        .filter(({ name }) => classification.classificationChoices.includes(name))
+        .map(toStudyTerminologyConcept)
+    : undefined
+}
+
+function choicesFor(predicate: StudyPredicate) {
+  const choices = availableChoices(predicate)
+  if (!choices?.length) return undefined
+  const current = Array.isArray(predicate.value) ? predicate.value : [predicate.value]
+  return [
+    ...choices,
+    ...current
+      .filter((name): name is string => typeof name === 'string' && name !== '')
+      .filter((name) => !choices.some((option) => option.name === name))
+      .map((name) => ({ name, label: `${name} (nicht in der Auswahlliste)` }))
+  ]
 }
 function numeric(predicate: StudyPredicate): boolean {
   return ['ge', 'gt', 'le', 'lt'].includes(predicate.operator)

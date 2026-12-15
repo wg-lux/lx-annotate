@@ -7,10 +7,17 @@ import logging
 
 from django.contrib.auth.models import User
 from django.db import transaction
-from django.db.models import F, Q, QuerySet
+from django.db.models import Exists, F, OuterRef, Q, QuerySet
+from django.db.models.deletion import ProtectedError
 from django.http import HttpResponse
 from django.shortcuts import get_object_or_404
-from endoreg_db.models import AIDataSet, PatientExamination, VideoFile
+from endoreg_db.models import (
+    AIDataSet,
+    Center,
+    PatientExamination,
+    RawPdfFile,
+    VideoFile,
+)
 from endoreg_db.models.other.study import Study
 from endoreg_db.models.other.study_cohort import StudyCohort
 from endoreg_db.models.other.study_collection_entry import StudyCollectionEntry
@@ -19,6 +26,11 @@ from endoreg_db.services.studies.cohort import (
     build_study_cohort_payload,
     parse_study_cohort_filters,
     query_study_cohort_examinations,
+)
+from endoreg_db.services.studies.vocabulary import (
+    cohort_metadata,
+    effective_cohort_filters,
+    metadata_with_source,
 )
 from endoreg_db.views.media.table_mappings import TableImportPermission
 from lx_dtypes.models.contracts.cohort_definition import CohortPreviewDefinition
@@ -64,13 +76,15 @@ logger = logging.getLogger(__name__)
 
 
 def cohort_response(cohort: StudyCohort) -> dict[str, object]:
+    metadata, managed = metadata_with_source(cohort)
     return {
         "id": cohort.pk,
         "study_id": cohort.study_id,
         "name": cohort.name,
         "hypothesis": cohort.hypothesis,
-        "filters": cohort.filters,
-        "study_metadata": cohort.study_metadata,
+        "filters": effective_cohort_filters(cohort).model_dump(mode="json"),
+        "study_metadata": metadata.model_dump(mode="json"),
+        "vocabulary_managed": managed,
         "imported_examination_count": cohort.imported_examinations.count(),
         "dataset_ids": list(
             cohort.datasets.order_by("pk").values_list("pk", flat=True)
@@ -90,14 +104,34 @@ def validated_datasets(ids: list[int], user: object) -> list[AIDataSet]:
     return datasets
 
 
+def study_examination_scope(
+    allowed: frozenset[int] | None,
+) -> QuerySet[PatientExamination]:
+    """Whole examinations whose patient, videos and reports are in the current scope."""
+    cases = PatientExamination.objects.all()
+    if allowed is not None:
+        # Downstream preview, extraction and capture read whole examinations.
+        # Both supported report links must respect the actor's current scope.
+        foreign_reports = RawPdfFile.objects.exclude(center_id__in=allowed).filter(
+            Q(examination_id=OuterRef("pk"))
+            | Q(anonym_examination_report__patient_examination_id=OuterRef("pk"))
+        )
+        foreign_videos = VideoFile.objects.exclude(center_id__in=allowed).filter(
+            examination_id=OuterRef("pk")
+        )
+        cases = cases.filter(
+            ~Exists(foreign_reports),
+            ~Exists(foreign_videos),
+            patient__center_id__in=allowed,
+        )
+    return cases
+
+
 def dataset_examination_scope(
     datasets: list[AIDataSet], imported_ids: list[int], user: object
 ) -> tuple[QuerySet[PatientExamination], dict[str, int]]:
     """Resolve dataset membership once for previews and complete analysis."""
-    cases = PatientExamination.objects.all()
-    allowed = resolve_allowed_center_ids(user)
-    if allowed is not None:
-        cases = cases.filter(patient__center_id__in=allowed)
+    cases = study_examination_scope(resolve_allowed_center_ids(user))
     counts = {
         "dataset_video_count": 0,
         "missing_examination_video_count": 0,
@@ -150,21 +184,53 @@ def save_definition(request: Request, cohort: StudyCohort | None = None) -> Resp
                     created_by_id=actor_id,
                 )
                 if study_id is not None
-                else Study.objects.create(
+                else None
+            )
+            metadata = definition.study_metadata
+            filters = definition.filters
+            managed = False
+            if cohort is not None:
+                cohort = StudyCohort.objects.select_for_update().get(pk=cohort.pk)
+                effective, managed = metadata_with_source(cohort)
+                if managed:
+                    if (
+                        study_id != cohort.study_id
+                        or metadata.vocabulary != effective.vocabulary
+                    ):
+                        raise ValueError(
+                            "Edit the published vocabulary on its source machine."
+                        )
+                    # Preserve the local definition for ledger replay and YAML export.
+                    original = StudyMetadata.model_validate(cohort.study_metadata)
+                    metadata = metadata.model_copy(
+                        update={
+                            key: getattr(original, key)
+                            for key in StudyMetadata.model_fields
+                            if getattr(metadata, key) == getattr(effective, key)
+                        }
+                    )
+                    visible = effective_cohort_filters(cohort)
+                    original_filters = type(filters).model_validate(cohort.filters)
+                    filters = filters.model_copy(
+                        update={
+                            key: getattr(original_filters, key)
+                            for key in type(filters).model_fields
+                            if getattr(filters, key) == getattr(visible, key)
+                        }
+                    )
+            if study is None and not managed:
+                study = Study.objects.create(
                     created_by_id=actor_id,
                     name=definition.name,
                     hypothesis=definition.hypothesis,
                 )
-            )
             if cohort is None:
                 cohort = StudyCohort(created_by_id=actor_id)
-            else:
-                cohort = StudyCohort.objects.select_for_update().get(pk=cohort.pk)
             cohort.name = definition.name
             cohort.study = study
             cohort.hypothesis = definition.hypothesis
-            cohort.filters = definition.filters.model_dump(mode="json")
-            cohort.study_metadata = definition.study_metadata.model_dump(mode="json")
+            cohort.filters = filters.model_dump(mode="json")
+            cohort.study_metadata = metadata.model_dump(mode="json")
             cohort.save()
             cohort.datasets.set(datasets)
             persist_study_definition(cohort)
@@ -172,6 +238,24 @@ def save_definition(request: Request, cohort: StudyCohort | None = None) -> Resp
         return Response({"detail": str(error)}, status=400)
     return Response(
         cohort_response(cohort), status=200 if request.method == "PUT" else 201
+    )
+
+
+@api_view(["GET"])
+@permission_classes([IsAuthenticated, TableImportPermission])
+def study_cohort_centers(request: Request) -> Response:
+    centers = Center.objects.all()
+    allowed = resolve_allowed_center_ids(request.user)
+    if allowed is not None:
+        centers = centers.filter(pk__in=allowed)
+    return Response(
+        [
+            {"key": key, "label": label or name}
+            for key, label, name in centers.order_by(
+                "display_name", "name", "pk"
+            ).values_list("center_key", "display_name", "name")
+        ],
+        headers={"Cache-Control": "private, no-store"},
     )
 
 
@@ -237,7 +321,12 @@ def study_cohort_detail(request: Request, cohort_id: int) -> Response:
         )
         return Response(cohort_response(cohort))
     if request.method == "DELETE":
-        return delete_cohort(request, cohort)
+        try:
+            return delete_cohort(request, cohort)
+        except ProtectedError:
+            return Response(
+                {"detail": "Protected records still reference this cohort."}, status=409
+            )
     return save_definition(request, cohort)
 
 
@@ -295,7 +384,7 @@ def study_cohort_record_scope(
     cohort: StudyCohort, user: object
 ) -> tuple[QuerySet[PatientExamination], dict[str, int]]:
     """Resolve complete authorized saved membership for statistics and capture."""
-    metadata = StudyMetadata.model_validate(cohort.study_metadata)
+    metadata = cohort_metadata(cohort)
     datasets = validated_datasets(
         list(cohort.datasets.values_list("pk", flat=True)), user
     )
@@ -308,8 +397,12 @@ def study_cohort_record_scope(
     if membership_counts["conflicting_patient_video_count"]:
         raise ValueError("Dataset contains conflicting patient/examination links.")
     cases = query_study_cohort_examinations(
-        parse_study_cohort_filters(cohort.filters),
+        parse_study_cohort_filters(
+            effective_cohort_filters(cohort).model_dump(),
+            preferred_report_profession=metadata.preferred_report_profession,
+        ),
         case_scope=apply_study_eligibility(cases, metadata),
+        cohort_id=cohort.pk,
         include_without_media=bool(imported_ids),
     )
     return cases, membership_counts
@@ -341,7 +434,7 @@ def study_cohort_statistics(request: Request, cohort_id: int) -> Response:
             {"detail": "Save the study definition before evaluation."}, status=400
         )
     try:
-        metadata = StudyMetadata.model_validate(cohort.study_metadata)
+        metadata = cohort_metadata(cohort)
         cases, membership_counts = study_cohort_record_scope(cohort, request.user)
         datasets = list(cohort.datasets.all())
         plot_video_ids = (
@@ -383,8 +476,8 @@ def study_cohort_preview(request: Request) -> Response:
                     "cohort_id": cohort.pk,
                     "name": cohort.name,
                     "hypothesis": cohort.hypothesis,
-                    "filters": cohort.filters,
-                    "study_metadata": cohort.study_metadata,
+                    "filters": effective_cohort_filters(cohort).model_dump(mode="json"),
+                    "study_metadata": cohort_metadata(cohort).model_dump(mode="json"),
                     "dataset_ids": list(cohort.datasets.values_list("pk", flat=True)),
                 }
             )
@@ -403,9 +496,13 @@ def study_cohort_preview(request: Request) -> Response:
         Q(patient__patient_hash__isnull=True) | Q(patient__patient_hash="")
     )
     payload = build_study_cohort_payload(
-        parse_study_cohort_filters(definition.filters.model_dump()),
+        parse_study_cohort_filters(
+            definition.filters.model_dump(),
+            preferred_report_profession=definition.study_metadata.preferred_report_profession,
+        ),
         request=request,
         case_scope=apply_study_eligibility(pseudonymous, definition.study_metadata),
+        cohort_id=definition.cohort_id,
         include_without_media=bool(imported_ids),
     )
     return Response(

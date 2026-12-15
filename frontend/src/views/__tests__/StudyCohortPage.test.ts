@@ -1,25 +1,46 @@
+import axiosInstance from '@/api/axiosInstance'
+import { useStudyVocabularyStore } from '@/stores/studyVocabularyStore'
+import { useStudySelectionStore } from '@/stores/studySelectionStore'
+import AnalyticsFrame from '@/components/AnalyticsFrame.vue'
 import { flushPromises, mount } from '@vue/test-utils'
 import { createPinia, setActivePinia } from 'pinia'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { fetchAnnotationLabelCatalog } from '@/api/annotationLabelsApi'
+import { fetchKnowledgeBaseGraphSnapshot } from '@/api/knowledgeBaseGraphApi'
+import { fetchTerminologyBundles } from '@/api/terminologyApi'
+import { emptyStudyMetadata, previewStudyCohort } from '@/api/studyCohortApi'
+import { normalizeCoreConceptCollection } from '@/api/coreConcepts'
+import { clearStudyTerminologyConceptCache } from '@/composables/useStudyTerminologyConcepts'
+import { useTerminologyStore } from '@/stores/terminologyStore'
 
 const hoisted = vi.hoisted(() => ({
   fetchStudyCohortPreview: vi.fn(),
+  fetchVocabularyTargets: vi.fn(),
+  publishVocabulary: vi.fn(),
+  fetchStudyCenters: vi.fn(),
   fetchStudyCohorts: vi.fn(),
   fetchStudyDefinition: vi.fn(),
   fetchStudyStatistics: vi.fn(),
   studyCaptureCoverage: vi.fn(),
+  fetchStudyLedgerWorkbook: vi.fn(),
+  saveDownload: vi.fn(),
   fetchAiDatasetOptions: vi.fn(),
   saveStudyCohort: vi.fn(),
   deleteStudy: vi.fn(),
   routerPush: vi.fn()
 }))
 
+vi.mock('@/api/studyExportApi', () => ({ fetchStudyLedgerWorkbook: hoisted.fetchStudyLedgerWorkbook }))
+vi.mock('@/utils/saveDownload', () => ({ saveDownload: hoisted.saveDownload }))
 vi.mock('@/components/AiDataset/DatasetManager.vue', () => ({
   default: { template: '<div />', methods: { reload: vi.fn() } }
 }))
 vi.mock('@/api/studyCohortApi', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/api/studyCohortApi')>()),
   previewStudyCohort: hoisted.fetchStudyCohortPreview,
+  fetchVocabularyTargets: hoisted.fetchVocabularyTargets,
+  publishVocabulary: hoisted.publishVocabulary,
+  fetchStudyCenters: hoisted.fetchStudyCenters,
   fetchStudyCohorts: hoisted.fetchStudyCohorts,
   fetchStudyDefinition: hoisted.fetchStudyDefinition,
   fetchStudyStatistics: hoisted.fetchStudyStatistics,
@@ -34,9 +55,10 @@ vi.mock('@/api/datasetLifecycleApi', async (importOriginal) => ({
   delete_study: hoisted.deleteStudy
 }))
 vi.mock('@/api/aiDatasetApi', () => ({ fetchAiDatasetOptions: hoisted.fetchAiDatasetOptions }))
+vi.mock('@/api/annotationLabelsApi', () => ({ fetchAnnotationLabelCatalog: vi.fn() }))
 vi.mock('@/api/terminologyApi', async (original) => ({
   ...await original<typeof import('@/api/terminologyApi')>(),
-  fetchTerminologyBundles: vi.fn().mockResolvedValue({ revision: 'test-revision', active: null, bundles: [] })
+  fetchTerminologyBundles: vi.fn()
 }))
 vi.mock('@/api/knowledgeBaseGraphApi', () => ({
   fetchKnowledgeBaseGraphSnapshot: vi.fn().mockRejectedValue(new Error('not under test'))
@@ -48,6 +70,16 @@ vi.mock('vue-router', () => ({
 import { AxiosError, AxiosHeaders } from 'axios'
 import StudyCohortPage from '@/views/studies/StudyCohortPage.vue'
 import { useStudyCohortExportStore } from '@/stores/studyCohortExportStore'
+
+function deferred() {
+  let resolve!: (value: unknown) => void
+  let reject!: (error: unknown) => void
+  const promise = new Promise<unknown>((onResolve, onReject) => {
+    resolve = onResolve
+    reject = onReject
+  })
+  return { promise, resolve, reject }
+}
 
 const response = {
   schemaVersion: '1.0',
@@ -116,10 +148,235 @@ const response = {
 describe('StudyCohortPage', () => {
   beforeEach(() => {
     vi.clearAllMocks()
+    clearStudyTerminologyConceptCache()
     setActivePinia(createPinia())
+    useStudyVocabularyStore().groups = [
+      {
+        group: 'document_type',
+        options: [{ value: 'report_final', de: 'Koloskopiebericht', en: 'Report', selectable: true, aliases: [] }]
+      },
+      {
+        group: 'boolean',
+        options: ['true', 'false'].map(value => ({ value, de: value, en: value, selectable: true, aliases: [] }))
+      }
+    ]
+    vi.spyOn(axiosInstance, 'get').mockResolvedValue({ data: useStudyVocabularyStore().groups })
+    vi.mocked(fetchTerminologyBundles).mockResolvedValue({ revision: 'test-revision', active: null, bundles: [] })
     hoisted.fetchStudyCohortPreview.mockResolvedValue(response)
+    hoisted.fetchStudyCenters.mockResolvedValue([
+      { key: 'center-a', label: 'Klinik Nord' }, { key: 'center-b', label: 'Klinik Süd' }
+    ])
     hoisted.fetchStudyCohorts.mockResolvedValue([])
     hoisted.fetchAiDatasetOptions.mockResolvedValue([])
+    vi.mocked(fetchAnnotationLabelCatalog).mockResolvedValue({
+      studyCohortId: null,
+      locked: false,
+      labels: [{ id: 1, name: 'adenoma', displayName: 'Adenom', color: null }],
+      scopes: []
+    })
+  })
+
+  it('offers package terms before preview and submits their stored identifiers after switching versions', async () => {
+    const terminology = useTerminologyStore()
+    terminology.registryRevision = 'test'
+    const first = { moduleName: 'endoscopy', version: '1.0', medicalField: null, isActive: true }
+    const next = { ...first, version: '2.0', isActive: false }
+    terminology.registryActiveBundle = first
+    terminology.bundles = [first, next]
+    vi.mocked(fetchKnowledgeBaseGraphSnapshot).mockImplementation((module, version) => Promise.resolve({
+      contractVersion: 'knowledge_base_graph_v1',
+      identity: { knowledgeBaseModule: module, knowledgeBaseVersion: version },
+      snapshotId: version,
+      declaringModules: [module],
+      concepts: normalizeCoreConceptCollection({
+        examination: [{ name: version === '1.0' ? 'colonoscopy' : 'gastroscopy', name_de: version === '1.0' ? 'Koloskopie' : 'Gastroskopie', findings: version === '1.0' ? ['colon_polyp'] : ['ulcer'] }],
+        finding: [{ name: 'polyp', name_de: 'Sonstiger Befund' }, { name: version === '1.0' ? 'colon_polyp' : 'ulcer', name_de: version === '1.0' ? 'Kolonpolyp' : 'Ulkus' }]
+      }),
+      reportTemplates: [],
+      edges: []
+    }))
+    const wrapper = mount(StudyCohortPage)
+    await flushPromises()
+    await wrapper.get('[data-test="study-source-findings"]').setValue(true)
+    expect(hoisted.fetchStudyCohortPreview).not.toHaveBeenCalled()
+    expect(wrapper.get('select[data-test="examination-name"]').text()).toContain('Koloskopie')
+    expect(wrapper.get('select[data-test="finding"]').text()).toContain('Kolonpolyp')
+    await wrapper.get('[data-test="examination-name"]').setValue('colonoscopy')
+    const options = wrapper.findAll('select[data-test="finding"] option')
+    expect(options[1]?.text()).toContain('Kolonpolyp · Zur Untersuchung')
+    expect(options[2]?.text()).toContain('Sonstiger Befund')
+
+    await wrapper.get('#study-cohort-terminology select').setValue('endoscopy@@2.0')
+    await flushPromises()
+    expect(wrapper.get('select[data-test="examination-name"]').element).toHaveProperty('value', 'colonoscopy')
+    expect(wrapper.get('select[data-test="examination-name"]').text()).toContain('Gastroskopie')
+    expect(wrapper.get('#examination-name-help').text()).toContain('fehlt im gewählten Paket')
+    expect(wrapper.get('select[data-test="finding"]').text()).not.toContain('Kolonpolyp')
+    await wrapper.get('[data-test="examination-name"]').setValue('gastroscopy')
+    await wrapper.get('[data-test="finding"]').setValue('ulcer')
+    await wrapper.get('[data-test="study-name"]').setValue('Studie')
+    await wrapper.get('[data-test="study-hypothesis"]').setValue('Hypothese')
+    await wrapper.get('form').trigger('submit')
+    await flushPromises()
+    const request = vi.mocked(previewStudyCohort).mock.lastCall?.[0]
+    expect(request?.filters).toMatchObject({ examinationName: 'gastroscopy', finding: 'ulcer' })
+    expect(request?.studyMetadata?.terminologyRequirements).toEqual([])
+    expect(wrapper.get('select[data-test="finding"]').text()).toContain('In der letzten Vorschau')
+    await wrapper.get('[data-test="pin-study-package"]').trigger('click')
+    expect(wrapper.find('[data-test="pin-study-package"]').exists()).toBe(false)
+    await wrapper.get('form').trigger('submit')
+    await flushPromises()
+    expect(vi.mocked(previewStudyCohort).mock.lastCall?.[0].studyMetadata?.terminologyRequirements)
+      .toEqual([{ module: 'endoscopy', version: '2.0' }])
+    await wrapper.get('#study-cohort-terminology select').setValue('endoscopy@@1.0')
+    await flushPromises()
+    expect(wrapper.get('select[data-test="finding"]').text()).not.toContain('In der letzten Vorschau')
+    expect(wrapper.get('#finding-help').text()).toContain('fehlt im gewählten Paket')
+  })
+
+  it('loads local annotation labels and keeps observed document types available when editing filters', async () => {
+    const wrapper = mount(StudyCohortPage)
+    await wrapper.get('[data-test="study-source-videos"]').setValue(true)
+    await wrapper.get('[data-test="study-source-reports"]').setValue(true)
+    await flushPromises()
+    expect(wrapper.get('select[data-test="annotation-label"] option[value="adenoma"]').text()).toBe('Adenom')
+    expect(wrapper.get('#document-type option[value="report_final"]').text()).toBe('Koloskopiebericht')
+    await wrapper.get('#document-type').setValue('report_final')
+    await wrapper.get('[data-test="study-name"]').setValue('Studie')
+    await wrapper.get('[data-test="study-hypothesis"]').setValue('Hypothese')
+    await wrapper.get('form').trigger('submit')
+    await flushPromises()
+    expect(vi.mocked(previewStudyCohort).mock.lastCall?.[0].filters.documentType).toBe('report_final')
+    await wrapper.get('select[data-test="document-type"]').setValue('endoscopy-report')
+    expect(wrapper.get('select[data-test="document-type"]').element).toHaveProperty('value', 'endoscopy-report')
+    expect(wrapper.find('[data-test="cohort-cases"]').exists()).toBe(false)
+  })
+
+  it('restores the selected saved study on return and clears it for a new cohort', async () => {
+    hoisted.fetchStudyCohorts.mockResolvedValue([{ id: 3, name: 'Study', hypothesis: 'Question', datasetIds: [], filters: {} }])
+    const selection = useStudySelectionStore()
+    const first = mount(StudyCohortPage)
+    await flushPromises()
+    await first.get('[data-test="saved-cohort"]').setValue('3')
+    expect(selection.study).toEqual({ id: 3, name: 'Study' })
+    first.unmount()
+    const second = mount(StudyCohortPage)
+    await flushPromises()
+    expect(second.get<HTMLSelectElement>('[data-test="saved-cohort"]').element.value).toBe('3')
+    await second.get('[data-test="saved-cohort"]').setValue('')
+    expect(selection.study).toBeNull()
+  })
+
+  it('keeps unsaved form entries when leaving the page and returning', async () => {
+    hoisted.fetchStudyCohorts.mockResolvedValue([{ id: 3, name: 'Study', hypothesis: 'Question', datasetIds: [], filters: {} }])
+    const first = mount(StudyCohortPage)
+    await flushPromises()
+    await first.get('[data-test="study-name"]').setValue('Draft study')
+    await first.get('[data-test="study-hypothesis"]').setValue('Draft hypothesis')
+    first.unmount()
+    const second = mount(StudyCohortPage)
+    await flushPromises()
+    expect(second.get<HTMLInputElement>('[data-test="study-name"]').element.value).toBe('Draft study')
+    expect(second.get<HTMLTextAreaElement>('[data-test="study-hypothesis"]').element.value).toBe('Draft hypothesis')
+    expect(second.get('[data-test="study-step-hypothesis"]').classes()).toContain('study-step-done')
+    second.unmount()
+
+    const edited = mount(StudyCohortPage)
+    await flushPromises()
+    await edited.get('[data-test="saved-cohort"]').setValue('3')
+    await edited.get('[data-test="study-hypothesis"]').setValue('Edited question')
+    edited.unmount()
+    const returned = mount(StudyCohortPage)
+    await flushPromises()
+    expect(returned.get<HTMLSelectElement>('[data-test="saved-cohort"]').element.value).toBe('3')
+    expect(returned.get<HTMLTextAreaElement>('[data-test="study-hypothesis"]').element.value).toBe('Edited question')
+  })
+
+  it('publishes only after saving, shows each outcome and keeps an empty explicit selection blocked', async () => {
+    const targets = [1, 2, 3, 4, 5, 6].map(id => ({ id, name: `Host ${String(id)}` }))
+    hoisted.fetchVocabularyTargets.mockResolvedValue(targets)
+    const statuses = ['applied', 'pending', 'failed', 'unreachable', 'review', 'rejected']
+    hoisted.publishVocabulary.mockResolvedValue({
+      digest: 'example-digest',
+      results: targets.map((target, index) => ({ ...target, status: statuses[index] }))
+    })
+    hoisted.saveStudyCohort.mockResolvedValue({
+      id: 3, name: 'Studie', hypothesis: 'Frage', datasetIds: [], filters: {},
+      vocabularyManaged: false,
+      studyMetadata: { ...emptyStudyMetadata(), vocabulary: { gender: [{ value: 'other', de: 'Divers' }] } }
+    })
+    const wrapper = mount(StudyCohortPage)
+    await flushPromises()
+    expect(wrapper.find('[data-test="vocabulary-targets"]').exists()).toBe(false)
+    await wrapper.get('[data-test="study-name"]').setValue('Studie')
+    await wrapper.get('[data-test="study-hypothesis"]').setValue('Frage')
+    await wrapper.get('[data-test="save-cohort"]').trigger('click')
+    await flushPromises()
+    expect(hoisted.fetchVocabularyTargets).not.toHaveBeenCalled()
+    await wrapper.get('[data-test="vocabulary-targets"]').trigger('click')
+    await flushPromises()
+    expect(hoisted.publishVocabulary).not.toHaveBeenCalled()
+    const publish = wrapper.get('[data-test="publish-vocabulary"]')
+    await publish.trigger('click')
+    await flushPromises()
+    expect(hoisted.publishVocabulary).toHaveBeenCalledWith(3, undefined)
+    const receipt = wrapper.get('[data-test="publication-results"]')
+    expect(receipt.text()).toContain('example-digest')
+    expect(receipt.findAll('li').map(row => row.text())).toEqual([
+      'Host 1 · Übernommen', 'Host 2 · Empfangen, wartet auf die passende Kohorte',
+      'Host 3 · Fehlgeschlagen', 'Host 4 · Nicht erreichbar', 'Host 5 · Lokale Prüfung erforderlich',
+      'Host 6 · Lokal abgelehnt'
+    ])
+    await wrapper.get('[data-test="vocabulary-all"]').setValue(false)
+    expect(publish.attributes('disabled')).toBeDefined()
+    await wrapper.get('[data-test="vocabulary-target-1"]').setValue(true)
+    await wrapper.get('[data-test="vocabulary-target-3"]').setValue(true)
+    await publish.trigger('click')
+    await flushPromises()
+    expect(hoisted.publishVocabulary).toHaveBeenLastCalledWith(3, [1, 3])
+    await wrapper.get('[data-test="study-hypothesis"]').setValue('Änderung')
+    expect(publish.attributes('disabled')).toBeDefined()
+  })
+
+  it('opens the migration queue without selecting a study', async () => {
+    const wrapper = mount(StudyCohortPage)
+    await wrapper.get('[data-test="study-migration"]').trigger('click')
+    expect(hoisted.routerPush).toHaveBeenCalledWith('/studies/migration')
+  })
+
+  it('prevents publication on denied discovery and warns about resetting empty overrides', async () => {
+    hoisted.fetchStudyCohorts.mockResolvedValue([{
+      id: 3, name: 'Study', hypothesis: 'Question', datasetIds: [], filters: {}, vocabularyManaged: false
+    }])
+    hoisted.fetchVocabularyTargets.mockRejectedValueOnce({ isAxiosError: true, response: { status: 403 } })
+      .mockResolvedValueOnce([{ id: 1, name: 'Ziel' }])
+    const wrapper = mount(StudyCohortPage)
+    await flushPromises()
+    await wrapper.get('[data-test="saved-cohort"]').setValue('3')
+    const toggle = wrapper.get('[data-test="vocabulary-targets"]')
+    await toggle.trigger('click')
+    await flushPromises()
+    expect(wrapper.text()).toContain('Keine Berechtigung')
+    expect(wrapper.find('[data-test="publish-vocabulary"]').exists()).toBe(false)
+    await toggle.trigger('click')
+    await toggle.trigger('click')
+    await flushPromises()
+    expect(wrapper.text()).toContain('auf die Standardwerte zurück')
+    expect(hoisted.publishVocabulary).not.toHaveBeenCalled()
+  })
+
+  it('keeps received vocabulary on the publishing host while allowing other study edits', async () => {
+    hoisted.fetchStudyCohorts.mockResolvedValue([{
+      id: 3, name: 'Study', hypothesis: 'Question', datasetIds: [], filters: {}, vocabularyManaged: true
+    }])
+    const wrapper = mount(StudyCohortPage)
+    await flushPromises()
+    await wrapper.get('[data-test="saved-cohort"]').setValue('3')
+    expect(wrapper.text()).toContain('nur auf dem veröffentlichenden System')
+    expect(wrapper.find('[data-test="vocabulary-targets"]').exists()).toBe(false)
+    expect(hoisted.fetchVocabularyTargets).not.toHaveBeenCalled()
+    await wrapper.get('[data-test="study-hypothesis"]').setValue('Frage')
+    expect(wrapper.get('[data-test="save-cohort"]').attributes('disabled')).toBeUndefined()
   })
 
   it('checks capture coverage and explicitly stores the saved cohort', async () => {
@@ -136,6 +393,104 @@ describe('StudyCohortPage', () => {
     await wrapper.get('[data-test="capture-study-ledger"]').trigger('click')
     await flushPromises()
     expect(hoisted.studyCaptureCoverage).toHaveBeenCalledWith(3, true)
+    expect(wrapper.find('[data-test="download-study-ledger"]').exists()).toBe(false)
+  })
+
+  it('downloads the captured study and discards late results after a cohort change', async () => {
+    hoisted.fetchStudyCohorts.mockResolvedValue([3, 4].map(id => ({
+      id, name: 'Same name', hypothesis: 'Question', datasetIds: [], filters: {}
+    })))
+    hoisted.studyCaptureCoverage.mockResolvedValue({
+      examinations: 2, coveredExaminations: 2, missingCollections: 0,
+      studyUuid: 'captured-study', reportSources: 1
+    })
+    const file = { blob: new Blob(['workbook']), filename: 'ledger.xlsx', rowCount: 3 }
+    const late = deferred()
+    hoisted.fetchStudyLedgerWorkbook.mockResolvedValueOnce(file).mockReturnValueOnce(late.promise)
+    const wrapper = mount(StudyCohortPage)
+    await flushPromises()
+    await wrapper.get('[data-test="saved-cohort"]').setValue('3')
+    await wrapper.get('[data-test="capture-study-ledger"]').trigger('click')
+    await flushPromises()
+    expect(wrapper.text()).toContain('aus Abschlussberichten: 1')
+    expect(hoisted.fetchStudyLedgerWorkbook).not.toHaveBeenCalled()
+    const download = wrapper.get('[data-test="download-study-ledger"]')
+    await download.trigger('click')
+    await flushPromises()
+    expect(hoisted.fetchStudyLedgerWorkbook).toHaveBeenCalledWith('captured-study')
+    expect(hoisted.saveDownload).toHaveBeenCalledWith(file.blob, file.filename)
+    await download.trigger('click')
+    await wrapper.get('[data-test="saved-cohort"]').setValue('4')
+    late.resolve(file)
+    await flushPromises()
+    expect(hoisted.saveDownload).toHaveBeenCalledTimes(1)
+    expect(wrapper.find('[data-test="download-study-ledger"]').exists()).toBe(false)
+  })
+
+  it.each(['resolve', 'reject'] as const)(
+    'ignores a previous cohort capture that settles with %s while the next capture is pending',
+    async (outcome) => {
+      hoisted.fetchStudyCohorts.mockResolvedValue([
+        { id: 3, name: 'First', hypothesis: 'A', datasetIds: [], filters: {} },
+        { id: 4, name: 'Next', hypothesis: 'B', datasetIds: [], filters: {} }
+      ])
+      const first = deferred()
+      const next = deferred()
+      hoisted.studyCaptureCoverage.mockReturnValueOnce(first.promise).mockReturnValueOnce(next.promise)
+      const wrapper = mount(StudyCohortPage)
+      await flushPromises()
+      await wrapper.get('[data-test="saved-cohort"]').setValue('3')
+      await wrapper.get('[data-test="capture-study-ledger"]').trigger('click')
+      await wrapper.get('[data-test="saved-cohort"]').setValue('4')
+      const check = wrapper.get('[data-test="check-ledger-coverage"]')
+      expect(check.attributes('disabled')).toBeUndefined()
+      await check.trigger('click')
+      first[outcome]({ examinations: 12, coveredExaminations: 12, missingCollections: 0 })
+      await flushPromises()
+      expect(check.attributes('disabled')).toBeDefined()
+      expect(wrapper.text()).not.toContain('12 von 12')
+      expect(wrapper.text()).not.toContain('Ledger nicht verfügbar')
+      next.resolve({ examinations: 2, coveredExaminations: 1, missingCollections: 1 })
+      await flushPromises()
+      expect(wrapper.text()).toContain('1 von 2')
+    }
+  )
+
+  it('keeps the latest cohort and center directory when an earlier reload finishes last', async () => {
+    const first = deferred()
+    const oldCenters = deferred()
+    hoisted.fetchStudyCohorts.mockReturnValueOnce(first.promise).mockResolvedValueOnce([
+      { id: 8, name: 'New cohort', hypothesis: 'Q', datasetIds: [], filters: {} }
+    ])
+    hoisted.fetchStudyCenters.mockReturnValueOnce(oldCenters.promise).mockResolvedValueOnce([
+      { key: 'current', label: 'Current center' }
+    ])
+    const wrapper = mount(StudyCohortPage)
+    await wrapper.get('[data-test="reload-saved-options"]').trigger('click')
+    await flushPromises()
+    await wrapper.get('[data-test="saved-cohort"]').setValue('8')
+    first.resolve([])
+    oldCenters.reject(new Error('superseded'))
+    await flushPromises()
+    expect(wrapper.get<HTMLInputElement>('[data-test="study-name"]').element.value).toBe('New cohort')
+    expect(wrapper.get('select[data-test="center-key"]').text()).toContain('Current center')
+    expect(wrapper.text()).not.toContain('superseded')
+  })
+
+  it('preserves a user edit made while saved options are reloading', async () => {
+    const stored = [{ id: 3, name: 'Stored', hypothesis: 'Q', datasetIds: [], filters: {} }]
+    const pending = deferred()
+    hoisted.fetchStudyCohorts.mockResolvedValueOnce(stored).mockReturnValueOnce(pending.promise)
+    const wrapper = mount(StudyCohortPage)
+    await flushPromises()
+    await wrapper.get('[data-test="saved-cohort"]').setValue('3')
+    await wrapper.get('[data-test="reload-saved-options"]').trigger('click')
+    const name = wrapper.get<HTMLInputElement>('[data-test="study-name"]')
+    await name.setValue('In progress')
+    pending.resolve(stored)
+    await flushPromises()
+    expect(name.element.value).toBe('In progress')
+    expect(wrapper.get('[data-test="capture-study-ledger"]').attributes('disabled')).toBeDefined()
   })
 
   it.each([
@@ -231,16 +586,47 @@ describe('StudyCohortPage', () => {
     await wrapper.get('[data-test="evaluate-study"]').trigger('click')
     await flushPromises()
     expect(hoisted.fetchStudyStatistics).toHaveBeenCalledWith(3, expect.any(AbortSignal))
-    expect(wrapper.get('[data-test="study-statistics"]').text()).toContain(
-      'Entwurf, nicht ausgewertet'
-    )
-    expect(wrapper.get('[data-test="study-statistics"]').text()).toContain('Nicht bestimmbar')
-    expect(wrapper.get('[data-test="study-statistics"]').text()).toContain(
-      'Abweichende Paketversion: 1'
-    )
+    expect(useStudySelectionStore().recentSummary()).toMatchObject({ evaluatedExaminationCount: 5 })
+    expect(wrapper.getComponent(AnalyticsFrame).props()).toMatchObject({
+      view: 'study', report: { analyses: [{ packageMismatchRecordCount: 1, endpoints: [{ rate: null }] }],
+        skippedAnalyses: [{ analysisName: 'Draft endpoint' }] }
+    })
     await wrapper.get('[data-test="study-hypothesis"]').setValue('Changed')
-    expect(wrapper.get('[data-test="study-statistics"]').text()).not.toContain('Draft endpoint')
+    expect(wrapper.findComponent(AnalyticsFrame).exists()).toBe(false)
     expect(wrapper.get('[data-test="evaluate-study"]').attributes('disabled')).toBeDefined()
+  })
+
+  it('selects participating patient centers by name before the first preview', async () => {
+    const wrapper = mount(StudyCohortPage)
+    await flushPromises()
+    await wrapper.get('[data-test="study-name"]').setValue('Verbundstudie')
+    await wrapper.get('[data-test="study-hypothesis"]').setValue('Vergleich der Zentren')
+    for (const key of ['center-a', 'center-b']) {
+      await wrapper.get(`[data-test="participating-center-${key}"]`).setValue(true)
+    }
+    await wrapper.get('form').trigger('submit')
+    await flushPromises()
+    expect(hoisted.fetchStudyCohortPreview.mock.calls[0]?.[0]).toMatchObject({
+      studyMetadata: { participatingCenters: [
+        { centerKey: 'center-a', name: 'Klinik Nord' },
+        { centerKey: 'center-b', name: 'Klinik Süd' }
+      ] }
+    })
+  })
+
+  it('keeps saved centers visible when the current directory cannot be loaded', async () => {
+    hoisted.fetchStudyCenters.mockRejectedValueOnce(new Error('Offline'))
+    hoisted.fetchStudyCohorts.mockResolvedValue([{
+      id: 12, name: 'Verbundstudie', hypothesis: 'Vergleich', filters: {}, datasetIds: [],
+      studyMetadata: { participatingCenters: [{ centerKey: 'saved', name: 'Klinik West' }],
+        ageGroups: [], inclusionCriteria: [], terminologyRequirements: [] }
+    }])
+    const wrapper = mount(StudyCohortPage)
+    await flushPromises()
+    await wrapper.get('[data-test="saved-cohort"]').setValue('12')
+    expect(wrapper.text()).toContain('Zentren konnten nicht geladen werden')
+    expect(wrapper.text()).toContain('Klinik West')
+    expect(wrapper.get<HTMLInputElement>('[data-test="participating-center-saved"]').element.checked).toBe(true)
   })
 
   it('waits for an explicit preview and renders grouped report/video cases', async () => {
@@ -540,7 +926,7 @@ describe('StudyCohortPage', () => {
     expect(wrapper.get('[data-test="hypothesis-coverage"]').text()).toContain('Keine Quelle gewählt')
 
     await wrapper.get('[data-test="study-source-reports"]').setValue(true)
-    await wrapper.get('[data-test="document-type"]').setValue('Koloskopiebericht')
+    await wrapper.get('[data-test="document-type"]').setValue('report_final')
     expect(wrapper.get('[data-test="coverage-reports"]').text()).toContain('Offen')
     await wrapper.get('[data-test="study-source-reports"]').setValue(false)
     const notice = wrapper.get('[data-test="source-deselected-notice"]')

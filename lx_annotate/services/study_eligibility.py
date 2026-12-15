@@ -20,9 +20,11 @@ from endoreg_db.models import PatientExamination, PatientFinding
 from endoreg_db.services.annotations.label_presentation import (
     validate_label_presentation,
 )
-from lx_dtypes.models.contracts.dtypes_record_persistence import (
-    DtypesRecordPersistencePayload,
+from endoreg_db.services.studies.collections import (
+    study_record_sources,
+    with_study_record,
 )
+from endoreg_db.services.studies.vocabulary import host_study_vocabulary
 from lx_dtypes.models.contracts.study_metadata import StudyMetadata
 from lx_dtypes.models.ledger.p_examination import PExamination
 from lx_dtypes.packages import PackageValidationError, load_registered_package
@@ -38,6 +40,8 @@ def _names(value: str | list[str]) -> list[str]:
 
 
 def validate_study_terminology(metadata: StudyMetadata) -> None:
+    if metadata.vocabulary:
+        host_study_vocabulary(metadata.vocabulary)
     validate_label_presentation(metadata.label_presentation)
     try:
         packages = {
@@ -136,6 +140,8 @@ def apply_study_eligibility(
                 bounds &= Q(study_age__lte=group.maximum_age)
             age_match |= bounds
         cases = cases.filter(age_match)
+    if metadata.inclusion_criteria and metadata.preferred_report_profession is not None:
+        cases = with_study_record(cases, metadata.preferred_report_profession)
     for criterion in metadata.inclusion_criteria:
         alternatives = Q(pk__in=[])
         for concept in criterion.concepts:
@@ -146,6 +152,12 @@ def apply_study_eligibility(
             match concept.kind:
                 case "examination":
                     evidence = Q(examination__name=concept.name)
+                case "finding" if metadata.preferred_report_profession is not None:
+                    evidence = Q(
+                        study_source_record__contains={
+                            "patient_findings": [{"finding": concept.name}]
+                        }
+                    )
                 case "finding":
                     evidence = Q(
                         Exists(
@@ -174,11 +186,12 @@ def evaluate_study_records(
         raise ValueError("No study analysis definitions are configured.")
     records: list[PExamination] = []
     missing = 0
-    for case in cases.select_related("examination").order_by("pk").iterator():
-        if not case.dtypes_record:
+    for case, payload, _ in study_record_sources(
+        cases.select_related("examination"), metadata
+    ):
+        if payload is None:
             missing += 1
             continue
-        payload = DtypesRecordPersistencePayload.model_validate(case.dtypes_record)
         if (
             case.examination is None
             or payload.patient != str(case.patient_id)

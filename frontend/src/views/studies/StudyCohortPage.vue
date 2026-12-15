@@ -7,7 +7,19 @@
         In fünf Schritten von der Hypothese zu pseudonymisierten Fällen: Berichte, Videos,
         Tabellen und strukturierte Befunde beschreiben dieselben Patientenuntersuchungen.
       </p>
+      <button
+        type="button"
+        class="btn btn-link mt-2 mb-0 p-0"
+        data-test="study-migration"
+        @click="router.push('/studies/migration')"
+      >
+        Offene Terminologiekonflikte und Nachbearbeitung
+      </button>
     </header>
+    <div v-if="choices.error" class="alert alert-danger" role="alert">
+      {{ choices.error }}
+      <button type="button" class="btn btn-link" @click="choices.load()">Erneut laden</button>
+    </div>
 
     <section class="card p-3 mb-3">
       <label
@@ -36,9 +48,10 @@
         type="button"
         class="btn btn-link mb-0"
         :disabled="saving || loading"
+        data-test="reload-saved-options"
         @click="loadSavedOptions"
       >
-        Gespeicherte Kohorten und Datensätze neu laden
+        Kohorten, Datensätze und Zentren neu laden
       </button>
       <p
         v-if="savedMessage"
@@ -125,6 +138,41 @@
           <small class="text-muted">Optional. Ohne Einschränkung werden alle berechtigten Untersuchungen geprüft.</small>
         </div>
         <div class="card-body">
+          <div id="study-cohort-terminology" class="mb-3">
+            <StudyTerminologySelect
+              v-model="browsingTerminology"
+              label="Terminologie für die Kohortenfilter"
+              optional
+            >
+              <small class="form-text">
+                Wählen Sie die Untersuchung unten und den Befund unter
+                „Datenquellen → Strukturierte Befunde“. Verbindliche Paketversionen legen Sie
+                im Studienprotokoll fest.
+              </small>
+              <small v-if="!browsingTerminology.module" class="d-block form-text">
+                Pakete können unter <a href="/einstellungen">Einstellungen → Terminologie</a>
+                hinzugefügt werden.
+              </small>
+            </StudyTerminologySelect>
+            <div v-if="packageConcepts" class="mt-2 small" role="status">
+              {{ packageConcepts.examination.length }} Untersuchungen · {{ packageConcepts.finding.length }} Befunde
+              <span v-if="packagePinned">· Version im Protokoll festgelegt</span>
+              <button
+                v-else
+                type="button"
+                class="btn btn-outline-primary btn-sm ms-2"
+                data-test="pin-study-package"
+                @click="pinStudyPackage"
+              >
+                {{ browsingTerminology.module }} · {{ browsingTerminology.version }} ins Protokoll übernehmen
+              </button>
+            </div>
+            <small v-if="loadingTerms" class="d-block form-text" role="status">Paketbegriffe werden geladen …</small>
+            <div v-if="termError" class="small text-danger" role="alert">
+              {{ termError }}
+              <button type="button" class="btn btn-link btn-sm p-0" @click="reloadTerms">Erneut laden</button>
+            </div>
+          </div>
           <details
             class="mb-3"
             data-test="cohort-eligibility"
@@ -142,6 +190,10 @@
               <li>
                 Die verarbeitete Datei muss lokal vorhanden und nicht leer sein, damit der Patient
                 angezeigt wird.
+              </li>
+              <li>
+                Für die Untersuchung müssen Sie Zugriff auf das Patientenzentrum und die Zentren
+                aller zugeordneten Videos und Berichte haben.
               </li>
               <li>
                 Alle gesetzten Filter müssen auf dieselbe Untersuchung passen. Ein Annotationslabel
@@ -172,6 +224,7 @@
                 type="date"
                 data-test="date-from"
               />
+              <small class="form-text">Frühestes Untersuchungsdatum (optional).</small>
             </div>
             <div class="col-sm-6 col-xl-3">
               <label
@@ -186,54 +239,29 @@
                 type="date"
                 data-test="date-to"
               />
+              <small class="form-text">Spätestes Untersuchungsdatum (optional).</small>
             </div>
             <div class="col-sm-6 col-xl-3">
-              <label
-                class="form-label"
-                for="center-key"
-                >Zentrum</label
-              >
-              <input
+              <StudyTermField
                 id="center-key"
                 v-model="filters.centerKey"
-                class="form-control"
-                type="text"
-                list="study-centers"
-                autocomplete="off"
-                data-test="center-key"
+                label="Zusätzlicher Zentrumsfilter"
+                :options="centerOptions"
+                :hint="centerLoadError
+                  ? 'Zum Filtern die genaue Zentrumskennung eingeben.'
+                  : 'Wählen Sie ein Zentrum oder lassen Sie den Filter auf „Alle“.'"
               />
-              <datalist id="study-centers">
-                <option
-                  v-for="center in cohortOptions.centers"
-                  :key="center.key"
-                  :value="center.key"
-                >
-                  {{ center.label }}
-                </option>
-              </datalist>
             </div>
             <div class="col-sm-6 col-xl-3">
-              <label
-                class="form-label"
-                for="examination-name"
-                >Untersuchung</label
-              >
-              <input
+              <StudyTermField
                 id="examination-name"
                 v-model="filters.examinationName"
-                class="form-control"
-                type="text"
-                list="study-examinations"
-                autocomplete="off"
-                data-test="examination-name"
+                label="Untersuchung"
+                :options="packageConcepts?.examination"
+                :suggestions="cohortOptions?.examinations"
+                :hint="examinationHint"
+                allow-manual
               />
-              <datalist id="study-examinations">
-                <option
-                  v-for="name in cohortOptions.examinations"
-                  :key="name"
-                  :value="name"
-                />
-              </datalist>
             </div>
             <div class="col-sm-6 col-xl-3">
               <label
@@ -251,9 +279,14 @@
                 step="1"
                 data-test="case-limit"
               />
+              <small class="form-text">1 bis 500 Patienten in der Vorschau.</small>
             </div>
           </div>
-          <StudyMetadataEditor v-model="studyMetadata" />
+          <StudyMetadataEditor
+            v-model="studyMetadata"
+            :centers="studyCenters"
+          />
+          <p v-if="centerLoadError" role="alert" class="text-danger">{{ centerLoadError }}</p>
         </div>
       </section>
 
@@ -285,27 +318,13 @@
             />
             <div class="row g-3">
               <div class="col-sm-6 col-xl-3">
-                <label
-                  class="form-label"
-                  for="document-type"
-                  >Dokumenttyp</label
-                >
-                <input
+                <StudyTermField
                   id="document-type"
                   v-model="filters.documentType"
-                  class="form-control"
-                  type="text"
-                  list="study-document-types"
-                  autocomplete="off"
-                  data-test="document-type"
+                  label="Dokumenttyp"
+                  :options="documentTypeOptions"
+                  hint="Dokumenttypen der Studie und der zuletzt geladenen Vorschau."
                 />
-                <datalist id="study-document-types">
-                  <option
-                    v-for="documentType in cohortOptions.documentTypes"
-                    :key="documentType"
-                    :value="documentType"
-                  />
-                </datalist>
               </div>
               <div class="col-sm-6 col-xl-3">
                 <label
@@ -320,8 +339,7 @@
                   data-test="has-report"
                 >
                   <option value="">Beliebig</option>
-                  <option value="true">Ja</option>
-                  <option value="false">Nein</option>
+                  <StudyVocabularyOptions :options="choices.options('boolean')" />
                 </select>
               </div>
             </div>
@@ -345,27 +363,15 @@
             />
             <div class="row g-3">
               <div class="col-sm-6 col-xl-3">
-                <label
-                  class="form-label"
-                  for="annotation-label"
-                  >Annotationslabel</label
-                >
-                <input
+                <StudyTermField
                   id="annotation-label"
                   v-model="filters.annotationLabel"
-                  class="form-control"
-                  type="text"
-                  list="study-annotation-labels"
-                  autocomplete="off"
-                  data-test="annotation-label"
+                  label="Annotationslabel"
+                  :options="annotationOptions"
+                  :suggestions="cohortOptions?.annotationLabels"
+                  :hint="annotationHint"
+                  allow-manual
                 />
-                <datalist id="study-annotation-labels">
-                  <option
-                    v-for="label in cohortOptions.annotationLabels"
-                    :key="label"
-                    :value="label"
-                  />
-                </datalist>
               </div>
               <div class="col-sm-6 col-xl-3">
                 <label
@@ -380,8 +386,7 @@
                   data-test="has-video"
                 >
                   <option value="">Beliebig</option>
-                  <option value="true">Ja</option>
-                  <option value="false">Nein</option>
+                  <StudyVocabularyOptions :options="choices.options('boolean')" />
                 </select>
               </div>
             </div>
@@ -449,27 +454,15 @@
             />
             <div class="row g-3">
               <div class="col-sm-6 col-xl-3">
-                <label
-                  class="form-label"
-                  for="finding"
-                  >Befund</label
-                >
-                <input
+                <StudyTermField
                   id="finding"
                   v-model="filters.finding"
-                  class="form-control"
-                  type="text"
-                  list="study-findings"
-                  autocomplete="off"
-                  data-test="finding"
+                  label="Befund"
+                  :options="findingOptions"
+                  :suggestions="cohortOptions?.findings"
+                  :hint="findingHint"
+                  allow-manual
                 />
-                <datalist id="study-findings">
-                  <option
-                    v-for="finding in cohortOptions.findings"
-                    :key="finding"
-                    :value="finding"
-                  />
-                </datalist>
               </div>
             </div>
             <p class="small text-muted mt-2 mb-0">
@@ -562,6 +555,17 @@
             {{ loading ? 'Kohorte wird berechnet…' : 'Kohorte anzeigen' }}
           </button>
         </div>
+        <p v-if="selectedSavedCohort?.vocabularyManaged" class="mt-3 mb-0" role="status">
+          Die Auswahllisten wurden von einem anderen System übernommen.
+          Änderungen sind nur auf dem veröffentlichenden System möglich.
+        </p>
+        <StudyVocabularyPublication
+          v-else-if="selectedSavedCohort?.vocabularyManaged === false && selection.study?.id === selectedSavedCohort.id"
+          :key="`${String(selectedSavedCohort.id)}-${selectedSavedCohort.updatedAt}`"
+          :cohort-id="selectedSavedCohort.id"
+          :saved="!saving && !setupState.unsaved"
+          :reset="!Object.keys(selectedSavedCohort.studyMetadata?.vocabulary ?? {}).length"
+        />
       </div>
     </section>
     <template v-if="preview">
@@ -668,7 +672,7 @@
                 </div>
                 <div class="small text-muted text-end">
                   <div>{{ formatDate(cohortCase.examinationDate) }}</div>
-                  <div>{{ cohortCase.centerKeys.join(', ') || 'Kein Zentrum' }}</div>
+                  <div>{{ cohortCase.centerKeys.map(key => centerLabels.get(key) ?? key).join(', ') || 'Kein Zentrum' }}</div>
                 </div>
               </div>
 
@@ -702,7 +706,7 @@
                       :key="report.id"
                       class="d-flex flex-wrap align-items-center gap-2"
                     >
-                      <span>#{{ report.id }} · {{ report.documentType || 'Bericht' }}</span>
+                      <span>#{{ report.id }} · {{ choices.label('document_type', report.documentType) || 'Bericht' }}</span>
                       <span
                         class="badge"
                         :class="availabilityClass(report.availability)"
@@ -813,9 +817,7 @@
           type="button"
           class="btn btn-outline-primary"
           data-test="evaluate-study"
-          :disabled="
-            !selectedCohortId || saving || evaluating || formSignature() !== savedFormSignature
-          "
+          :disabled="!canEvaluate"
           @click="evaluateStudy"
         >
           {{ evaluating ? 'Auswertung läuft …' : 'Gespeicherte Studienregeln auswerten' }}
@@ -826,115 +828,66 @@
         >
           {{ statisticsError }}
         </p>
-        <template v-if="statistics">
-          <p>
-            Untersuchungen: {{ statistics.datasetExaminationCount }} · Ausgewertet:
-            {{ statistics.evaluatedExaminationCount }} · Ohne validierten Datensatz:
-            {{ statistics.missingRecordCount }}
-          </p>
-          <p>
-            Datensatzvideos: {{ statistics.datasetVideoCount }} · Ohne Untersuchung:
-            {{ statistics.missingExaminationVideoCount }} · Widersprüchliche Patientenzuordnung:
-            {{ statistics.conflictingPatientVideoCount }}
-          </p>
-          <p
-            v-for="draft in statistics.skippedAnalyses"
-            :key="draft.analysisName"
-          >
-            {{ draft.analysisName }}: Entwurf, nicht ausgewertet.
-            {{ draft.unresolvedRequirements.join('; ') }}
-          </p>
-          <article
-            v-for="analysis in statistics.analyses"
-            :key="analysis.analysisDigest"
-            class="mt-3"
-          >
-            <h3 class="h6">
-              {{ analysis.analysisName }} ({{ analysis.module }} {{ analysis.version }})
-            </h3>
-            <p class="small">
-              Abweichende Paketversion: {{ analysis.packageMismatchRecordCount }} · Einheiten:
-              {{ analysis.totalUnits }} · Eingeschlossen: {{ analysis.includedUnits }} ·
-              Ausgeschlossen: {{ analysis.excludedUnits }} · Einschluss unbekannt:
-              {{ analysis.inclusionUnknown }} · Ohne Gruppe: {{ analysis.unassignedUnits }} ·
-              Mehrdeutige Gruppe: {{ analysis.ambiguousUnits }}
-            </p>
-            <div class="table-responsive">
-              <table class="table table-sm">
-                <thead>
-                  <tr>
-                    <th>Gruppe</th>
-                    <th>Endpunkt</th>
-                    <th>Positiv / auswertbar</th>
-                    <th>Anteil</th>
-                    <th>Negativ</th>
-                    <th>Fehlend</th>
-                    <th>Nicht geeignet</th>
-                    <th>Eignung unbekannt</th>
-                    <th>Widersprüchlich</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  <tr
-                    v-for="endpoint in analysis.endpoints"
-                    :key="`${endpoint.group}:${endpoint.endpoint}`"
-                  >
-                    <td>{{ endpoint.group }}</td>
-                    <td>{{ endpoint.endpoint }}</td>
-                    <td>{{ endpoint.numerator }} / {{ endpoint.denominator }}</td>
-                    <td>
-                      {{
-                        endpoint.rate === null
-                          ? 'Nicht bestimmbar'
-                          : endpoint.rate.toLocaleString('de-DE', {
-                              style: 'percent',
-                              maximumFractionDigits: 1
-                            })
-                      }}
-                    </td>
-                    <td>{{ endpoint.negative }}</td>
-                    <td>{{ endpoint.missing }}</td>
-                    <td>{{ endpoint.ineligible }}</td>
-                    <td>{{ endpoint.eligibilityUnknown }}</td>
-                    <td>{{ endpoint.conflicting }}</td>
-                  </tr>
-                </tbody>
-              </table>
-            </div>
-            <StudyDatasetPlots v-if="analysis.plots" :key="analysis.analysisDigest" :plots="analysis.plots" />
-            <StudyInferenceResults :results="analysis.inference ?? []" />
-            <StudyCategoricalResults :results="analysis.categorical ?? []" />
-          </article>
-        </template>
+        <AnalyticsFrame
+          v-if="statistics"
+          title="Deskriptive Studienauswertung"
+          view="study"
+          :report="statistics"
+        />
       </section>
       <section v-if="selectedCohortId" class="card card-body mt-3 mb-3">
         <h2 class="h5">Ledger für Export sichern</h2>
-        <p>Speichert den aktuellen validierten Datensatz und die Bewertung dauerhaft. Excel- und Hub-Exporte verwenden diese gespeicherten Einträge.</p>
+        <p>
+          Excel enthält alle gespeicherten Einträge der Studie, auch frühere Versionen.
+          „Observations“ zeigt Befunde und Klassifikationen, „Report sources“ die verwendeten
+          Abschlussberichte. Pseudonyme Daten geschützt aufbewahren.
+        </p>
+        <p v-if="!studyMetadata.preferredReportProfession" class="alert alert-info">
+          Aktuelle Quelle sind die Untersuchungsdaten. Für berichtsspezifische Befunde
+          <a href="#study-step-population">in Schritt 2 die Berufsgruppe wählen</a>
+          und die Kohorte speichern.
+        </p>
         <button class="btn btn-outline-secondary" :disabled="capturing || saving" data-test="check-ledger-coverage" @click="captureLedger(false)">Exportabdeckung prüfen</button>
         <button class="btn btn-primary" :disabled="capturing || saving || formSignature() !== savedFormSignature" data-test="capture-study-ledger" @click="captureLedger(true)">Aktuelle Kohorte im Ledger speichern</button>
         <p v-if="captureMessage" role="status">{{ captureMessage }}</p>
-        <button class="btn btn-link" @click="router.push('/export?mode=ledger')">Excel-Download und Hub-Transfer öffnen</button>
+        <button
+          v-if="capturedStudy"
+          class="btn btn-success"
+          data-test="download-study-ledger"
+          :disabled="capturing || saving"
+          @click="downloadStudy"
+        >
+          Gesamte Studie als Excel herunterladen
+        </button>
+        <button class="btn btn-link" @click="router.push('/export?mode=ledger')">Weitere Studien und Hub-Transfer öffnen</button>
       </section>
     </section>
   </main>
 </template>
 
 <script setup lang="ts">
-import StudyInferenceResults from '@/components/StudyInferenceResults.vue'
-import StudyCategoricalResults from '@/components/StudyCategoricalResults.vue'
-import StudyDatasetPlots from '@/components/StudyDatasetPlots.vue'
-import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, toRaw, watch } from 'vue'
+import StudyVocabularyOptions from '@/components/StudyVocabularyOptions.vue'
+import AnalyticsFrame from '@/components/AnalyticsFrame.vue'
+import { fetchStudyLedgerWorkbook } from '@/api/studyExportApi'
+import { saveDownload } from '@/utils/saveDownload'
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, toRaw, watch } from 'vue'
 import { useRouter } from 'vue-router'
-import { type StudyCohortPreviewFilters, type StudyCohortPreviewResponse } from '@/api/studyApi'
+import { storeToRefs } from 'pinia'
+import { type StudyCohortCenterOption, type StudyCohortOptions, type StudyCohortPreviewFilters, type StudyCohortPreviewResponse } from '@/api/studyApi'
 import { fetchAiDatasetOptions, type AiDatasetOption } from '@/api/aiDatasetApi'
 import StudyMetadataEditor from '@/components/StudyMetadataEditor.vue'
+import StudyVocabularyPublication from '@/components/StudyVocabularyPublication.vue'
 import DatasetManager from '@/components/AiDataset/DatasetManager.vue'
 import { delete_study, study_ledger_deletion_conflict } from '@/api/datasetLifecycleApi'
 import StudyTableImport from '@/components/StudyTableImport.vue'
 import StudyTextExtraction from '@/components/StudyTextExtraction.vue'
 import StudySetupGuide from '@/components/StudySetupGuide.vue'
+import StudyTermField from '@/components/StudyTermField.vue'
+import StudyTerminologySelect from '@/components/StudyTerminologySelect.vue'
 import StudySourcePicker from '@/components/StudySourcePicker.vue'
 import SourceDeselectedNotice from '@/components/SourceDeselectedNotice.vue'
+import { fetchAnnotationLabelCatalog, type AnnotationLabelCatalog } from '@/api/annotationLabelsApi'
+import { useStudyTerminologyConcepts } from '@/composables/useStudyTerminologyConcepts'
 import {
   activeSourceSettings,
   hypothesisCoverage,
@@ -945,6 +898,7 @@ import {
 } from '@/views/studies/studySetupGuide'
 import {
   studyCaptureCoverage,
+  fetchStudyCenters,
   fetchStudyCohorts,
   fetchStudyDefinition,
   fetchStudyStatistics,
@@ -955,30 +909,145 @@ import {
   type SavedStudyCohort,
   type StudyMetadata
 } from '@/api/studyCohortApi'
+import { useStudyVocabularyStore } from '@/stores/studyVocabularyStore'
+import { useStudySelectionStore } from '@/stores/studySelectionStore'
 import { useStudyCohortExportStore } from '@/stores/studyCohortExportStore'
+import { useStudySetupDraftStore } from '@/stores/studySetupDraftStore'
+import { useTerminologyStore } from '@/stores/terminologyStore'
 
 const router = useRouter()
+const choices = useStudyVocabularyStore()
+onMounted(() => { void choices.load() })
+const selection = useStudySelectionStore()
 const cohortExportStore = useStudyCohortExportStore()
-const studyName = ref('')
-const hypothesis = ref('')
-const studyMetadata = ref(emptyStudyMetadata())
+// The form lives in Pinia so entries survive navigating away and back.
+const draft = useStudySetupDraftStore()
+const {
+  studyName,
+  hypothesis,
+  studyMetadata,
+  selectedCohortId,
+  savedFormSignature,
+  selectedDatasetIds,
+  hasReportFilter,
+  hasVideoFilter,
+  selectedSources
+} = storeToRefs(draft)
+const filters = draft.filters
+const terminology = useTerminologyStore()
+const browsedPackage = ref<{ module: string; version: string } | null>(null)
+const browsingTerminology = computed({
+  get() {
+    if (browsedPackage.value) return browsedPackage.value
+    const [requirement] = studyMetadata.value.terminologyRequirements
+    if (studyMetadata.value.terminologyRequirements.length === 1 && requirement.module && requirement.version) {
+      return requirement
+    }
+    const active = terminology.registryActiveBundle
+    return { module: active?.moduleName ?? '', version: active?.version ?? '' }
+  },
+  set(value) {
+    browsedPackage.value = value
+  }
+})
+const { concepts: packageConcepts, vocabulary, loading: loadingTerms, error: termError, reload: reloadTerms } =
+  useStudyTerminologyConcepts(browsingTerminology)
+
+const packagePinned = computed(() => studyMetadata.value.terminologyRequirements.some(
+  ({ module, version }) => module === browsingTerminology.value.module && version === browsingTerminology.value.version
+))
+
+function pinStudyPackage(): void {
+  if (!packageConcepts.value || packagePinned.value) return
+  const { module, version } = browsingTerminology.value
+  studyMetadata.value.terminologyRequirements.push({ module, version })
+}
+
+function conceptHint(termCount: number | undefined): string {
+  if (termCount === undefined) return 'Kennung eingeben oder ein Terminologiepaket wählen.'
+  return termCount > 0
+    ? 'Wählen Sie einen Begriff, um die Kohorte einzuschränken.'
+    : 'Für dieses Feld gibt es keine Begriffe im Paket.'
+}
+
+const centerLoadError = ref('')
+const studyCenters = ref<StudyCohortCenterOption[]>([])
+const centerOptions = computed(() =>
+  centerLoadError.value ? undefined : studyCenters.value.map(({ key, label }) => ({ name: key, label }))
+)
+const annotationCatalog = ref<AnnotationLabelCatalog | null>(null)
+const annotationLoadError = ref(false)
+const annotationLoading = ref(false)
+const annotationOptions = computed(() =>
+  annotationCatalog.value?.labels.map(({ name, displayName }) => ({ name, label: displayName || name }))
+)
+const annotationHint = computed(() => {
+  if (annotationLoading.value) return 'Labelkatalog wird geladen …'
+  if (annotationLoadError.value) return 'Labelkatalog nicht verfügbar. Geben Sie die genaue Kennung ein.'
+  return 'Filtert nach einer positiven Frame-Annotation mit diesem Label.'
+})
+async function loadAnnotationOptions(): Promise<void> {
+  if (annotationCatalog.value || annotationLoading.value) return
+  annotationLoading.value = true
+  annotationLoadError.value = false
+  try {
+    annotationCatalog.value = await fetchAnnotationLabelCatalog()
+  } catch {
+    annotationLoadError.value = true
+  } finally {
+    annotationLoading.value = false
+  }
+}
+const centerLabels = computed(
+  () => new Map(studyCenters.value.map(({ key, label }) => [key, label]))
+)
 const savedCohorts = ref<SavedStudyCohort[]>([])
 const dataset_manager = ref<InstanceType<typeof DatasetManager> | null>(null)
 const datasetOptions = ref<AiDatasetOption[]>([])
-const selectedCohortId = ref('')
 const capturing = ref(false)
 const captureMessage = ref('')
+const capturedStudy = ref('')
+let captureRequest = 0
+
+async function downloadStudy(): Promise<void> {
+  if (!capturedStudy.value || capturing.value || saving.value) return
+  const request = ++captureRequest
+  capturing.value = true
+  try {
+    const workbook = await fetchStudyLedgerWorkbook(capturedStudy.value)
+    if (request !== captureRequest) return
+    saveDownload(workbook.blob, workbook.filename)
+    captureMessage.value = `${String(workbook.rowCount)} gespeicherte Einträge exportiert.`
+  } catch {
+    if (request === captureRequest) {
+      captureMessage.value = 'Excel-Export fehlgeschlagen. Zugriff und Abdeckung aller Kohorten der Studie prüfen.'
+    }
+  } finally {
+    if (request === captureRequest) capturing.value = false
+  }
+}
+
 async function captureLedger(capture: boolean) {
+  const request = ++captureRequest
   capturing.value = true
   captureMessage.value = ''
+  capturedStudy.value = ''
   try {
     const result = await studyCaptureCoverage(Number(selectedCohortId.value), capture)
+    if (request !== captureRequest) return
     captureMessage.value = `${String(result.coveredExaminations)} von ${String(result.examinations)} Untersuchungen gespeichert; ${String(result.missingCollections)} ohne Sammlung. Erneutes Speichern erfasst Änderungen.`
-  } catch { captureMessage.value = 'Ledger nicht verfügbar. Validierte Datensätze und exakt passende installierte Datenmodelle prüfen.' }
-  finally { capturing.value = false }
+    if (capture && result.studyUuid && result.coveredExaminations > 0 && result.missingCollections === 0) {
+      capturedStudy.value = result.studyUuid
+      if (typeof result.reportSources === 'number') {
+        captureMessage.value += ` Davon aus Abschlussberichten: ${String(result.reportSources)}, aus Untersuchungsdaten: ${String(result.coveredExaminations - result.reportSources)}.`
+      }
+    }
+  } catch {
+    if (request === captureRequest) captureMessage.value = 'Ledger nicht verfügbar. Validierte Datensätze und exakt passende installierte Datenmodelle prüfen.'
+  } finally {
+    if (request === captureRequest) capturing.value = false
+  }
 }
-const savedFormSignature = ref('')
-const selectedDatasetIds = ref<number[]>([])
 const saving = ref(false)
 const downloading = ref(false)
 const evaluating = ref(false)
@@ -986,39 +1055,65 @@ const statistics = ref<StudyStatisticsResponse | null>(null)
 const statisticsError = ref('')
 let statisticsController: AbortController | null = null
 const savedMessage = ref('')
-const hasReportFilter = ref<'' | 'true' | 'false'>('')
-const hasVideoFilter = ref<'' | 'true' | 'false'>('')
-const filters = reactive({
-  dateFrom: '',
-  dateTo: '',
-  centerKey: '',
-  examinationName: '',
-  documentType: '',
-  finding: '',
-  annotationLabel: '',
-  limit: 100
-})
 const preview = ref<StudyCohortPreviewResponse | null>(null)
 const loading = ref(false)
 const errorMessage = ref('')
 let activeController: AbortController | null = null
 
-const cohortOptions = computed(
-  () =>
-    preview.value?.options ?? {
-      centers: [],
-      examinations: [],
-      documentTypes: [],
-      findings: [],
-      annotationLabels: []
-    }
+const cohortOptions = ref<StudyCohortOptions | null>(null)
+const browsingKey = computed(() => terminology.bundleKey({
+  moduleName: browsingTerminology.value.module,
+  version: browsingTerminology.value.version
+}))
+const previewPackage = ref('')
+const selectedExamination = computed(() =>
+  vocabulary.value?.examination.find(({ name }) => name === filters.examinationName)
 )
+const examinationHint = computed(() =>
+  packageConcepts.value && filters.examinationName && !selectedExamination.value
+    ? 'Diese Untersuchung fehlt im gewählten Paket. Bitte Version oder Untersuchung prüfen.'
+    : conceptHint(packageConcepts.value?.examination.length)
+)
+const examinationFindings = computed(() => new Set(selectedExamination.value?.findings))
+const findingOptions = computed(() => {
+  const linked = examinationFindings.value
+  const observed = new Set(
+    previewPackage.value === browsingKey.value ? cohortOptions.value?.findings : []
+  )
+  return packageConcepts.value?.finding.map(({ name, label }) => {
+    const reasons = [
+      ...(linked.has(name) ? ['Zur Untersuchung'] : []),
+      ...(observed.has(name) ? ['In der letzten Vorschau'] : [])
+    ]
+    return {
+      name,
+      label: reasons.length ? label + ' · ' + reasons.join(' · ') : label,
+      rank: (linked.has(name) ? 2 : 0) + (observed.has(name) ? 1 : 0)
+    }
+  }).sort((a, b) => b.rank - a.rank)
+})
+const findingHint = computed(() => {
+  const name = filters.finding
+  if (name && findingOptions.value && !findingOptions.value.some(option => option.name === name)) {
+    return 'Diese Kennung fehlt im gewählten Paket. Bitte Version oder Befund prüfen.'
+  }
+  if (examinationFindings.value.size) {
+    return name && !examinationFindings.value.has(name)
+      ? 'Im Paket ist dieser Befund nicht mit der Untersuchung verknüpft. Bitte Auswahl prüfen.'
+      : 'Passende Befunde stehen zuerst. Alle Paketbegriffe bleiben auswählbar.'
+  }
+  return conceptHint(findingOptions.value?.length)
+})
+const documentTypeOptions = computed(() => {
+  const types = new Set(choices.options('document_type').map(({ value }) => value))
+  for (const observed of cohortOptions.value?.documentTypes ?? []) types.add(observed)
+  return [...types].map((name) => ({ name, label: choices.label('document_type', name) }))
+})
 
-// UI-only source selection; saved filters, links and protocol stay authoritative.
-const selectedSources = ref<StudySource[]>([])
-
+const selectedSavedCohort = computed(() =>
+  savedCohorts.value.find((row) => String(row.id) === selectedCohortId.value)
+)
 const setupState = computed<StudySetupState>(() => {
-  const cohort = savedCohorts.value.find((row) => String(row.id) === selectedCohortId.value)
   return {
     name: studyName.value,
     hypothesis: hypothesis.value,
@@ -1026,13 +1121,13 @@ const setupState = computed<StudySetupState>(() => {
     dateTo: filters.dateTo,
     centerKey: filters.centerKey,
     examinationName: filters.examinationName,
-    documentType: filters.documentType,
+    documentType: choices.label('document_type', filters.documentType),
     finding: filters.finding,
     annotationLabel: filters.annotationLabel,
     hasReport: hasReportFilter.value,
     hasVideo: hasVideoFilter.value,
     datasetIds: selectedDatasetIds.value,
-    importedExaminationCount: cohort?.importedExaminationCount ?? 0,
+    importedExaminationCount: selectedSavedCohort.value?.importedExaminationCount ?? 0,
     metadata: studyMetadata.value,
     saved: Boolean(selectedCohortId.value),
     unsaved: Boolean(selectedCohortId.value) && formSignature() !== savedFormSignature.value,
@@ -1099,6 +1194,9 @@ watch(
     evaluating.value = false
     statistics.value = null
     statisticsError.value = ''
+    ++captureRequest
+    capturedStudy.value = ''
+    capturing.value = false
     captureMessage.value = ''
     activeController?.abort()
     activeController = null
@@ -1186,6 +1284,7 @@ async function previewCohort(): Promise<void> {
   loading.value = true
   const name = studyName.value
   const description = hypothesis.value
+  const requestedPackage = browsingKey.value
   try {
     const result = await previewStudyCohort(
       {
@@ -1201,6 +1300,8 @@ async function previewCohort(): Promise<void> {
     if (controller.signal.aborted || activeController !== controller) return
     cohortExportStore.capture(name, description, result)
     preview.value = result
+    previewPackage.value = requestedPackage
+    cohortOptions.value = result.options
   } catch (error) {
     if (!controller.signal.aborted) {
       errorMessage.value = readableError(error)
@@ -1247,6 +1348,7 @@ async function delete_selected_study(): Promise<void> {
       await delete_study(cohortId, count)
     }
     selectedCohortId.value = ''
+    selection.select()
     preview.value = null
     await loadSavedOptions()
     selectCohort()
@@ -1257,19 +1359,53 @@ async function delete_selected_study(): Promise<void> {
   }
 }
 
-async function loadSavedOptions(): Promise<void> {
+let optionsRequest = 0
+async function loadStudyCenters(request: number): Promise<void> {
   try {
-    const [cohorts, datasets] = await Promise.all([fetchStudyCohorts(), fetchAiDatasetOptions()])
+    const centers = await fetchStudyCenters()
+    if (request !== optionsRequest) return
+    studyCenters.value = centers
+    centerLoadError.value = ''
+  } catch (error) {
+    if (request !== optionsRequest) return
+    studyCenters.value = []
+    centerLoadError.value = `Zentren konnten nicht geladen werden. ${readableError(error)}`
+  }
+}
+
+async function loadSavedOptions(): Promise<void> {
+  const restore = selection.study
+  const initialForm = formSignature()
+  const request = ++optionsRequest
+  try {
+    const [cohorts, datasets] = await Promise.all([
+      fetchStudyCohorts(), fetchAiDatasetOptions(), loadStudyCenters(request)
+    ])
+    if (request !== optionsRequest) return
     savedCohorts.value = cohorts
     datasetOptions.value = datasets
-    if (selectedCohortId.value) selectCohort()
+    reconcileSelection(restore, initialForm)
   } catch (error) {
+    if (request !== optionsRequest) return
     errorMessage.value = readableError(error)
   }
 }
 
+function reconcileSelection(restore: typeof selection.study, initialForm: string): void {
+  if (!savedFormSignature.value && restore && restore === selection.study && initialForm === formSignature()) {
+    selectedCohortId.value = String(restore.id)
+  } else if (!selectedCohortId.value || formSignature() !== savedFormSignature.value) {
+    return
+  }
+  selectCohort()
+  selectedCohortId.value = String(selection.study?.id ?? '')
+}
+
 function selectCohort(): void {
-  const cohort = savedCohorts.value.find((row) => String(row.id) === selectedCohortId.value)
+  browsedPackage.value = null
+  cohortOptions.value = null
+  const cohort = selectedSavedCohort.value
+  selection.select(cohort)
   studyName.value = cohort?.name ?? ''
   hypothesis.value = cohort?.hypothesis ?? ''
   studyMetadata.value = copyStudyMetadata(cohort?.studyMetadata)
@@ -1316,6 +1452,7 @@ async function saveCohort(): Promise<void> {
       },
       selectedCohortId.value ? Number(selectedCohortId.value) : undefined
     )
+    ++optionsRequest
     savedCohorts.value = [...savedCohorts.value.filter((row) => row.id !== cohort.id), cohort]
     selectedCohortId.value = String(cohort.id)
     selectCohort()
@@ -1329,17 +1466,26 @@ async function saveCohort(): Promise<void> {
   }
 }
 
+const canEvaluate = computed(() =>
+  selection.study?.id === Number(selectedCohortId.value) &&
+  !saving.value && !evaluating.value && formSignature() === savedFormSignature.value
+)
+
 async function evaluateStudy(): Promise<void> {
-  if (!selectedCohortId.value || evaluating.value || formSignature() !== savedFormSignature.value)
-    return
+  const study = selection.study
+  if (!study || !canEvaluate.value) return
   const controller = new AbortController()
+  selection.clearResult()
   statisticsController = controller
   evaluating.value = true
   statistics.value = null
   statisticsError.value = ''
   try {
-    const result = await fetchStudyStatistics(Number(selectedCohortId.value), controller.signal)
-    if (!controller.signal.aborted && statisticsController === controller) statistics.value = result
+    const result = await fetchStudyStatistics(study.id, controller.signal)
+    if (!controller.signal.aborted && study === selection.study) {
+      statistics.value = result
+      selection.recordResult(result)
+    }
   } catch (error) {
     if (!controller.signal.aborted) statisticsError.value = readableError(error)
   } finally {
@@ -1373,6 +1519,9 @@ async function downloadDefinition(): Promise<void> {
   }
 }
 
+watch(() => sourceVisible('videos'), (visible) => {
+  if (visible) void loadAnnotationOptions()
+}, { immediate: true })
 onMounted(loadSavedOptions)
 
 async function openCohortExport(): Promise<void> {
@@ -1412,6 +1561,8 @@ function availabilityClass(availability: string): string {
 }
 
 onBeforeUnmount(() => {
+  ++optionsRequest
+  ++captureRequest
   statisticsController?.abort()
   activeController?.abort()
   activeController = null
@@ -1425,5 +1576,11 @@ onBeforeUnmount(() => {
 
 .cohort-case {
   background: #fff;
+}
+
+@media (min-width: 768px) {
+  #study-cohort-terminology {
+    scroll-margin-top: 14rem;
+  }
 }
 </style>

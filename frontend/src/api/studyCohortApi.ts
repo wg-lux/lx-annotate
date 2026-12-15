@@ -1,6 +1,8 @@
-import axiosInstance, { r } from '@/api/axiosInstance'
+import type { AnnotationProfession } from '@/api/applicationSettingsApi'
+import axiosInstance, { r, silentRequestConfig } from '@/api/axiosInstance'
+import { endpoints } from '@/types/api/endpoints'
 import { buildStudyCohortPreviewQuery } from '@/api/studyApi'
-import type { StudyCohortPreviewFilters, StudyCohortPreviewResponse } from '@/api/studyApi'
+import type { StudyCohortCenterOption, StudyCohortPreviewFilters, StudyCohortPreviewResponse } from '@/api/studyApi'
 
 export interface StudyConceptReference {
   module: string
@@ -160,6 +162,14 @@ export interface StudyLabelPresentation {
 }
 
 export interface StudyMetadata {
+  vocabulary?: Record<string, {
+    value: string
+    de?: string
+    en?: string
+    aliases?: string[]
+    selectable?: boolean
+  }[]>
+  preferredReportProfession?: AnnotationProfession | null
   labelPresentation?: StudyLabelPresentation | null
   analysisDefinitions?: StudyAnalysisDefinition[]
   textExtraction?: StudyFindingTextRule[]
@@ -181,6 +191,8 @@ export function emptyStudyMetadata(): StudyMetadata {
 
 function metadataPayload(metadata: StudyMetadata) {
   return {
+    ...(metadata.vocabulary ? { vocabulary: metadata.vocabulary } : {}),
+    ...(metadata.preferredReportProfession ? { preferred_report_profession: metadata.preferredReportProfession } : {}),
     ...(metadata.labelPresentation !== undefined
       ? {
           label_presentation:
@@ -223,6 +235,7 @@ function metadataPayload(metadata: StudyMetadata) {
 
 export interface SavedStudyCohort {
   id: number
+  vocabularyManaged?: boolean
   name: string
   hypothesis: string
   filters: StudyCohortPreviewFilters
@@ -241,6 +254,62 @@ export interface StudyCohortDefinition {
 }
 
 const path = 'media/studies/cohorts/'
+const publicationPath = `${endpoints.study.vocabulary}publication/`
+
+export interface VocabularyTarget {
+  id: number
+  name: string
+}
+
+const publicationStatuses = ['applied', 'pending', 'review', 'rejected', 'failed', 'unreachable'] as const
+export interface VocabularyPublication {
+  digest: string
+  results: (VocabularyTarget & { status: typeof publicationStatuses[number] })[]
+}
+
+function validId(id: unknown): id is number {
+  return typeof id === 'number' && Number.isSafeInteger(id) && id > 0
+}
+
+function validTargets(rows: unknown): rows is VocabularyTarget[] {
+  return Array.isArray(rows) && rows.every((row: unknown) =>
+    !!row && typeof row === 'object' && 'id' in row && validId(row.id) &&
+    'name' in row && typeof row.name === 'string' && !!row.name.trim()
+  ) && new Set(rows.map((row: VocabularyTarget) => row.id)).size === rows.length
+}
+
+export async function fetchVocabularyTargets(): Promise<VocabularyTarget[]> {
+  const { data } = await axiosInstance.get<{ targets: unknown } | null>(
+    r(publicationPath), silentRequestConfig({ timeout: 15_000 })
+  )
+  if (!validTargets(data?.targets)) throw new TypeError('Invalid vocabulary publication targets')
+  return data.targets
+}
+
+function validReceipt(data: VocabularyPublication | null, targets?: readonly number[]): data is VocabularyPublication {
+  if (typeof data?.digest !== 'string' || !data.digest.trim() || !validTargets(data.results)) return false
+  if (!data.results.every(row => publicationStatuses.includes(row.status))) return false
+  return targets === undefined || (
+    data.results.length === targets.length && data.results.every(row => targets.includes(row.id))
+  )
+}
+
+export async function publishVocabulary(
+  cohortId: number, targetIds?: readonly number[]
+): Promise<VocabularyPublication> {
+  if (!validId(cohortId) || (targetIds !== undefined && (
+    !targetIds.length || !targetIds.every(validId) || new Set(targetIds).size !== targetIds.length
+  ))) throw new TypeError('Invalid vocabulary publication selection')
+  const { data } = await axiosInstance.post<VocabularyPublication | null>(
+    r(publicationPath),
+    { cohort_id: cohortId, ...(targetIds === undefined ? {} : { target_ids: targetIds }) },
+    silentRequestConfig()
+  )
+  if (!validReceipt(data, targetIds)) {
+    throw new TypeError('Invalid vocabulary publication result')
+  }
+  return data
+}
 
 export async function fetchStudyDefinition(id: number): Promise<Blob> {
   const { data } = await axiosInstance.get<Blob>(r(`${path}${String(id)}/definition/`), {
@@ -251,6 +320,10 @@ export async function fetchStudyDefinition(id: number): Promise<Blob> {
 }
 const datasetPath = (id: number | string) =>
   `settings/application/ai_datasets/${String(id)}/study_cohorts/`
+
+export async function fetchStudyCenters(): Promise<StudyCohortCenterOption[]> {
+  return (await axiosInstance.get<StudyCohortCenterOption[]>(r(`${path}centers/`))).data
+}
 
 export async function fetchStudyCohorts(): Promise<SavedStudyCohort[]> {
   const { data } = await axiosInstance.get<SavedStudyCohort[]>(r(path))
@@ -359,6 +432,8 @@ export async function fetchStudyStatistics(
 }
 
 export interface StudyCaptureCoverage {
+  studyUuid: string | null
+  reportSources: number | null
   examinations: number
   coveredExaminations: number
   missingCollections: number

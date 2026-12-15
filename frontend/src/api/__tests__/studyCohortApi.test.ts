@@ -3,6 +3,8 @@ import {
   fetchStudyCohorts,
   fetchStudyDefinition,
   fetchStudyStatistics,
+  fetchVocabularyTargets,
+  publishVocabulary,
   emptyStudyMetadata,
   linkDatasetStudyCohort,
   previewStudyCohort,
@@ -12,6 +14,7 @@ import {
 const axios = vi.hoisted(() => ({ get: vi.fn(), post: vi.fn(), put: vi.fn() }))
 vi.mock('@/api/axiosInstance', () => ({
   default: axios,
+  silentRequestConfig: () => ({ suppressErrorToast: true }),
   r: (path: string) => `/endoreg-api/${path}`
 }))
 
@@ -35,6 +38,36 @@ describe('saved cohort API', () => {
     dataset_ids: [1, 2],
     filters: { has_video: false, center_key: 'center' }
   }
+
+  it('publishes the saved cohort by id, omitting target_ids only for all configured peers', async () => {
+    const url = '/endoreg-api/media/studies/vocabulary/publication/'
+    const targets = [{ id: 21, name: 'West' }, { id: 22, name: 'Ost' }]
+    axios.get.mockResolvedValueOnce({ data: { targets } })
+    expect(await fetchVocabularyTargets()).toEqual(targets)
+    expect(axios.get).toHaveBeenCalledWith(url, expect.anything())
+    const results = targets.map(row => ({ ...row, status: row.id === 21 ? 'pending' : 'review' }))
+    axios.post.mockResolvedValue({ data: { digest: 'digest', results } })
+    await publishVocabulary(3)
+    expect(axios.post).toHaveBeenCalledWith(url, { cohort_id: 3 }, expect.anything())
+    await publishVocabulary(3, [21, 22])
+    expect(axios.post).toHaveBeenCalledWith(url, { cohort_id: 3, target_ids: [21, 22] }, expect.anything())
+    const rejection = { digest: 'digest', results: [{ ...targets[0], status: 'rejected' }] }
+    axios.post.mockResolvedValueOnce({ data: rejection })
+    expect(await publishVocabulary(3, [21])).toEqual(rejection)
+  })
+
+  it('rejects invalid publication targets and incomplete receipts', async () => {
+    for (const ids of [[], [0], [1, 1]]) await expect(publishVocabulary(3, ids)).rejects.toThrow()
+    expect(axios.post).not.toHaveBeenCalled()
+    axios.get.mockResolvedValueOnce({ data: { targets: [{ id: -1, name: 'invalid' }] } })
+    await expect(fetchVocabularyTargets()).rejects.toThrow()
+    axios.post.mockResolvedValueOnce({ data: { digest: 'digest', results: [] } })
+    await expect(publishVocabulary(3, [1])).rejects.toThrow()
+    axios.post.mockResolvedValueOnce({
+      data: { digest: 'digest', results: [{ id: 2, name: 'Ost', status: 'unknown' }] }
+    })
+    await expect(publishVocabulary(3)).rejects.toThrow()
+  })
 
   it('persists the same definition for create, update and cancellable preview', async () => {
     const controller = new AbortController()
@@ -84,6 +117,7 @@ describe('saved cohort API', () => {
     await saveStudyCohort({
       ...definition,
       studyMetadata: {
+        preferredReportProfession: 'physician',
         participatingCenters: [{ centerKey: 'center-a', name: 'Center A' }],
         ageGroups: [{ name: 'All ages', minimumAge: 0, maximumAge: null }],
         terminologyRequirements: [
@@ -105,6 +139,7 @@ describe('saved cohort API', () => {
     expect(axios.post).toHaveBeenCalledWith('/endoreg-api/media/studies/cohorts/', {
       ...payload,
       study_metadata: {
+        preferred_report_profession: 'physician',
         participating_centers: [{ center_key: 'center-a', name: 'Center A' }],
         age_groups: [{ name: 'All ages', minimum_age: 0, maximum_age: null }],
         terminology_requirements: [
@@ -121,6 +156,27 @@ describe('saved cohort API', () => {
             ]
           }
         ]
+      }
+    })
+  })
+
+  it('keeps study vocabulary overrides when saving loaded metadata', async () => {
+    const { default: client, convertIncomingResponseData } =
+      await vi.importActual<typeof import('@/api/axiosInstance')>('@/api/axiosInstance')
+    const vocabulary = {
+      document_type: [{ value: 'histology_final', de: 'Histologiebefund' }],
+      gender: [{ value: 'other', aliases: ['d'], selectable: false }]
+    }
+    axios.get.mockResolvedValueOnce({
+      data: convertIncomingResponseData([{ id: 3, study_metadata: { ...emptyStudyMetadata(), vocabulary } }])
+    })
+    const [saved] = await fetchStudyCohorts()
+    expect(saved.studyMetadata?.vocabulary?.documentType).toEqual(vocabulary.document_type)
+    await saveStudyCohort({ ...definition, studyMetadata: saved.studyMetadata }, saved.id)
+    await client.put('/cohort', axios.put.mock.calls[0][1], {
+      adapter: (config) => {
+        expect(JSON.parse(String(config.data))).toMatchObject({ study_metadata: { vocabulary } })
+        return Promise.resolve({ config, data: {}, status: 200, statusText: 'OK', headers: {} })
       }
     })
   })

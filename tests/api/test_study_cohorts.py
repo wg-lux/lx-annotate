@@ -8,6 +8,7 @@ from django.core.exceptions import ValidationError
 from django.core.files.uploadedfile import SimpleUploadedFile
 from endoreg_db.models import (
     AIDataSet,
+    AnonymExaminationReport,
     Center,
     Examination,
     Finding,
@@ -18,12 +19,14 @@ from endoreg_db.models import (
     PatientExamination,
     PatientFinding,
     PortalUserInfo,
+    RawPdfFile,
     VideoFile,
-    VideoState,
 )
+from endoreg_db.services.media.state import update_media_state
 from rest_framework.test import APIClient
 
 from lx_annotate.models import StudyCohort
+from tests.media_state_helpers import create_report_state, create_video_state
 
 pytestmark = pytest.mark.django_db
 BASE = "/endoreg-api/media/studies/cohorts/"
@@ -48,6 +51,114 @@ def definition(dataset_ids=()):
         "filters": {"limit": 100},
         "dataset_ids": list(dataset_ids),
     }
+
+
+def test_authorized_study_choices_round_trip_without_changing_baseline(setup_cohorts):
+    from lx_dtypes.utils.study_setup_yaml import parse_study_setup_yaml
+
+    client, _, _, _ = setup_cohorts
+    edits = {
+        "document_type": [
+            {"value": "histology_draft", "de": "Vorläufige Histologie"},
+            {"value": "report_draft", "selectable": False},
+        ],
+        "gender": [{"value": "other", "de": "Weitere Angabe"}],
+    }
+    response = client.post(
+        BASE, {**definition(), "study_metadata": {"vocabulary": edits}}, format="json"
+    )
+    assert response.status_code == 201, response.data
+    cohort_id = response.data["id"]
+    exported = client.get(f"{BASE}{cohort_id}/definition/")
+    parsed = parse_study_setup_yaml(exported.content.decode())
+    assert (
+        parsed.cohorts[0].study_metadata.model_dump(mode="json")["vocabulary"] == edits
+    )
+    dropdown = "/endoreg-api/anonymization/document-types/dropdown/"
+    scoped = client.get(dropdown, {"cohort_id": cohort_id})
+    assert scoped.status_code == 200
+    labels = {row["value"]: row["label"] for row in scoped.json()}
+    assert labels["histology_draft"] == "Vorläufige Histologie"
+    assert "report_draft" not in labels
+    baseline = client.get(dropdown, {"language": "en"}).json()
+    assert {"value": "report_draft", "label": "Draft report"} in baseline
+
+
+@pytest.mark.parametrize("assigned", [True, False])
+def test_received_vocabulary_applies_without_rewriting_source_definition(
+    setup_cohorts, assigned
+):
+    from datetime import UTC
+
+    from endoreg_db.models import NetworkNode
+    from endoreg_db.services.studies.vocabulary_publication import (
+        StudyVocabularyPublication,
+        effective_vocabulary_digest,
+        receive_vocabulary,
+    )
+    from lx_dtypes.models.contracts.study_metadata import StudyMetadata
+    from lx_dtypes.utils.study_setup_yaml import parse_study_setup_yaml
+
+    client, _, _, _ = setup_cohorts
+    created = client.post(BASE, definition(), format="json")
+    assert created.data["vocabulary_managed"] is False
+    cohort = StudyCohort.objects.get(pk=created.data["id"])
+    if not assigned:
+        cohort.study = None
+        cohort.save()
+    url = f"{BASE}{cohort.pk}/"
+    node = NetworkNode.objects.create(node_key="publisher", display_name="Publisher")
+    edits = {"document_type": [{"value": "report_final", "de": "Abschlussbericht"}]}
+    overrides = StudyMetadata.model_validate({"vocabulary": edits}).vocabulary
+    publication = StudyVocabularyPublication(
+        study_uuid=cohort.study.uuid if cohort.study else None,
+        cohort_uuid=cohort.definition_uuid,
+        source_node_key=node.node_key,
+        revision=cohort.updated_at.astimezone(UTC).isoformat(),
+        vocabulary=overrides,
+        effective_digest=effective_vocabulary_digest(overrides),
+    )
+    assert receive_vocabulary(node, publication).status == "review"
+    reviews = "/endoreg-api/media/studies/vocabulary/conflicts/"
+    pending = client.get(reviews)
+    assert pending.status_code == 200, pending.data
+    (change,) = pending.data
+    assert change["cohort_id"] == cohort.pk
+    assert not client.get(url).data["study_metadata"].get("vocabulary")
+    decision = {
+        **{key: change[key] for key in ("id", "digest", "snapshot_digest")},
+        "decisions": [
+            {
+                "group": "document_type",
+                "value": "report_final",
+                "action": "map",
+                "target": "report_final",
+            }
+        ],
+        "dataset_mode": "in_place",
+    }
+    response = client.post(reviews, decision, format="json")
+    assert response.status_code == 200, response.data
+    assert client.post(reviews, decision, format="json").status_code == 409
+    saved = client.get(url).data
+    assert saved["vocabulary_managed"] is True
+    assert saved["study_metadata"]["vocabulary"] == edits
+    dropdown = "/endoreg-api/anonymization/document-types/dropdown/"
+    report = {"value": "report_final", "label": "Abschlussbericht"}
+    assert report in client.get(dropdown, {"cohort_id": cohort.pk}).json()
+    assert report not in client.get(dropdown).json()
+    modified = {**definition(), "name": "Changed name"}
+    assert client.put(url, modified, format="json").status_code == 400
+    modified["study_metadata"] = saved["study_metadata"]
+    updated = client.put(url, modified, format="json")
+    assert updated.status_code == 200, updated.data
+    assert updated.data["vocabulary_managed"] is True
+    assert updated.data["study_id"] == cohort.study_id
+    assert updated.data["name"] == "Changed name"
+    document = parse_study_setup_yaml(client.get(url + "definition/").content.decode())
+    assert not document.cohorts[0].study_metadata.vocabulary
+    assert client.delete(url).status_code == 409
+    assert StudyCohort.objects.filter(pk=cohort.pk).exists()
 
 
 def test_label_configuration_save_reload_and_yaml_preserve_identity(setup_cohorts):
@@ -175,14 +286,10 @@ def test_statistics_revalidates_stored_identity_and_center_access(setup_cohorts)
     assert client.post(url, {}, format="json").status_code == 403
 
 
-def test_statistics_evaluates_every_lesion_with_exact_package_coverage(
-    setup_cohorts, monkeypatch
-):
-    from uuid import uuid4
-
+@pytest.fixture
+def ready_analysis_metadata(monkeypatch):
     from lx_dtypes.models.interface.KnowledgeBase import KnowledgeBase
 
-    client, _, center, datasets = setup_cohorts
     kb = KnowledgeBase.model_validate(
         {
             "config": {"name": "research", "version": "1.0.0"},
@@ -213,6 +320,16 @@ def test_statistics_evaluates_every_lesion_with_exact_package_coverage(
                 {"classification": "result", "operator": "eq", "value": choice}
             ]
         }
+    return metadata
+
+
+def test_statistics_evaluates_every_lesion_with_exact_package_coverage(
+    setup_cohorts, ready_analysis_metadata
+):
+    from uuid import uuid4
+
+    client, _, center, datasets = setup_cohorts
+    metadata = ready_analysis_metadata
     for dataset, version in zip(datasets, ("1.0.0", "2.0.0"), strict=True):
         examination, _ = add_video(center, dataset)
         findings = []
@@ -289,6 +406,57 @@ def test_bidirectional_many_to_many_links_survive_reload_and_unlink(setup_cohort
     assert datasets[0].image_annotations.count() == 0
 
 
+def test_independent_study_crud_and_statistics_on_shared_dataset(
+    setup_cohorts, ready_analysis_metadata
+):
+    from endoreg_db.models.other.study_cohort import StudyCohort as StoredCohort
+
+    client, user, center, datasets = setup_cohorts
+    dataset = datasets[0]
+    examination, video = add_video(center, dataset)
+    payload = {**definition([dataset.pk]), "study_metadata": ready_analysis_metadata}
+    first = client.post(BASE, {**payload, "name": "All examinations"}, format="json")
+    second = client.post(BASE, {**payload, "name": "Follow-up only"}, format="json")
+    assert first.status_code == second.status_code == 201
+    first_row, second_row = (
+        StoredCohort.objects.get(pk=response.data["id"], created_by=user)
+        for response in (first, second)
+    )
+    assert first_row.study_id and second_row.study_id
+    assert first_row.study_id != second_row.study_id
+    assert set(dataset.study_cohorts.values_list("pk", flat=True)) == {
+        first_row.pk,
+        second_row.pk,
+    }
+    first_url, second_url = (f"{BASE}{row.pk}/" for row in (first_row, second_row))
+    original = client.get(first_url).data
+    updated = {
+        **payload,
+        "name": "Later follow-up",
+        "filters": {"date_from": "2027-01-01"},
+    }
+    response = client.put(second_url, updated, format="json")
+    assert response.status_code == 200, response.data
+    second_row.refresh_from_db()
+    assert second_row.filters["date_from"] == "2027-01-01"
+    assert second_row.name == updated["name"]
+    assert client.get(first_url).data == original
+
+    def examination_count(url):
+        response = client.post(f"{url}statistics/", {}, format="json")
+        assert response.status_code == 200, response.data
+        return response.data["dataset_examination_count"]
+
+    assert examination_count(first_url) == 1
+    assert examination_count(second_url) == 0
+    assert client.delete(second_url).status_code == 204
+    assert not StoredCohort.objects.filter(pk=second_row.pk).exists()
+    assert client.get(second_url).status_code == 404
+    assert dataset.study_cohorts.get().pk == first_row.pk
+    assert VideoFile.objects.filter(pk=video.pk, examination=examination).exists()
+    assert examination_count(first_url) == 1
+
+
 def test_cohort_definition_validated_at_model_and_api_boundaries(setup_cohorts):
     client, user, _, _ = setup_cohorts
     assert (
@@ -350,7 +518,7 @@ def add_video(center, dataset, *, linked=True, real=False, validated=True):
         center=center,
         patient=patient,
         examination=examination if linked else None,
-        state=VideoState.objects.create(
+        state=create_video_state(
             anonymization_validated=validated, processed_file_sha256="a" * 64
         ),
         raw_video_hash=f"cohort-video-{dataset.pk}-{linked}-{real}-{validated}",
@@ -400,6 +568,60 @@ def test_preview_uses_union_of_datasets_and_explains_exclusions(setup_cohorts):
     response = client.post(f"{BASE}preview/", definition([empty.pk]), format="json")
     assert response.data["cases"] == []
     assert response.data["eligibility"]["candidate_examination_count"] == 0
+
+
+def test_multicenter_report_and_video_follow_current_center_access(setup_cohorts):
+    client, user, first, datasets = setup_cohorts
+    second = Center.objects.create(
+        name="referral-center", display_name="Überweisungszentrum"
+    )
+    profile = PortalUserInfo.objects.get(user=user)
+    case, video = add_video(first, datasets[0])
+    report = RawPdfFile.objects.create(
+        examination=case,
+        center=second,
+        pdf_hash="b" * 64,
+        state=create_report_state(
+            anonymization_validated=True, processed_file_sha256="c" * 64
+        ),
+        processed_file=SimpleUploadedFile("study.pdf", b"processed study report"),
+    )
+    data = definition([datasets[0].pk])
+    data["filters"].update(has_report=True, has_video=True)
+
+    def preview():
+        response = client.post(f"{BASE}preview/", data, format="json")
+        assert response.status_code == 200, response.data
+        return response.data
+
+    assert preview()["cases"] == []
+    assert client.get(f"{BASE}centers/").data == [
+        {"key": first.center_key, "label": first.display_name}
+    ]
+    full_report = AnonymExaminationReport.objects.create(
+        patient=case.patient, patient_examination=case, center=second
+    )
+    RawPdfFile.objects.filter(pk=report.pk).update(
+        examination=None, anonym_examination_report=full_report
+    )
+    assert preview()["cases"] == []
+    profile.centers.add(second)
+    assert {"key": second.center_key, "label": second.display_name} in client.get(
+        f"{BASE}centers/"
+    ).data
+    (row,) = preview()["cases"]
+    assert set(row["center_keys"]) == {first.center_key, second.center_key}
+    assert [item["id"] for item in row["reports"]] == [report.pk]
+    assert [item["id"] for item in row["videos"]] == [video.pk]
+    # A non-member video on the same examination is also read by cohort consumers.
+    VideoFile.objects.filter(pk=video.pk).update(center=second)
+    datasets[0].examinations.add(case)
+    datasets[0].image_annotations.clear()
+    RawPdfFile.objects.filter(pk=report.pk).update(
+        center=first, examination=case, anonym_examination_report=None
+    )
+    profile.centers.remove(second)
+    assert preview()["cases"] == []
 
 
 def test_dataset_outside_center_scope_is_rejected(setup_cohorts):
@@ -504,7 +726,7 @@ def add_eligible_media(case):
         center=case.patient.center,
         patient=case.patient,
         examination=case,
-        state=VideoState.objects.create(
+        state=create_video_state(
             anonymization_validated=True,
             processed_file_sha256="b" * 64,
         ),
@@ -635,6 +857,46 @@ def test_versioned_criteria_use_all_criteria_any_exact_reference_and_active_find
     assert {row["patient_examination_id"] for row in result.data["cases"]} == set(
         expected
     )
+    # The doctor documented a finding on a case with no active live finding.
+    # The selected source must determine both this criterion and the saved finding filter.
+    from endoreg_db.models.report.patient_examination_report import (
+        PatientExaminationReport,
+    )
+    from lx_dtypes.models.contracts.dtypes_record_persistence import (
+        DtypesRecordPersistencePayload,
+    )
+
+    report_record = DtypesRecordPersistencePayload.model_validate(
+        {
+            "patient": str(case.patient_id),
+            "examination": examination.name,
+            "knowledge_base_module": "research",
+            "knowledge_base_version": "1.0.0",
+            "patient_findings": [
+                {"finding": finding.name, "patient_examination": examination.name}
+            ],
+        }
+    )
+    PatientExaminationReport.objects.create(
+        patient_examination=case,
+        author_profession="physician",
+        updated_by=User.objects.get(username="cohort-owner"),
+        template_name="preview",
+        status="final",
+        dtypes_record=report_record.model_dump(mode="json"),
+    )
+    data["study_metadata"]["preferred_report_profession"] = "physician"
+    data["filters"]["finding"] = finding.name.upper()
+    selected = client.post(f"{BASE}preview/", data, format="json")
+    assert selected.status_code == 200, selected.data
+    assert [row["patient_examination_id"] for row in selected.data["cases"]] == [
+        case.pk
+    ]
+    assert selected.data["cases"][0]["findings"] == [finding.name]
+    assert selected.data["cases"][0]["examinations"][0]["study_finding_names"] == [
+        finding.name
+    ]
+    assert selected.data["options"]["findings"] == [finding.name]
     data["study_metadata"]["inclusion_criteria"][0]["concepts"][0]["name"] = "missing"
     assert client.post(f"{BASE}preview/", data, format="json").status_code == 400
     assert client.post(BASE, data, format="json").status_code == 400
@@ -1072,7 +1334,7 @@ def test_plot_annotation_evidence_is_scoped_and_missing_is_not_negative(setup_co
     )
     # Segment creation invalidates publication evidence; model the subsequently
     # published processed generation before checking its annotation projection.
-    VideoState.objects.filter(pk=video.state_id).update(processed_file_sha256="a" * 64)
+    update_media_state(video.state, changes={"processed_file_sha256": "a" * 64})
     assert "video" not in study_plot_labels(cases, config, {video.pk})[str(first.uuid)]
     LabelVideoSegmentState.objects.filter(origin=segment).update(is_validated=True)
     assert (
@@ -1086,7 +1348,7 @@ def test_plot_annotation_evidence_is_scoped_and_missing_is_not_negative(setup_co
         )
         == {}
     )
-    VideoState.objects.filter(pk=video.state_id).update(anonymization_validated=False)
+    update_media_state(video.state, changes={"anonymization_validated": False})
     assert study_plot_labels(cases, config, {video.pk}) == {}
     config.labels[0].reference = "not-provisioned"
     with pytest.raises(ValueError, match="dataloader"):

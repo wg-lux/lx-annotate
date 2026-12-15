@@ -20,6 +20,23 @@
       <p class="mb-0" role="status" data-test="study-next-action">
         <strong>Nächster Schritt:</strong> {{ nextAction }}
       </p>
+      <a href="#study-cohort-terminology" class="small">Terminologie für die Kohortenfilter wählen</a>
+      <details class="small mt-1">
+        <summary>Wie komme ich vom Paket zu strukturierten Daten?</summary>
+        <ol class="mb-1">
+          <li>Vorhandenes Paket unter <a href="/einstellungen">Einstellungen → Terminologie</a>
+            auswählen oder importieren. Für neue Begriffe den
+            <a href="https://wg-lux.github.io/lx-terminology-editor/" target="_blank" rel="noopener noreferrer">Terminologie-Editor</a>
+            öffnen. Dort nur Definitionen verwenden, keine Patientendaten.</li>
+          <li>In Schritt 2 die Paketversion ins Protokoll übernehmen. Filter allein legen keine
+            Version fest. Einschlusskriterien bestimmen, welche Befunde erforderlich sind.</li>
+          <li>Untersuchung wählen und unter „Strukturierte Befunde“ passende Begriffe prüfen.
+            Im Bericht den Katalogbefund hinzufügen und die Klassifikationen ausfüllen.
+            Die Suche allein speichert keinen Befund.</li>
+          <li>Neue Kohorte vor dem Speichern in der Vorschau prüfen. Bei einer gespeicherten
+            Kohorte zuerst Änderungen speichern, dann die Vorschau aktualisieren.</li>
+        </ol>
+      </details>
     </div>
   </nav>
 </template>
@@ -39,7 +56,7 @@ const status_label: Record<StepStatus, string> = {
 </script>
 
 <style scoped>
-.study-setup-guide {
+.study-setup-guide:not(:has(details[open])) {
   position: sticky;
   top: 0;
   z-index: 2;
@@ -66,5 +83,11 @@ const status_label: Record<StepStatus, string> = {
 
 .study-step-blocked {
   opacity: 0.7;
+}
+
+@media (max-width: 767.98px) {
+  .study-setup-guide:not(:has(details[open])) {
+    position: static;
+  }
 }
 </style>

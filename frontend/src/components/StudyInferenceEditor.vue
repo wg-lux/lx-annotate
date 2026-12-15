@@ -23,24 +23,33 @@
           v-model="variable.role"
           class="form-select"
         >
-          <option value="index">Indexbefund</option>
-          <option value="polyp">Polyp</option>
-          <option value="previous_follow_up">Vorherige Kontrolle</option>
-          <option value="follow_up">Kontrolle</option>
+          <StudyVocabularyOptions :options="choices.options('role')" />
         </select></label
       >
-      <label class="col"
-        >Klassifikation<input
+      <div class="col">
+        <StudyTermField
           v-model="variable.classification"
-          class="form-control"
+          label="Klassifikation"
+          :options="studyClassifications(vocabulary, model.unitFinding, variable.role)"
+          empty-label="Klassifikation wählen"
+          hint="Die Klassifikation muss das zu messende Merkmal enthalten."
           required
-      /></label>
-      <label class="col"
-        >Numerischer Deskriptor<input
+        />
+      </div>
+      <div class="col">
+        <StudyTermField
           v-model="variable.descriptor"
-          class="form-control"
+          label="Numerischer Deskriptor"
+          :options="
+            studyClassificationDescriptors(vocabulary, variable.classification, true)?.map(
+              toStudyTerminologyConcept
+            )
+          "
+          empty-label="Deskriptor wählen"
+          hint="Wählen Sie ein numerisches Merkmal der Klassifikation."
           required
-      /></label>
+        />
+      </div>
       <button
         type="button"
         class="btn btn-link"
@@ -76,9 +85,7 @@
           data-test="inference-method"
           @change="resetMethod(test)"
         >
-          <option value="welch_t_test">Unabhängiger t-Test (Welch)</option>
-          <option value="paired_t_test">Gepaarter t-Test</option>
-          <option value="linear_regression">Multiple lineare Regression</option>
+          <StudyVocabularyOptions :options="choices.options('inference_method')" />
         </select></label
       >
       <label
@@ -167,8 +174,7 @@
           v-model="test.missing"
           class="form-select"
         >
-          <option value="error">Auswertung abbrechen</option>
-          <option value="complete_case">Nur vollständige Beobachtungen (Ausschlüsse zählen)</option>
+          <StudyVocabularyOptions :options="choices.options('missing')" />
         </select></label
       >
       <button
@@ -190,7 +196,19 @@
   </fieldset>
 </template>
 <script setup lang="ts">
+import StudyVocabularyOptions from '@/components/StudyVocabularyOptions.vue'
+import { useStudyVocabularyStore } from '@/stores/studyVocabularyStore'
 import type { StudyAnalysisDefinition, StudyInference } from '@/api/studyCohortApi'
+import StudyTermField from '@/components/StudyTermField.vue'
+import type { CoreConceptCollection } from '@/types/coreConcepts'
+import {
+  studyClassifications,
+  studyClassificationDescriptors,
+  toStudyTerminologyConcept
+} from '@/composables/useStudyTerminologyConcepts'
+
+const choices = useStudyVocabularyStore()
+defineProps<{ vocabulary?: CoreConceptCollection | null }>()
 const model = defineModel<StudyAnalysisDefinition>({ required: true })
 function addVariable(): void {
   model.value.variables = [

@@ -3,6 +3,7 @@
     <label class="d-block">
       Terminologiename
       <input
+        ref="searchInput"
         v-model="model.name"
         class="form-control concept-input"
         type="search"
@@ -11,17 +12,30 @@
         required
         :aria-expanded="open && results.length > 0"
         :aria-controls="listId"
+        :aria-describedby="`${listId}-help`"
         :placeholder="identityReady ? `${kindLabel} suchen …` : 'Zuerst Terminologiepaket wählen'"
         data-test="concept-search-input"
         @focus="open = true"
         @input="open = true"
         @keydown.esc="open = false"
-        @blur="closeSoon"
+        @keydown.down.prevent="focusResult"
+        @blur="handleBlur"
       />
     </label>
+    <small
+      :id="`${listId}-help`"
+      class="form-text"
+    >
+      {{
+        identityReady
+          ? 'Nach Anzeigename oder Kennung suchen. Leeres Feld zeigt die ersten Begriffe.'
+          : 'Zuerst ein Paket auswählen, um seine Begriffe zu sehen.'
+      }}
+    </small>
     <ul
       v-if="open && results.length"
       :id="listId"
+      ref="resultList"
       class="list-group concept-search-results"
       role="listbox"
     >
@@ -29,10 +43,17 @@
         v-for="concept in results"
         :key="concept.name"
         role="option"
+        tabindex="-1"
         :aria-selected="concept.name === model.name"
         class="list-group-item list-group-item-action"
         data-test="concept-search-result"
         @mousedown.prevent="choose(concept.name)"
+        @keydown.enter.prevent="choose(concept.name)"
+        @keydown.space.prevent="choose(concept.name)"
+        @keydown.down.prevent="focusAdjacent($event, 'next')"
+        @keydown.up.prevent="focusAdjacent($event, 'previous')"
+        @keydown.esc.prevent="returnToInput"
+        @focusout="handleBlur"
       >
         <span class="fw-medium">{{ concept.label }}</span>
         <small
@@ -72,7 +93,7 @@
 </template>
 
 <script setup lang="ts">
-import { computed, ref, useId } from 'vue'
+import { computed, nextTick, ref, useId } from 'vue'
 import type { StudyConceptReference } from '@/api/studyCohortApi'
 import {
   searchStudyTerminologyConcepts,
@@ -82,6 +103,8 @@ import {
 const model = defineModel<StudyConceptReference>({ required: true })
 const listId = `concept-search-${useId()}`
 const open = ref(false)
+const resultList = ref<HTMLUListElement | null>(null)
+const searchInput = ref<HTMLInputElement | null>(null)
 
 const identity = computed(() => ({ module: model.value.module, version: model.value.version }))
 const identityReady = computed(() => Boolean(identity.value.module && identity.value.version))
@@ -99,10 +122,32 @@ const unknownName = computed(
 
 function choose(name: string): void {
   model.value.name = name
+  returnToInput()
+}
+
+function returnToInput(): void {
+  searchInput.value?.focus()
   open.value = false
 }
 
-function closeSoon(): void {
+async function focusResult(): Promise<void> {
+  open.value = true
+  await nextTick()
+  resultList.value?.querySelector<HTMLElement>('[role="option"]')?.focus()
+}
+
+function focusAdjacent(event: KeyboardEvent, direction: 'next' | 'previous'): void {
+  const target = event.currentTarget
+  if (!(target instanceof HTMLElement)) return
+  const sibling = direction === 'next' ? target.nextElementSibling : target.previousElementSibling
+  if (sibling instanceof HTMLElement) sibling.focus()
+  else if (direction === 'previous') searchInput.value?.focus()
+}
+
+function handleBlur(event: FocusEvent): void {
+  const next = event.relatedTarget
+  if (next === searchInput.value || (next instanceof Node && resultList.value?.contains(next)))
+    return
   open.value = false
 }
 </script>

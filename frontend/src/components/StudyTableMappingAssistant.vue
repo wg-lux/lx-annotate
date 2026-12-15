@@ -8,15 +8,23 @@
       v-if="!file"
       class="small mt-2 mb-0"
     >
-      Zuerst unten eine CSV- oder Excel-Tabelle auswählen; ihre Spalten und Werte werden dann
-      hier den Begriffen der Wissensbasis zugeordnet.
+      Zuerst oben eine CSV- oder Excel-Tabelle auswählen. Hier können Sie dann Spalten und Werte
+      den Begriffen der Wissensbasis zuordnen.
     </p>
+    <p v-else-if="choices.error" class="alert alert-danger" role="alert">
+      {{ choices.error }}
+      <button type="button" class="btn btn-link" @click="choices.load()">Erneut laden</button>
+    </p>
+    <p v-else-if="!choices.ready" role="status">Auswahllisten werden geladen …</p>
     <template v-else>
       <p class="small mt-2">
         Die Tabelle wird nur gelesen, nicht gespeichert. Werte werden nur aus Spalten gelesen, die
         Sie Geschlecht, Untersuchung, Befund oder Klassifikation zuordnen.
       </p>
-      <div class="row g-2 mb-2">
+      <div
+        class="row g-2 mb-2"
+        @input="emit('edited')"
+      >
         <div
           v-if="isCsv"
           class="col-sm-4"
@@ -32,10 +40,7 @@
             class="form-select"
             :disabled="busy"
           >
-            <option value=";">Semikolon (;)</option>
-            <option value=",">Komma (,)</option>
-            <option :value="'\t'">Tabulator</option>
-            <option value="|">Senkrechter Strich (|)</option>
+            <StudyVocabularyOptions :options="choices.options('delimiter')" />
           </select>
         </div>
         <div
@@ -53,8 +58,7 @@
             class="form-select"
             :disabled="busy"
           >
-            <option value="utf-8-sig">UTF-8</option>
-            <option value="cp1252">Windows-1252</option>
+            <StudyVocabularyOptions :options="choices.options('encoding')" />
           </select>
         </div>
         <div
@@ -99,9 +103,10 @@
           />
         </div>
       </div>
+      <p v-if="!validSource" role="alert">Bitte Trennzeichen und Zeichenkodierung für diese Studie wählen.</p>
       <button
         class="btn btn-outline-secondary mb-3"
-        :disabled="busy"
+        :disabled="busy || !validSource"
         data-test="read-columns"
         @click="read_columns"
       >
@@ -212,13 +217,8 @@
               class="form-select"
               :disabled="busy"
             >
-              <option
-                v-for="format in DATE_FORMATS"
-                :key="format"
-                :value="format"
-              >
-                {{ format ? DATE_FORMAT_LABELS[format] : 'ISO (JJJJ-MM-TT) oder Excel-Datum' }}
-              </option>
+              <option value="">ISO (JJJJ-MM-TT) oder Excel-Datum</option>
+              <StudyVocabularyOptions :options="choices.options('date_format')" />
             </select>
           </div>
         </div>
@@ -273,8 +273,7 @@
                 aria-label="Herkunft der Untersuchung"
                 :disabled="busy"
               >
-                <option value="constant">Für alle Zeilen gleich</option>
-                <option value="column">Aus einer Spalte</option>
+                <StudyVocabularyOptions :options="choices.options('mapping_source')" />
               </select>
             </div>
             <div class="col-sm-8">
@@ -288,11 +287,15 @@
               >
                 <option value="">Untersuchung wählen</option>
                 <option
-                  v-for="name in examinationChoices(inspection.vocabulary)"
-                  :key="name"
-                  :value="name"
+                  v-for="term in terminologyOptions(
+                    inspection.vocabulary,
+                    'Examination',
+                    examinationChoices(inspection.vocabulary)
+                  )"
+                  :key="term.name"
+                  :value="term.name"
                 >
-                  {{ name }}
+                  {{ option_label(term) }}
                 </option>
               </select>
               <select
@@ -302,9 +305,7 @@
                 class="form-select"
                 aria-label="Spalte der Untersuchung"
                 :disabled="busy"
-                @change="
-                  set_column(draft.examination, ($event.target as HTMLSelectElement).value)
-                "
+                @change="set_column(draft.examination, ($event.target as HTMLSelectElement).value)"
               >
                 <option value="">Spalte wählen</option>
                 <option
@@ -348,8 +349,7 @@
                 aria-label="Herkunft des Befunds"
                 :disabled="busy"
               >
-                <option value="column">Aus einer Spalte</option>
-                <option value="constant">Für alle Zeilen gleich</option>
+                <StudyVocabularyOptions :options="choices.options('mapping_source')" />
               </select>
             </div>
             <div class="col-sm-4">
@@ -362,11 +362,15 @@
               >
                 <option value="">Befund wählen</option>
                 <option
-                  v-for="name in findingChoices(draft, inspection.vocabulary)"
-                  :key="name"
-                  :value="name"
+                  v-for="term in terminologyOptions(
+                    inspection.vocabulary,
+                    'Finding',
+                    findingChoices(draft, inspection.vocabulary)
+                  )"
+                  :key="term.name"
+                  :value="term.name"
                 >
-                  {{ name }}
+                  {{ option_label(term) }}
                 </option>
               </select>
               <select
@@ -413,11 +417,15 @@
               >
                 <option value="">Klassifikation wählen</option>
                 <option
-                  v-for="name in classificationChoices(finding, inspection.vocabulary)"
-                  :key="name"
-                  :value="name"
+                  v-for="term in terminologyOptions(
+                    inspection.vocabulary,
+                    'Classification',
+                    classificationChoices(finding, inspection.vocabulary)
+                  )"
+                  :key="term.name"
+                  :value="term.name"
                 >
-                  {{ name }}
+                  {{ option_label(term) }}
                 </option>
               </select>
             </div>
@@ -476,6 +484,13 @@
             Werte einlesen
           </button>
         </div>
+        <p
+          v-if="value_targets.length"
+          class="small text-muted"
+        >
+          Eindeutige Begriffe und Aliasse aus dem gewählten Terminologiepaket werden vorbelegt.
+          Prüfen Sie die Vorschläge und wählen Sie bei mehrdeutigen Werten den passenden Begriff.
+        </p>
         <section
           v-for="target in value_targets"
           :key="target.key"
@@ -507,11 +522,11 @@
                   >
                     <option value="">Nicht zugeordnet</option>
                     <option
-                      v-for="identifier in target.identifiers"
-                      :key="identifier"
-                      :value="identifier"
+                      v-for="term in target.options"
+                      :key="term.name"
+                      :value="term.name"
                     >
-                      {{ identifier }}
+                      {{ target.key === 'gender' ? term.label : option_label(term) }}
                     </option>
                   </select>
                 </td>
@@ -560,6 +575,8 @@
 </template>
 
 <script setup lang="ts">
+import StudyVocabularyOptions from '@/components/StudyVocabularyOptions.vue'
+import { useScopedStudyVocabulary, useStudyVocabularyStore } from '@/stores/studyVocabularyStore'
 import { computed, reactive, ref, watch } from 'vue'
 import { isAxiosError } from 'axios'
 import { v4 as uuidv4 } from 'uuid'
@@ -569,11 +586,11 @@ import {
   type TableColumnValues,
   type TableInspection,
   type TablePrefill,
-  type TableSourceSettings
+  type TableSourceSettings,
+  type TableVocabularyTerm
 } from '@/api/tableImportApi'
 import {
   DATE_FIELDS,
-  DATE_FORMATS,
   FIELD_LABELS,
   IDENTITY_FIELDS,
   PATIENT_LINE_FIELDS,
@@ -589,20 +606,25 @@ import {
   mappingDocument,
   matchValues,
   newFinding,
+  terminologyOptions,
+  terminologySpellings,
   valueColumns,
   type MappedColumn
 } from '@/components/studyTableMapping'
 
-const props = defineProps<{ file: File | null }>()
-const emit = defineEmits<{ saved: [id: string] }>()
+const props = defineProps<{
+  file: File | null
+  cohortId?: number | null
+  knowledgeBase?: import('@/api/tableImportApi').TableMappingVocabulary['knowledgeBase']
+}>()
+const emit = defineEmits<{ saved: [id: string]; edited: [] }>()
 
-const DATE_FORMAT_LABELS: Record<string, string> = {
-  '%d.%m.%Y': 'TT.MM.JJJJ',
-  '%d.%m.%y': 'TT.MM.JJ',
-  '%d/%m/%Y': 'TT/MM/JJJJ',
-  '%m/%d/%Y': 'MM/TT/JJJJ',
-  '%Y-%m-%d': 'JJJJ-MM-TT'
-}
+// The import page can select a different cohort from the active study.
+const active = useStudyVocabularyStore()
+const localId = computed(() => props.cohortId !== active.cohortId ? props.cohortId : undefined)
+const local = reactive(useScopedStudyVocabulary(localId))
+const choices = computed(() => localId.value != null ? local : active)
+watch(choices, (current) => { void current.load() }, { immediate: true })
 
 const source = reactive<TableSourceSettings>({
   delimiter: ';',
@@ -618,25 +640,48 @@ const sheets = ref<string[]>([])
 const busy = ref(false)
 const error = ref('')
 const isCsv = computed(() => props.file?.name.toLowerCase().endsWith('.csv') ?? false)
+const validSource = computed(() => !isCsv.value || Boolean(
+  choices.value.resolve('delimiter', source.delimiter) && choices.value.resolve('encoding', source.encoding)
+))
+let contextRevision = 0
+
+function resetInspection(name = ''): void {
+  contextRevision += 1
+  busy.value = false
+  inspection.value = null
+  prefill.value = null
+  prefilled.value = []
+  error.value = ''
+  Object.assign(draft, emptyDraft(), { name })
+}
 
 watch(
-  () => props.file,
+  [
+    () => props.file,
+    () => props.cohortId,
+    () => props.knowledgeBase?.knowledgeBaseModule,
+    () => props.knowledgeBase?.knowledgeBaseVersion
+  ],
   () => {
-    inspection.value = null
-    prefill.value = null
-    prefilled.value = []
     sheets.value = []
     source.sheet = null
-    error.value = ''
-  }
+    resetInspection()
+  },
+  { flush: 'sync' }
 )
+
+// A new file resets the draft without changing a reusable saved mapping.
+watch(draft, () => {
+  if (inspection.value) emit('edited')
+})
 
 // Headers and values read under other source settings no longer apply.
 watch(
   () => ({ ...source }),
   () => {
-    inspection.value = null
-  }
+    resetInspection(draft.name)
+  },
+  { flush: 'sync' }
 )
 
 function show_error(cause: unknown): void {
@@ -664,9 +709,14 @@ interface ValueTarget {
   mapped: MappedColumn
   read: TableColumnValues
   identifiers: string[]
+  kind?: TableVocabularyTerm['kind']
 }
 
-const value_targets = computed<ValueTarget[]>(() => {
+function option_label(term: { name: string; label: string }): string {
+  return term.name === term.label ? term.name : `${term.label} (${term.name})`
+}
+
+const value_targets = computed(() => {
   const current = inspection.value
   if (!current) return []
   const vocabulary = current.vocabulary
@@ -677,7 +727,9 @@ const value_targets = computed<ValueTarget[]>(() => {
           key: 'gender',
           label: FIELD_LABELS.gender,
           mapped: draft.gender,
-          identifiers: vocabulary.genders
+          identifiers: choices.value.options('gender')
+            .map(({ value }) => value)
+            .filter((name) => vocabulary.genders.includes(name))
         }
       ]
   if (draft.examination.mode === 'column') {
@@ -685,6 +737,7 @@ const value_targets = computed<ValueTarget[]>(() => {
       key: 'examination',
       label: FIELD_LABELS.examination,
       mapped: draft.examination,
+      kind: 'Examination',
       identifiers: examinationChoices(vocabulary)
     })
   }
@@ -694,6 +747,7 @@ const value_targets = computed<ValueTarget[]>(() => {
         key: `finding-${String(index)}`,
         label: `Befund ${finding.key}`,
         mapped: finding,
+        kind: 'Finding',
         identifiers: findingChoices(draft, vocabulary)
       })
     }
@@ -702,6 +756,7 @@ const value_targets = computed<ValueTarget[]>(() => {
         key: `finding-${String(index)}-${String(itemIndex)}`,
         label: `Befund ${finding.key}, ${item.classification || 'Klassifikation'}`,
         mapped: item,
+        kind: 'ClassificationChoice',
         identifiers: choiceOptions(item.classification, vocabulary)
       })
     })
@@ -710,66 +765,87 @@ const value_targets = computed<ValueTarget[]>(() => {
     const read = candidate.mapped.column
       ? inspectedValues(current, candidate.mapped.column)
       : undefined
-    return read ? [{ ...candidate, read }] : []
+    if (!read) return []
+    const terms = candidate.kind
+      ? terminologyOptions(vocabulary, candidate.kind, candidate.identifiers)
+      : []
+    const options = candidate.kind
+      ? terms
+      : candidate.identifiers.map((name) => ({ name, label: choices.value.label('gender', name) }))
+    return [{ ...candidate, read, terms, options }]
   })
 })
 
 const problems = computed(() => draftProblems(draft, inspection.value))
 
 async function read_columns(): Promise<void> {
-  if (!props.file) return
+  if (!props.file || busy.value || !validSource.value) return
+  const revision = contextRevision
   busy.value = true
   error.value = ''
   try {
-    inspection.value = await inspect_table(props.file, { ...source }, [], true)
-    sheets.value = inspection.value.sheets
-    if (inspection.value.prefill) {
-      prefill.value = inspection.value.prefill
+    const result = await inspect_table(props.file, { ...source }, [], true, {
+      cohortId: props.cohortId,
+      knowledgeBase: props.knowledgeBase
+    })
+    if (revision !== contextRevision) return
+    inspection.value = result
+    sheets.value = result.sheets
+    if (result.prefill) {
+      prefill.value = result.prefill
       prefilled.value = applyPrefill(draft, prefill.value)
     }
   } catch (cause) {
+    if (revision !== contextRevision) return
     inspection.value = null
     show_error(cause)
   } finally {
-    busy.value = false
+    if (revision === contextRevision) busy.value = false
   }
 }
 
 async function read_values(): Promise<void> {
-  if (!props.file) return
+  if (!props.file || busy.value) return
+  const revision = contextRevision
   busy.value = true
   error.value = ''
   try {
-    inspection.value = await inspect_table(props.file, { ...source }, valueColumns(draft))
-    const spellings = genderSpellings(prefill.value)
+    const result = await inspect_table(props.file, { ...source }, valueColumns(draft), false, {
+      cohortId: props.cohortId,
+      knowledgeBase: props.knowledgeBase
+    })
+    if (revision !== contextRevision) return
+    inspection.value = result
+    const gender = genderSpellings(prefill.value)
     for (const target of value_targets.value) {
       target.mapped.values = matchValues(
         target.read.values,
         target.identifiers,
         target.mapped.values,
-        target.key === 'gender' ? spellings : {}
+        target.key === 'gender' ? gender : terminologySpellings(target.terms)
       )
     }
   } catch (cause) {
-    show_error(cause)
+    if (revision === contextRevision) show_error(cause)
   } finally {
-    busy.value = false
+    if (revision === contextRevision) busy.value = false
   }
 }
 
 async function save(): Promise<void> {
   const current = inspection.value
-  if (!current || problems.value.errors.length) return
+  if (!current || busy.value || problems.value.errors.length) return
+  const revision = contextRevision
   busy.value = true
   error.value = ''
   try {
     const document = mappingDocument(draft, { ...source }, current.vocabulary, uuidv4())
     const saved = await save_table_mapping(JSON.stringify(document, null, 2))
-    emit('saved', saved.id)
+    if (revision === contextRevision) emit('saved', saved.id)
   } catch (cause) {
-    show_error(cause)
+    if (revision === contextRevision) show_error(cause)
   } finally {
-    busy.value = false
+    if (revision === contextRevision) busy.value = false
   }
 }
 </script>

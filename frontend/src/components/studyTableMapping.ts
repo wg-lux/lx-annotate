@@ -2,6 +2,7 @@ import type {
   TableColumnValues,
   TableInspection,
   TableMappingVocabulary,
+  TableVocabularyTerm,
   TablePrefill,
   TableSourceSettings
 } from '@/api/tableImportApi'
@@ -32,9 +33,6 @@ export const FIELD_LABELS: Record<IdentityField | 'gender' | 'examination', stri
 }
 
 export const DATE_FIELDS: ReadonlySet<IdentityField> = new Set(['dob', 'examination_date'])
-
-/** strptime formats; ISO dates and native Excel dates are always accepted. */
-export const DATE_FORMATS = ['', '%d.%m.%Y', '%d.%m.%y', '%d/%m/%Y', '%m/%d/%Y', '%Y-%m-%d'] as const
 
 /** Fields the registered spacy_patient extractor can read from a free-text patient line. */
 export const PATIENT_LINE_FIELDS: ReadonlySet<IdentityField> = new Set([
@@ -135,7 +133,9 @@ export function examinationChoices(vocabulary: TableMappingVocabulary): string[]
 
 export function findingChoices(draft: MappingDraft, vocabulary: TableMappingVocabulary): string[] {
   if (draft.examination.mode === 'constant' && draft.examination.value) {
-    const examination = vocabulary.examinations.find((item) => item.name === draft.examination.value)
+    const examination = vocabulary.examinations.find(
+      (item) => item.name === draft.examination.value
+    )
     if (examination) return examination.findings
   }
   return vocabulary.findings.map((item) => item.name)
@@ -165,6 +165,36 @@ export function choiceOptions(
   return vocabulary.classifications.find((item) => item.name === classification)?.choices ?? []
 }
 
+export function terminologyOptions(
+  vocabulary: TableMappingVocabulary,
+  kind: TableVocabularyTerm['kind'],
+  identifiers: readonly string[]
+): TableVocabularyTerm[] {
+  const terms = new Map(
+    vocabulary.terms?.filter((term) => term.kind === kind).map((term) => [term.name, term])
+  )
+  return identifiers.map((name) => terms.get(name) ?? { kind, name, label: name, aliases: [] })
+}
+
+function fold(value: string): string {
+  return value.normalize('NFC').trim().toLocaleLowerCase('de')
+}
+
+/** An alias shared by several eligible terms must be resolved by the user. */
+export function terminologySpellings(terms: readonly TableVocabularyTerm[]): ValueMap {
+  const spellings = new Map<string, string | null>()
+  for (const term of terms) {
+    for (const alias of [term.label, ...term.aliases]) {
+      const key = fold(alias)
+      const previous = spellings.get(key)
+      spellings.set(key, previous === undefined || previous === term.name ? term.name : null)
+    }
+  }
+  return Object.fromEntries(
+    [...spellings].filter((pair): pair is [string, string] => pair[1] !== null)
+  )
+}
+
 /**
  * Keeps existing choices, then matches each inspected value to an identifier
  * with the same spelling ignoring case; anything else stays unmapped.
@@ -175,15 +205,25 @@ export function matchValues(
   previous: ValueMap = {},
   spellings: ValueMap = {}
 ): ValueMap {
-  const byFold = new Map(identifiers.map((identifier) => [identifier.toLocaleLowerCase(), identifier]))
+  const byFold = new Map<string, string | null>()
+  for (const identifier of identifiers) {
+    const folded = fold(identifier)
+    byFold.set(folded, byFold.has(folded) ? null : identifier)
+  }
   const known = (identifier: string | undefined): string | undefined =>
     identifier && identifiers.includes(identifier) ? identifier : undefined
   return Object.fromEntries(
     values.map((value) => {
-      const folded = value.toLocaleLowerCase()
+      const folded = fold(value)
+      const assigned = Object.prototype.hasOwnProperty.call(previous, value) ? previous[value] : undefined
       return [
         value,
-        known(previous[value]) ?? byFold.get(folded) ?? known(spellings[folded]) ?? ''
+        assigned === ''
+          ? ''
+          : (known(assigned) ??
+            known(value) ??
+            byFold.get(folded) ??
+            (byFold.has(folded) ? '' : (known(spellings[folded]) ?? '')))
       ]
     })
   )
@@ -192,17 +232,17 @@ export function matchValues(
 /** Default table spellings ("w", "weiblich") by lower-case spelling. */
 export function genderSpellings(prefill: TablePrefill | null): ValueMap {
   return Object.fromEntries(
-    (prefill?.genderSpellings ?? []).map((item) => [
-      item.spelling.toLocaleLowerCase(),
-      item.identifier
-    ])
+    (prefill?.genderSpellings ?? []).map((item) => [fold(item.spelling), item.identifier])
   )
 }
 
 type Suggestion = TablePrefill['fields'][number]
 
 /** Each returns false when the user already set the field. */
-const PREFILL: Record<'gender' | 'examination' | 'finding', (draft: MappingDraft, column: string) => boolean> = {
+const PREFILL: Record<
+  'gender' | 'examination' | 'finding',
+  (draft: MappingDraft, column: string) => boolean
+> = {
   gender: (draft, column) => {
     if (draft.gender.column) return false
     draft.gender.column = column
@@ -220,7 +260,11 @@ const PREFILL: Record<'gender' | 'examination' | 'finding', (draft: MappingDraft
   }
 }
 
-function prefillIdentity(draft: MappingDraft, field: IdentityField, suggestion: Suggestion): boolean {
+function prefillIdentity(
+  draft: MappingDraft,
+  field: IdentityField,
+  suggestion: Suggestion
+): boolean {
   if (draft.identity[field].column) return false
   draft.identity[field] = {
     column: suggestion.column,
@@ -262,16 +306,24 @@ function mappedColumnProblems(
   label: string,
   target: MappedColumn,
   inspection: TableInspection | null,
-  problems: DraftProblems
+  problems: DraftProblems,
+  allowed?: readonly string[]
 ): void {
   const read = inspectedValues(inspection, target.column)
   if (!read) {
     problems.errors.push(`${label}: Werte der Spalte „${target.column}“ einlesen.`)
     return
   }
-  const unmapped = read.values.filter((value) => !target.values[value])
+  const unmapped = read.values.filter(
+    (value) => !Object.prototype.hasOwnProperty.call(target.values, value) || !target.values[value]
+  )
   if (unmapped.length) {
-    problems.errors.push(`${label}: ${String(unmapped.length)} Wert(e) noch keinem Begriff zugeordnet.`)
+    problems.errors.push(
+      `${label}: ${String(unmapped.length)} Wert(e) noch keinem Begriff zugeordnet.`
+    )
+  }
+  if (allowed && Object.values(target.values).some((name) => name && !allowed.includes(name))) {
+    problems.errors.push(`${label}: Zuordnung enthält einen nicht zulässigen Begriff.`)
   }
   if (read.truncated) {
     problems.warnings.push(
@@ -284,10 +336,16 @@ function columnProblems(
   label: string,
   target: MappedColumn,
   inspection: TableInspection | null,
-  problems: DraftProblems
+  problems: DraftProblems,
+  allowed?: readonly string[]
 ): void {
-  if (!target.column) problems.errors.push(`${label}: Spalte wählen.`)
-  else mappedColumnProblems(label, target, inspection, problems)
+  if (!target.column || (inspection && !inspection.columns.includes(target.column))) {
+    problems.errors.push(`${label}: Spalte wählen.`)
+  } else mappedColumnProblems(label, target, inspection, problems, allowed)
+}
+
+function isAllowed(name: string, allowed?: readonly string[]): boolean {
+  return Boolean(name) && (allowed === undefined || allowed.includes(name))
 }
 
 /** Constant sources need an identifier; column sources need mapped values. */
@@ -295,52 +353,95 @@ function sourceProblems(
   label: string,
   target: SourceOrConstant,
   inspection: TableInspection | null,
-  problems: DraftProblems
+  problems: DraftProblems,
+  allowed?: readonly string[]
 ): void {
-  if (target.mode === 'column') columnProblems(label, target, inspection, problems)
-  else if (!target.value) problems.errors.push(`${label}: Begriff wählen.`)
+  if (target.mode === 'column') columnProblems(label, target, inspection, problems, allowed)
+  else if (!isAllowed(target.value, allowed)) {
+    problems.errors.push(`${label}: Zulässigen Begriff wählen.`)
+  }
 }
 
 function findingProblems(
   finding: FindingDraft,
   keys: Set<string>,
   inspection: TableInspection | null,
-  problems: DraftProblems
+  problems: DraftProblems,
+  allowed?: readonly string[]
 ): void {
   const label = `Befund ${finding.key}`
-  if (!finding.key.trim() || keys.has(finding.key)) {
+  const key = finding.key.trim()
+  if (!key || keys.has(key)) {
     problems.errors.push(`${label}: eindeutigen Gruppennamen vergeben.`)
   }
-  keys.add(finding.key)
-  sourceProblems(label, finding, inspection, problems)
+  keys.add(key)
+  sourceProblems(label, finding, inspection, problems, allowed)
+  const vocabulary = inspection?.vocabulary
+  const eligible = vocabulary && classificationChoices(finding, vocabulary)
   const classifications = new Set<string>()
   for (const item of finding.classifications) {
     const itemLabel = `${label}, Klassifikation ${item.classification || 'ohne Namen'}`
-    if (!item.classification || classifications.has(item.classification)) {
+    if (!isAllowed(item.classification, eligible) || classifications.has(item.classification)) {
       problems.errors.push(`${itemLabel}: eindeutige Klassifikation wählen.`)
     }
     classifications.add(item.classification)
-    columnProblems(itemLabel, item, inspection, problems)
+    columnProblems(
+      itemLabel,
+      item,
+      inspection,
+      problems,
+      vocabulary && choiceOptions(item.classification, vocabulary)
+    )
   }
 }
 
-export function draftProblems(draft: MappingDraft, inspection: TableInspection | null): DraftProblems {
-  const problems: DraftProblems = { errors: [], warnings: [] }
-  if (!draft.name.trim()) problems.errors.push('Namen für die Zuordnung vergeben.')
+function identityProblems(
+  draft: MappingDraft,
+  inspection: TableInspection | null,
+  problems: DraftProblems
+): void {
+  const hasColumn = (column: string) =>
+    Boolean(column) && (!inspection || inspection.columns.includes(column))
   for (const field of IDENTITY_FIELDS) {
-    if (!draft.identity[field].column) problems.errors.push(`${FIELD_LABELS[field]}: Spalte wählen.`)
+    if (!hasColumn(draft.identity[field].column))
+      problems.errors.push(`${FIELD_LABELS[field]}: Spalte wählen.`)
   }
   if (draft.gender.extractor) {
-    if (!draft.gender.column) problems.errors.push(`${FIELD_LABELS.gender}: Spalte wählen.`)
+    if (!hasColumn(draft.gender.column))
+      problems.errors.push(`${FIELD_LABELS.gender}: Spalte wählen.`)
     problems.warnings.push(
       `${FIELD_LABELS.gender}: wird aus dem Vornamen geschätzt, nicht aus der Tabelle gelesen; bitte prüfen.`
     )
   } else {
-    columnProblems(FIELD_LABELS.gender, draft.gender, inspection, problems)
+    columnProblems(
+      FIELD_LABELS.gender,
+      draft.gender,
+      inspection,
+      problems,
+      inspection?.vocabulary.genders
+    )
   }
-  sourceProblems(FIELD_LABELS.examination, draft.examination, inspection, problems)
+}
+
+export function draftProblems(
+  draft: MappingDraft,
+  inspection: TableInspection | null
+): DraftProblems {
+  const problems: DraftProblems = { errors: [], warnings: [] }
+  const vocabulary = inspection?.vocabulary
+  if (!draft.name.trim()) problems.errors.push('Namen für die Zuordnung vergeben.')
+  identityProblems(draft, inspection, problems)
+  sourceProblems(
+    FIELD_LABELS.examination,
+    draft.examination,
+    inspection,
+    problems,
+    vocabulary && examinationChoices(vocabulary)
+  )
   const keys = new Set<string>()
-  for (const finding of draft.findings) findingProblems(finding, keys, inspection, problems)
+  const allowed = vocabulary && findingChoices(draft, vocabulary)
+  for (const finding of draft.findings)
+    findingProblems(finding, keys, inspection, problems, allowed)
   return problems
 }
 
@@ -360,7 +461,9 @@ function column(name: string, extra: Omit<ColumnDocument, 'columns'> = {}): Colu
 
 /** Identity maps are omitted, so cells already spelled as identifiers pass unchanged. */
 function valuesOf(target: MappedColumn): Pick<ColumnDocument, 'values'> {
-  const identity = Object.entries(target.values).every(([value, identifier]) => value === identifier)
+  const identity = Object.entries(target.values).every(
+    ([value, identifier]) => value === identifier
+  )
   return identity ? {} : { values: { ...target.values } }
 }
 
