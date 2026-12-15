@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { mount } from '@vue/test-utils'
 import { createPinia, setActivePinia } from 'pinia'
 import { createMemoryHistory } from 'vue-router'
 
@@ -7,6 +8,7 @@ import { useReportingFlowStore } from '@/stores/reportingFlowStore'
 import { useToastStore } from '@/stores/toastStore'
 import { useAuthKcStore } from '@/stores/auth_kc'
 import { savePatientExaminationDraft } from '@/api/reportDraftApi'
+import PackageChannelsPage from '@/views/PackageChannelsPage.vue'
 
 vi.mock('@/api/reportDraftApi', () => ({
   savePatientExaminationDraft: vi.fn()
@@ -65,13 +67,48 @@ describe('reporting routes', () => {
     ['/report-generator', '/reporting'],
     ['/reporting/123/template-requirements', '/reporting/123/findings'],
     ['/reporting/:patient_examination_id/findings', '/reporting'],
-    ['/reporting/case-setup', '/reporting/case-setup']
+    ['/reporting/case-setup', '/reporting/case-setup'],
+    ['/reporting/template-builder', '/berichtsvorlagen'],
+    ['/reporting/123', '/reporting/123/findings'],
+    ['/reporting/123/report-editor', '/reporting/123/report-editor']
   ])('resolves %s through the application route configuration', async (from, expected) => {
     const router = createAppRouter(createMemoryHistory())
 
     await router.push(from)
 
     expect(router.currentRoute.value.path).toBe(expected)
+  })
+
+  it('renders every per-examination stage inside the guided report builder', () => {
+    const router = createAppRouter(createMemoryHistory())
+    for (const stage of [
+      'findings',
+      'report-editor',
+      'frame-selector',
+      'report-export',
+      'finalized'
+    ]) {
+      const resolved = router.resolve(`/reporting/123/${stage}`)
+      expect(resolved.matched.map((record) => record.path)).toEqual([
+        '/reporting',
+        '/reporting/:patient_examination_id',
+        `/reporting/:patient_examination_id/${stage}`
+      ])
+      expect(resolved.params.patient_examination_id).toBe('123')
+    }
+  })
+
+  it('opens the package-channel guide with links to terminology settings and reporting', async () => {
+    const router = createAppRouter(createMemoryHistory())
+    await router.push('/paketkanaele')
+    expect(router.currentRoute.value.name).toBe('Externe Paketkanäle')
+
+    const guide = mount(PackageChannelsPage, { global: { plugins: [router] } })
+    expect(guide.get('h1').text()).toBe('Externe Paketkanäle')
+    expect(guide.text()).toContain('lx-dtypes-kb-registry install-channel')
+    expect(guide.get('a[href="/einstellungen#terminologie"]').text()).toContain('Terminologie')
+    expect(guide.get('a[href="/reporting"]').text()).toBe('Reporting')
+    guide.unmount()
   })
 
   it('rejects repeated patient-examination route parameters instead of joining them', async () => {
@@ -122,6 +159,23 @@ describe('reporting routes', () => {
     expect(savePatientExaminationDraft).toHaveBeenCalledTimes(1)
     expect(flow.hasUnpersistedDraftChanges).toBe(false)
     expect(router.currentRoute.value.path).toBe('/reporting')
+  })
+
+  it('keeps the worklist open when switching examinations would lose a dirty draft', async () => {
+    const router = createAppRouter(createMemoryHistory())
+    await router.push('/reporting')
+    const flow = createDirtyDraft(123)
+    vi.mocked(savePatientExaminationDraft).mockRejectedValueOnce(new Error('storage unavailable'))
+
+    await router.push('/reporting/456/findings')
+
+    expect(router.currentRoute.value.path).toBe('/reporting')
+    expect(flow.hasUnpersistedDraftChanges).toBe(true)
+
+    await router.push('/reporting/456/findings')
+
+    expect(router.currentRoute.value.path).toBe('/reporting/456/findings')
+    expect(flow.hasUnpersistedDraftChanges).toBe(false)
   })
 
   it('does not flush while final report persistence is active', async () => {

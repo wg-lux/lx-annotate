@@ -87,6 +87,34 @@ describe('report template discovery', () => {
     expect(wrapper.get('#new-examination-template').attributes('disabled')).toBeUndefined()
   })
 
+  it('preselects a compatible saved package and lets the user change its version', async () => {
+    fetchCatalog.mockResolvedValue({
+      revision: '1',
+      bundles: [bundle('1'), bundle('2'), bundle('3', 'different_template')]
+    })
+    const wrapper = mount(ReportingTemplatePicker, {
+      props: {
+        examination: 'colonoscopy',
+        language: 'de',
+        disabled: false,
+        preferredBundleKey: 'reporting@@2'
+      }
+    })
+    await flushPromises()
+    const templates = wrapper.get('#new-examination-template')
+    const versions = wrapper.get<HTMLSelectElement>('#new-examination-terminology')
+    await templates.setValue('colonoscopy')
+    expect(versions.element.value).toBe('reporting@@2')
+    expect(wrapper.emitted('select')?.at(-1)?.[0]).toMatchObject({ version: '2' })
+    expect(wrapper.emitted('choose-package')).toBeUndefined()
+    await versions.setValue('reporting@@1')
+    expect(wrapper.emitted('select')?.at(-1)?.[0]).toMatchObject({ version: '1' })
+    expect(wrapper.emitted('choose-package')).toEqual([['reporting@@1']])
+    await templates.setValue('different_template')
+    expect(versions.element.value).toBe('')
+    expect(wrapper.emitted('select')?.at(-1)).toEqual([null])
+  })
+
   it('rejects stale responses after the selected examination changes', async () => {
     let finish: ((value: unknown) => void) | undefined
     fetchCatalog.mockReturnValueOnce(

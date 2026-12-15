@@ -81,6 +81,61 @@ describe('findingsApi canonical routing', () => {
     expect(hoisted.axios.get).toHaveBeenLastCalledWith('/dtypes-api/examinations/12/findings/')
   })
 
+  it('returns tag provenance and posts a custom tag to the finding definition', async () => {
+    const tag = { name: 'visible lesion', source: 'human' }
+    hoisted.axios.get.mockResolvedValue({ data: [findingPayload({ tag_assignments: [tag] })] })
+    const [finding] = await findingsApi.getExaminationFindings(CATALOG_EXAMINATION_ID)
+    expect(finding.tagAssignments).toEqual([tag])
+    hoisted.axios.post.mockResolvedValue({ data: tag })
+    expect(await findingsApi.assignTag(POLYP_FINDING_ID, tag.name)).toEqual(tag)
+    expect(hoisted.axios.post).toHaveBeenCalledWith('/endoreg-api/findings/6/tags/', {
+      name: tag.name
+    })
+  })
+
+  const pinned = { moduleName: 'study', moduleVersion: '1.0', patientExaminationId: 42 }
+  const firstPage = {
+    count: 101,
+    offset: 0,
+    results: Array.from({ length: 100 }, (_, index) =>
+      findingPayload({ id: index + 1, name: 'finding_' + String(index) })
+    )
+  }
+
+  it('joins compact pages with the same examination binding and restores the legacy alias', async () => {
+    hoisted.axios.get.mockResolvedValueOnce({ data: firstPage }).mockResolvedValueOnce({
+      data: { count: 101, offset: 100, results: [findingPayload({ id: 101 })] }
+    })
+    const rows = await findingsApi.getExaminationFindings(CATALOG_EXAMINATION_ID, pinned)
+    expect(hoisted.axios.get).toHaveBeenLastCalledWith('/dtypes-api/examinations/12/findings/', {
+      params: {
+        module_name: 'study',
+        module_version: '1.0',
+        patient_examination_id: 42,
+        limit: 100,
+        offset: 100
+      }
+    })
+    expect(rows).toHaveLength(101)
+    expect(rows[100].FindingClassifications).toBe(rows[100].classifications)
+    expect(rows[100].classifications[0].choices[0].name).toBe('small')
+  })
+
+  it.each(
+    [
+      { count: 101, offset: 0, results: [] },
+      { count: 101, offset: 100, results: [] },
+      { count: 100, offset: 100, results: [] },
+      { count: 101, offset: 100, results: [findingPayload()] },
+      [findingPayload()]
+    ].map((data) => ({ data }))
+  )('rejects inconsistent follow-up page $data', async ({ data }) => {
+    hoisted.axios.get.mockResolvedValueOnce({ data: firstPage }).mockResolvedValueOnce({ data })
+    await expect(
+      findingsApi.getExaminationFindings(CATALOG_EXAMINATION_ID, pinned)
+    ).rejects.toThrow(TypeError)
+  })
+
   it('scopes catalog reads to one exact knowledge-base identity and patient examination', async () => {
     hoisted.axios.get
       .mockResolvedValueOnce({ data: [] })
@@ -103,11 +158,9 @@ describe('findingsApi canonical routing', () => {
         patient_examination_id: CONTEXT_PATIENT_EXAMINATION_ID
       }
     }
-    expect(hoisted.axios.get).toHaveBeenNthCalledWith(
-      1,
-      '/dtypes-api/examinations/12/findings/',
-      config
-    )
+    expect(hoisted.axios.get).toHaveBeenNthCalledWith(1, '/dtypes-api/examinations/12/findings/', {
+      params: { ...config.params, limit: 100, offset: 0 }
+    })
     expect(hoisted.axios.get).toHaveBeenNthCalledWith(
       2,
       '/dtypes-api/findings/6/classifications/',

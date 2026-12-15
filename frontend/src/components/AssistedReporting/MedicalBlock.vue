@@ -1,7 +1,10 @@
 <template>
   <div
+    ref="block"
+    :tabindex="focusRequested ? -1 : undefined"
     class="card mb-4 shadow-sm"
     :class="{ 'border-primary': isActive }"
+    @focus.self="isExpanded = true"
   >
     <div
       class="card-header p-3 cursor-pointer d-flex align-items-center justify-content-between"
@@ -59,7 +62,7 @@
 </template>
 
 <script setup lang="ts">
-import { ref, computed } from 'vue'
+import { ref, computed, watchPostEffect } from 'vue'
 
 const emit = defineEmits<{ next: [] }>()
 
@@ -71,6 +74,7 @@ const props = defineProps({
   store: { type: Object, default: () => ({}) }, // The specific Pinia store (patientStore, findingStore, etc.)
   isComplete: Boolean,
   isActive: Boolean,
+  focusRequested: Boolean,
   extraParams: { type: Object, default: () => ({}) },
   actionLabel: { type: String, default: 'Weiter' },
   showAction: { type: Boolean, default: true },
@@ -88,6 +92,12 @@ const iconClassMap: Record<string, string> = {
 }
 
 const isExpanded = ref(props.isActive)
+const block = ref<HTMLElement | null>(null)
+watchPostEffect(() => {
+  if (!props.focusRequested || !block.value) return
+  isExpanded.value = true
+  block.value.focus()
+})
 const nucleoIconClass = computed(() => {
   const icon = props.icon || 'ni ni-single-copy-04'
   if (icon.startsWith('ni ')) {

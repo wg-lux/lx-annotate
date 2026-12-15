@@ -115,7 +115,6 @@
                   v-if="issue.validatorName"
                   class="small text-muted"
                 >
-                  {{ validatorKindLabel(issue.validatorKind) }}:
                   {{ ruleLabel(issue.validatorName, issue.validatorKind) }}
                 </div>
                 <div

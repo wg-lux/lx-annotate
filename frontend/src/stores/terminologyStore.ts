@@ -37,8 +37,10 @@ export function terminologyBatchImportMessage(result: TerminologyBundleBatchImpo
 
 const MEDICAL_FIELD_STORAGE_KEY = 'terminologyMedicalField.v1'
 function terminologyErrorMessage(error: unknown, fallback: string): string {
-  if (axios.isAxiosError<{ detail?: string }>(error)) {
-    const detail = error.response?.data.detail || error.message || fallback
+  if (axios.isAxiosError<{ detail?: unknown } | null>(error)) {
+    const responseDetail = error.response?.data?.detail
+    const detail =
+      (typeof responseDetail === 'string' && responseDetail) || error.message || fallback
     const missingModule = detail.match(
       /Module '([^']+)' (?:is not loaded|is referenced but no configuration was loaded)/
     )
@@ -141,11 +143,12 @@ export const useTerminologyStore = defineStore('terminology', () => {
   async function selectBundle(bundle: Pick<TerminologyBundleVersion, 'moduleName' | 'version'>) {
     selecting.value = true
     error.value = null
+    let expectedRevision: string | null = null
     try {
       if (!registryRevision.value) {
         await loadBundles()
       }
-      const expectedRevision = registryRevision.value
+      expectedRevision = registryRevision.value
       if (!expectedRevision) {
         throw new Error('Die Revision des Terminologieregisters ist nicht verfügbar.')
       }
@@ -154,7 +157,7 @@ export const useTerminologyStore = defineStore('terminology', () => {
         version: bundle.version,
         expectedRevision
       })
-      if (registryRevision.value !== expectedRevision) {
+      if (registryRevision.value !== expectedRevision && registryRevision.value !== response.revision) {
         await loadBundles()
         throw new Error(
           'Die Terminologieauswahl wurde parallel geändert. Die aktuelle Auswahl wurde neu geladen.'
@@ -164,7 +167,6 @@ export const useTerminologyStore = defineStore('terminology', () => {
       loading.value = false
       registryRevision.value = response.revision
       registryActiveBundle.value = response.active
-      reportingSelection.value = null
       lastSelectionCounts.value = response.counts
       bundles.value = bundles.value.map((candidate) => ({
         ...candidate,
@@ -176,8 +178,9 @@ export const useTerminologyStore = defineStore('terminology', () => {
     } catch (caught: unknown) {
       if (axios.isAxiosError(caught) && caught.response?.status === 409) {
         await loadBundles()
-        error.value =
-          'Die Terminologieauswahl wurde zwischenzeitlich geändert. Bitte prüfen Sie die aktuelle Auswahl und versuchen Sie es erneut.'
+        error.value = registryRevision.value !== expectedRevision
+          ? 'Das Terminologieregister wurde zwischenzeitlich geändert. Bitte prüfen Sie das aktive Paket, bevor Sie Ihre Auswahl erneut aktivieren.'
+          : terminologyErrorMessage(caught, 'Die Terminologieauswahl konnte wegen eines Konflikts nicht aktiviert werden.')
         throw caught
       }
       error.value = terminologyErrorMessage(

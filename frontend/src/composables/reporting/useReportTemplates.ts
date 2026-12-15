@@ -1,4 +1,4 @@
-import { computed, ref, toValue, type MaybeRefOrGetter } from 'vue'
+import { computed, ref, toValue, watch, type MaybeRefOrGetter, type Ref } from 'vue'
 
 import {
   fetchReportTemplateByName as fetchTemplateByNameApi,
@@ -35,7 +35,7 @@ function normalizeSections(
         name: section.name,
         position: section.position,
         title: getReportTemplateSectionDisplayName(section, language),
-        subtitle: `${String(findings.length)} Befunde · ${String(requiredFindingsCount)} erforderlich`,
+        subtitle: `${String(findings.length)} ${findings.length === 1 ? 'Befund' : 'Befunde'} · ${String(requiredFindingsCount)} erforderlich`,
         sectionKind: section.sectionKind,
         fields: Array.isArray(section.fields) ? section.fields : [],
         findings,
@@ -46,15 +46,38 @@ function normalizeSections(
     })
 }
 
+function createTemplateNameSelection(
+  controlled: MaybeRefOrGetter<string | null> | undefined,
+  initial: string | null | undefined
+): { localTemplateName: Ref<string | null>; selectedTemplateName: Readonly<Ref<string | null>> } {
+  const localTemplateName = ref<string | null>(initial || null)
+  return {
+    localTemplateName,
+    selectedTemplateName: controlled
+      ? computed(() => toValue(controlled) || null)
+      : localTemplateName
+  }
+}
+
 export function useReportTemplates(params?: {
   initialModuleName?: string
   initialModuleVersion?: string
   initialTemplateName?: string | null
+  /**
+   * Authoritative template selection owned by the caller (the reporting shell).
+   * When provided, this composable only resolves that template and never selects,
+   * replaces or clears the name itself, so a context reload cannot drop it.
+   */
+  templateName?: MaybeRefOrGetter<string | null>
   language?: MaybeRefOrGetter<'de' | 'en'>
 }) {
   const moduleName = ref(params?.initialModuleName?.trim() || '')
   const moduleVersion = ref(params?.initialModuleVersion?.trim() || '')
-  const selectedTemplateName = ref<string | null>(params?.initialTemplateName || null)
+  const controlledTemplateName = params?.templateName
+  const { localTemplateName, selectedTemplateName } = createTemplateNameSelection(
+    controlledTemplateName,
+    params?.initialTemplateName
+  )
   const templateOptions = ref<ReportTemplatePayload[]>([])
   const selectedTemplate = ref<ReportTemplatePayload | null>(null)
   const loading = ref(false)
@@ -75,6 +98,16 @@ export function useReportTemplates(params?: {
 
   function clearError() {
     errorMessage.value = null
+  }
+
+  function setSelectedTemplateName(name: string | null): void {
+    if (!controlledTemplateName) {
+      localTemplateName.value = name
+    }
+  }
+
+  function canSelectTemplate(name: string): boolean {
+    return !controlledTemplateName || name === selectedTemplateName.value
   }
 
   function setModuleName(
@@ -99,7 +132,7 @@ export function useReportTemplates(params?: {
     errorMessage.value = null
     templateOptions.value = []
     selectedTemplate.value = null
-    selectedTemplateName.value = null
+    setSelectedTemplateName(null)
   }
 
   function setRequestContext(nextContextKey: string) {
@@ -120,7 +153,7 @@ export function useReportTemplates(params?: {
     const preferredTemplate =
       (preferredName && templates.find((item) => item.name === preferredName)) || null
     selectedTemplate.value = preferredTemplate
-    selectedTemplateName.value = preferredTemplate?.name || null
+    setSelectedTemplateName(preferredTemplate?.name || null)
   }
 
   function isCurrentRequest(generation: number, requestedModule: string, version: string): boolean {
@@ -157,9 +190,9 @@ export function useReportTemplates(params?: {
     template: ReportTemplatePayload,
     setAsSelected: boolean
   ): void {
-    if (!setAsSelected) return
+    if (!setAsSelected || !canSelectTemplate(template.name)) return
     selectedTemplate.value = template
-    selectedTemplateName.value = template.name
+    setSelectedTemplateName(template.name)
   }
 
   function templateRequestContext(
@@ -259,18 +292,31 @@ export function useReportTemplates(params?: {
   }
 
   async function selectTemplateByName(name: string | null): Promise<ReportTemplatePayload | null> {
+    if (name && !canSelectTemplate(name)) {
+      throw new Error(
+        'Die Berichtsvorlage wird im Reporting-Kontext festgelegt und kann hier nicht gewechselt werden.'
+      )
+    }
     if (!name) {
-      selectedTemplateName.value = null
+      setSelectedTemplateName(null)
       selectedTemplate.value = null
       return null
     }
     const local = templateOptions.value.find((item) => item.name === name) || null
     if (local) {
       selectedTemplate.value = local
-      selectedTemplateName.value = local.name
+      setSelectedTemplateName(local.name)
       return local
     }
     return fetchTemplateByName(name, { setAsSelected: true })
+  }
+
+  if (controlledTemplateName) {
+    // Follow the owner's selection with templates that are already loaded.
+    watch(selectedTemplateName, (name) => {
+      selectedTemplate.value =
+        (name && templateOptions.value.find((item) => item.name === name)) || null
+    })
   }
 
   return {

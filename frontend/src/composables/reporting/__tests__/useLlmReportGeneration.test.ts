@@ -101,7 +101,10 @@ function setup(initial = context()) {
 beforeEach(() => {
   vi.mocked(checkReportLlmStatus).mockResolvedValue('clinical-test')
   vi.mocked(fetchExaminationReportingContext).mockResolvedValue(graph())
-  vi.mocked(generateLlmReport).mockResolvedValue('Befund: Erosion.')
+  vi.mocked(generateLlmReport).mockResolvedValue({
+    text: 'Befund: Erosion.',
+    model: 'clinical-test'
+  })
 })
 afterEach(() => {
   for (const scope of scopes.splice(0)) scope.stop()
@@ -128,8 +131,24 @@ describe('status-gated LLM report generation', () => {
       }),
       expect.any(AbortSignal)
     )
-    expect(applyText).toHaveBeenCalledWith('Befund: Erosion.', 42)
+    expect(applyText).toHaveBeenCalledWith('Befund: Erosion.', 42, 'clinical-test')
     expect(generation.notice.value).toContain('fachlich prüfen')
+  })
+
+  it('explains unavailable generation without sending clinical content', async () => {
+    const scope = effectScope()
+    scopes.push(scope)
+    const generation = scope.run(() =>
+      useLlmReportGeneration({
+        getContext: () => null,
+        applyText: vi.fn(),
+        confirmReplace: () => true
+      })
+    )
+    expect(generation?.available.value).toBe(false)
+    expect(generation?.disabledReason.value).toContain('verifizierter')
+    await generation?.generate()
+    expect(checkReportLlmStatus).not.toHaveBeenCalled()
   })
 
   it('never fetches the graph or sends clinical content when status fails', async () => {
@@ -157,12 +176,12 @@ describe('status-gated LLM report generation', () => {
   it.each(['patient', 'text', 'findings', 'template', 'language'] as const)(
     'discards a late response after %s changes',
     async (change) => {
-      let resolve: (text: string) => void = () => {
+      let resolve: (result: { text: string; model: string }) => void = () => {
         throw new Error('Request not initialized')
       }
       vi.mocked(generateLlmReport).mockImplementation(
         () =>
-          new Promise<string>((done) => {
+          new Promise<{ text: string; model: string }>((done) => {
             resolve = done
           })
       )
@@ -170,6 +189,7 @@ describe('status-gated LLM report generation', () => {
       const pending = generation.generate()
       await flushPromises()
       expect(generation.phase.value).toBe('generating')
+      expect(generation.disabledReason.value).toContain('läuft bereits')
       if (change === 'patient') {
         current.patientExaminationId = 43
       }
@@ -185,7 +205,7 @@ describe('status-gated LLM report generation', () => {
       if (change === 'language') {
         current.language = 'en'
       }
-      resolve('Outdated report')
+      resolve({ text: 'Outdated report', model: 'old' })
       await pending
       expect(applyText).not.toHaveBeenCalled()
       expect(generation.notice.value).toContain('geändert')

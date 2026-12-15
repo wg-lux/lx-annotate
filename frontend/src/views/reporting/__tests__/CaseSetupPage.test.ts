@@ -233,7 +233,7 @@ describe('CaseSetupPage draft-first setup', () => {
     })
   })
 
-  it('shows only patient and examination as the required initial fields', async () => {
+  it('leaves examination creation to the reporting context menu', async () => {
     hoisted.flowRef.current = buildFlowStore({
       selectedPatientId: null,
       selectedExaminationId: null,
@@ -245,85 +245,28 @@ describe('CaseSetupPage draft-first setup', () => {
     await flushPromises()
 
     expect(wrapper.get('[data-testid="setup-requirement"]').text()).toContain(
-      'Zuerst Patient und Untersuchung auswählen'
+      'Neue Untersuchung oben im Reporting-Kontext anlegen'
     )
-    expect(wrapper.get('[data-testid="patient-select"]').attributes('required')).toBeDefined()
-    expect(wrapper.get('[data-testid="examination-select"]').attributes('required')).toBeDefined()
+    expect(wrapper.find('[data-testid="patient-select"]').exists()).toBe(false)
+    expect(wrapper.find('[data-testid="examination-select"]').exists()).toBe(false)
+    expect(wrapper.text()).not.toContain('Patientenuntersuchung anlegen')
     expect(wrapper.findAll('input')).toHaveLength(0)
     expect(
       wrapper.get('[data-testid="setup-secondary-actions"]').attributes('open')
     ).toBeUndefined()
     expect(wrapper.text()).not.toContain('Zur klinischen Dokumentation')
+    expect(hoisted.axiosApi.post).not.toHaveBeenCalled()
   })
 
-  it('creates a patient examination and switches reporting context without lookup init', async () => {
+  it('links an active patient examination to the clinical documentation', async () => {
+    hoisted.flowRef.current = buildFlowStore({ patientExaminationId: 42, caseId: 'case-uuid-5' })
     const wrapper = mount(CaseSetupPage)
     await flushPromises()
 
-    const createButton = requireDefined(
-      wrapper
-        .findAll('button')
-        .find((button) => button.text().includes('Patientenuntersuchung anlegen')),
-      'the create-examination button'
-    )
-
-    await createButton.trigger('click')
-    await flushPromises()
-
-    expect(hoisted.axiosApi.post).toHaveBeenCalledTimes(1)
-    const createCall = hoisted.axiosApi.post.mock.calls[0]
-    expect(createCall[0]).toBe('cases/create-with-examination/')
-    expect(createCall[1].admissionDate).toEqual(expect.any(String))
-    expect(createCall[1].patientExamination).toMatchObject({
-      patient: 7,
-      examination: 'gastroscopy',
-      knowledgeBaseModule: 'coloreg',
-      knowledgeBaseVersion: '0.3.0'
-    })
-    expect(createCall[1].patientExamination.dateStart).toEqual(expect.any(String))
-    expect(Object.keys(createCall[1].patientExamination).sort()).toEqual([
-      'dateStart',
-      'examination',
-      'knowledgeBaseModule',
-      'knowledgeBaseVersion',
-      'patient'
-    ])
-    expect(hoisted.flowRef.current.setPatientExaminationContext).toHaveBeenCalledWith({
-      patientExaminationId: 42,
-      selectedPatientId: 7,
-      selectedExaminationId: 9,
-      preserveTemplateSelection: true
-    })
-    expect(hoisted.flowRef.current.setCaseContext).toHaveBeenCalledWith({
-      caseId: 'case-uuid-5',
-      selectedPatientId: 7
-    })
-  })
-
-  it('uses the selected patient ID without a patient hash', async () => {
-    hoisted.patientStoreRef.current.getPatientById = (id: number) =>
-      id === 7
-        ? {
-            dob: '1980-01-01',
-            gender: 'f'
-          }
-        : null
-
-    const wrapper = mount(CaseSetupPage)
-    await flushPromises()
-
-    const createButton = requireDefined(
-      wrapper
-        .findAll('button')
-        .find((button) => button.text().includes('Patientenuntersuchung anlegen')),
-      'the create-examination button'
-    )
-    await createButton.trigger('click')
-    await flushPromises()
-
-    const createCall = hoisted.axiosApi.post.mock.calls[0]
-    expect(createCall[0]).toBe('cases/create-with-examination/')
-    expect(createCall[1].patientExamination.patient).toBe(7)
+    expect(wrapper.find('[data-testid="setup-requirement"]').exists()).toBe(false)
+    expect(wrapper.text()).toContain('Zur klinischen Dokumentation')
+    expect(hoisted.axiosApi.post).not.toHaveBeenCalled()
+    expect(hoisted.flowRef.current.setPatientExaminationContext).not.toHaveBeenCalled()
   })
 
   it('preserves validation return links and preselects the requested examination', async () => {

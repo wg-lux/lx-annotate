@@ -19,7 +19,7 @@ export type ReportTemplateBuilderFindingValidator = {
   operator: 'exists' | 'missing' | 'condition'
   condition: {
     classification: string
-    comparator: 'eq' | 'ne' | 'gt' | 'gte' | 'lt' | 'lte' | 'in' | 'not_in'
+    comparator: keyof typeof import('@/components/Reporting/reportRuleContract.json').operands
     value: string | number
     values?: string[]
     thenRequires: string[]

@@ -89,7 +89,7 @@
             <MedicalBlock
               class="concept-panel"
               data-concept-kind="report_template"
-              title="Vorlage"
+              title="Bericht und Vorlage"
               :subtitle="selectedExaminationDisplayName || 'Untersuchung fehlt'"
               icon="ni ni-single-copy-04"
               icon-bg-class="bg-gradient-primary"
@@ -99,55 +99,9 @@
               :loading="loading || templateLoading"
             >
               <template #default>
-                <div class="row g-3 mb-3">
-                  <div
-                    class="col-md-4 concept-panel"
-                    data-concept-kind="terminology"
-                  >
-                    <label class="form-label">Modul</label>
-                    <input
-                      class="form-control"
-                      :value="selectedKbModule || 'Keine aktive Terminologie'"
-                      readonly
-                    />
-                  </div>
-                  <div
-                    class="col-md-4 concept-panel"
-                    data-concept-kind="examination"
-                  >
-                    <label class="form-label">Untersuchung</label>
-                    <input
-                      class="form-control"
-                      :value="selectedExaminationDisplayName || ''"
-                      readonly
-                    />
-                  </div>
-                  <div class="col-md-4">
-                    <label class="form-label">Vorlage</label>
-                    <select
-                      class="form-select"
-                      :value="selectedTemplateName || ''"
-                      disabled
-                      title="Vorlagen werden im Reporting-Kontext oberhalb der Seite gewechselt."
-                    >
-                      <option
-                        value=""
-                        disabled
-                      >
-                        {{ templateLoading ? 'Vorlagen laden...' : 'Vorlage wählen' }}
-                      </option>
-                      <option
-                        v-for="template in templateOptions"
-                        :key="template.name"
-                        :value="template.name"
-                      >
-                        {{ getReportTemplateDisplayName(template, flow.selectedReportLanguage) }}
-                      </option>
-                    </select>
-                    <div class="form-text">Vorlage oben im Reporting-Kontext wechseln.</div>
-                  </div>
-                </div>
-
+                <p class="small text-muted" data-concept-kind="terminology">
+                  Terminologie · {{ selectedKbModule || 'Keine aktive Terminologie' }}
+                </p>
                 <div class="d-flex flex-wrap gap-2">
                   <button
                     class="btn btn-outline-secondary btn-sm"
@@ -199,9 +153,32 @@
               Der Befundentwurf wird vorbereitet. Diese Ansicht aktualisiert sich automatisch.
             </div>
 
+            <IndicationsEditor
+              data-concept-kind="indication"
+              class="mb-4 concept-panel"
+              :rows="flow.indications"
+              :indication-options="indicationOptionsForEditor"
+              :disabled="loading"
+              :options-loading="indicationOptionsLoading"
+              :options-error="indicationOptionsError"
+              @update-row="(idx, patch) => flow.updateIndicationRow(idx, patch)"
+              @add-row="flow.addIndicationRow()"
+              @remove-row="(idx) => flow.removeIndicationRow(idx)"
+              @refresh-options="loadIndicationsForCurrentContext"
+            />
+
+            <ExaminationInterventions
+              v-if="selectedExamination && patientExaminationDetail"
+              :examination-id="selectedExamination.id"
+              :disabled="loading"
+              :finding-label="getFindingLabel"
+            />
+
             <MedicalBlock
               v-for="section in sectionBlocks"
+              :id="sectionAnchorId(section.name)"
               :key="section.name"
+              :focus-requested="route.hash === `#${sectionAnchorId(section.name)}`"
               :title="section.title"
               :subtitle="section.subtitle"
               icon="ni ni-single-copy-04"
@@ -279,15 +256,15 @@
                 <div class="mb-3">
                   <div class="fw-semibold small mb-1">Aktueller Inhalt</div>
                   <div
-                    v-if="getSectionPreview(section.name).findingSummaries.length"
+                    v-if="getSectionDraftFindings(section.name).length"
                     class="section-preview-box small"
                   >
                     <div
-                      v-for="summary in getSectionPreview(section.name).findingSummaries"
-                      :key="summary"
+                      v-for="(finding, index) in getSectionDraftFindings(section.name)"
+                      :key="finding.localId || index"
                       class="mb-1"
                     >
-                      {{ summary }}
+                      {{ formatRuntimeFindingSummary(finding) }}
                     </div>
                   </div>
                   <div
@@ -347,38 +324,34 @@
               </template>
             </MedicalBlock>
 
-            <IndicationsEditor
-              data-concept-kind="indication"
-              class="mb-4 concept-panel"
-              :rows="flow.indications"
-              :indication-options="indicationOptionsForEditor"
-              :disabled="loading"
-              :options-loading="indicationOptionsLoading"
-              :options-error="indicationOptionsError"
-              @update-row="(idx, patch) => flow.updateIndicationRow(idx, patch)"
-              @add-row="flow.addIndicationRow()"
-              @remove-row="(idx) => flow.removeIndicationRow(idx)"
-              @refresh-options="loadIndicationsForCurrentContext"
-            />
-
             <MedicalBlock
               title="Berichtstext"
               subtitle="Der gespeicherte Befundbericht kann frei bearbeitet werden."
               icon="ni ni-single-copy-04"
               icon-bg-class="bg-gradient-primary"
-              :is-complete="!!renderedReportPreview.trim()"
+              :is-complete="!flow.reportAiModel && !!renderedReportPreview.trim()"
               :is-active="true"
               :show-action="false"
               :loading="loading"
             >
               <template #default>
+                <div
+                  v-if="flow.reportAiModel"
+                  id="report-ai-review"
+                  class="alert alert-warning py-2"
+                  role="status"
+                >
+                  <strong>KI-Entwurf · {{ flow.reportAiModel }}</strong>
+                  Bitte den gesamten Text vor der Freigabe fachlich prüfen.
+                </div>
                 <label
                   class="form-label"
                   for="report-rendered-text"
-                  >Texteditor</label
+                  >Berichtstext bearbeiten</label
                 >
                 <textarea
                   id="report-rendered-text"
+                  :aria-describedby="flow.reportAiModel ? 'report-ai-review' : undefined"
                   class="form-control report-text-editor"
                   data-testid="report-text-editor"
                   rows="18"
@@ -388,7 +361,7 @@
                 />
                 <div class="d-flex justify-content-between align-items-center gap-2 mt-2">
                   <small class="text-muted">
-                    Änderungen werden als Berichtstext gespeichert; Abschnittsnotizen bleiben
+                    Änderungen werden als Berichtstext gespeichert. Abschnittsnotizen bleiben
                     separat editierbar.
                   </small>
                   <button
@@ -448,6 +421,9 @@
                 <div>
                   <div class="small text-uppercase text-muted fw-semibold tracking-label">
                     Vorschau
+                    <span v-if="flow.reportAiModel" class="text-warning-emphasis">
+                      · KI-Entwurf prüfen
+                    </span>
                   </div>
                   <h6 class="mb-0">{{ selectedTemplateDisplayName }}</h6>
                 </div>
@@ -481,6 +457,43 @@
                   }}</strong>
                 </div>
               </details>
+
+              <fieldset
+                class="mb-3"
+                :disabled="loading || !canSave"
+              >
+                <legend class="h6">Quelldokumente</legend>
+                <button
+                  v-if="sourceDocumentOptions === null"
+                  type="button"
+                  class="btn btn-outline-secondary btn-sm"
+                  @click="loadSourceDocuments"
+                >
+                  Dokumente auswählen ({{ selectedSourceDocuments.length }})
+                </button>
+                <template v-else>
+                  <span v-if="!sourceDocumentOptions.length && !selectedSourceDocuments.length">
+                    Keine validierten Quelldokumente für diese Untersuchung vorhanden.
+                  </span>
+                  <label
+                    v-for="id in sourceDocumentChoices"
+                    :key="id"
+                    class="form-check"
+                  >
+                    <input
+                      v-model="selectedSourceDocuments"
+                      class="form-check-input"
+                      type="checkbox"
+                      :value="id"
+                      @change="sourceDocumentsChanged = true"
+                    />
+                    {{ sourceDocumentLabel(id) }}
+                    <span v-if="!sourceDocumentOptions.includes(id)">
+                      · nicht mehr freigegeben</span
+                    >
+                  </label>
+                </template>
+              </fieldset>
 
               <div class="report-preview-sheet">
                 <pre class="report-preview-text">{{ renderedReportPreview }}</pre>
@@ -625,7 +638,9 @@
 </template>
 
 <script setup lang="ts">
-import { computed, onMounted, ref, shallowRef, watch } from 'vue'
+import { useStudyVocabularyStore } from '@/stores/studyVocabularyStore'
+import { computed, onBeforeUnmount, onMounted, ref, shallowRef, watch } from 'vue'
+import { validate as isUuid } from 'uuid'
 import { RouterLink, useRoute, useRouter } from 'vue-router'
 import axiosInstance, { dtypesApi, r } from '@/api/axiosInstance'
 import { findingsApi } from '@/api/findingsApi'
@@ -638,6 +653,7 @@ import {
 import { describeReportTemplateTitle, getReportTemplateDisplayName } from '@/api/reportTemplatesApi'
 import { fetchExaminationReportingContext } from '@/api/knowledgeBaseGraphApi'
 import MedicalBlock from '@/components/AssistedReporting/MedicalBlock.vue'
+import ExaminationInterventions from '@/components/Reporting/ExaminationInterventions.vue'
 import IndicationsEditor from '@/components/Reporting/IndicationsEditor.vue'
 import { patientService, type PatientMedicationLedgerRecord } from '@/api/patientService'
 import ReportArtifactsPanel from '@/components/Reporting/ReportArtifactsPanel.vue'
@@ -665,11 +681,8 @@ import type {
 import { type CoreConceptBase, type CoreConceptCollection } from '@/types/coreConcepts'
 import { reportingApiError, reportingApiErrorMessage } from './reportingError'
 import { descriptorLabelsForSections } from './reportingValidationPresentation'
+import { sectionAnchorId } from './reportingFindingReference'
 import { normalizeKnowledgeKey } from './reportingShellPresentation'
-import {
-  readReportingKnowledgeBaseIdentity,
-  type ReportingKnowledgeBaseIdentity
-} from './reportingKnowledgeBaseContext'
 import {
   requireResolvedReportingExamination,
   resolveReportingExamination
@@ -679,12 +692,15 @@ import {
   type ReportingIndicationChoiceOption,
   type ReportingIndicationOption
 } from './reportingIndicationContract'
+import { isInterventionList } from './reportingRuntimeContract'
 import { useReportingKnowledgeBase } from './useReportingKnowledgeBase'
 
 type PatientExaminationReportListItem = {
+  patientInterventions?: string[]
   id: number
   status: string
   version: number
+  sourceDocumentIds: number[]
   templateName?: string
   updatedAt?: string
   renderedText?: string
@@ -717,6 +733,47 @@ const saveWarnings = ref<string[]>([])
 const lastSaveStatus = ref<ReportSubmissionStatus | null>(null)
 const pendingSaveStatus = ref<ReportSubmissionStatus | null>(null)
 const currentReportVersion = ref<number | null>(null)
+const selectedSourceDocuments = ref<number[]>([])
+const sourceDocumentsChanged = ref(false)
+const sourceDocumentOptions = ref<number[] | null>(null)
+const sourceDocumentChoices = computed(() => [
+  ...new Set([...(sourceDocumentOptions.value ?? []), ...selectedSourceDocuments.value])
+])
+
+function sourceDocumentLabel(id: number): string {
+  const document = flow.mediaPreload?.availableMedia?.find(
+    (item) =>
+      item.patientExaminationId === flow.patientExaminationId &&
+      ((item.mediaType === 'pdf' && item.id === id) || item.rawPdfId === id)
+  )
+  const type = vocabulary.label('document_type', document?.documentType, flow.selectedReportLanguage)
+  return `${type || 'PDF'} · Dokument ${String(id)}`
+}
+
+function parseSourceDocumentIds(value: unknown): number[] {
+  if (!isUnknownArray(value) || !value.every(isPositiveReportInteger)) {
+    throw new TypeError('Ungültige Quelldokumente für diese Untersuchung.')
+  }
+  return value
+}
+
+async function loadSourceDocuments() {
+  const context = captureEditorContext()
+  if (!context) return
+  try {
+    const { data } = await axiosInstance.get<unknown>(
+      r(endpoints.report.reportSourceDocuments(context.patientExaminationId))
+    )
+    if (isEditorContextCurrent(context)) sourceDocumentOptions.value = parseSourceDocumentIds(data)
+  } catch (error: unknown) {
+    if (isEditorContextCurrent(context)) {
+      errorMessage.value = reportingApiErrorMessage(
+        error,
+        'Quelldokumente konnten nicht geladen werden.'
+      )
+    }
+  }
+}
 const persistedArtifacts = ref<SaveReportSubmissionResponse['persistedArtifacts']>(null)
 const historyContext = ref<Record<string, unknown> | null>(null)
 const historicalReadOnlyReport = ref<PatientExaminationReportListItem | null>(null)
@@ -735,18 +792,7 @@ const reportStatusPresentation = computed(() => {
   return { label: flow.activeReportId ? 'Entwurf' : 'Neuer Bericht', className: 'is-draft' }
 })
 
-const manuallyEditedReportText = computed({
-  get: () => flow.renderedReportText,
-  set: (value: string) => {
-    flow.setRenderedReportText(value, flow.reportTextMode)
-  }
-})
-const reportTextManuallyEdited = computed({
-  get: () => flow.reportTextMode === 'manual',
-  set: (value: boolean) => {
-    flow.setRenderedReportText(flow.renderedReportText, value ? 'manual' : 'generated')
-  }
-})
+const reportTextManuallyEdited = computed(() => flow.reportTextMode === 'manual')
 const findingCatalog = ref<Finding[]>([])
 const findingCatalogError = ref<string | null>(null)
 const coreConcepts = ref<CoreConceptCollection | null>(null)
@@ -759,7 +805,8 @@ const patientMedications = shallowRef<PatientMedicationLedgerRecord[]>([])
 const patientMedicationsLoading = ref(false)
 const patientMedicationsError = ref<string | null>(null)
 let patientMedicationsGeneration = 0
-const { getCatalogContext } = useReportingKnowledgeBase()
+const patientExaminationDetail = ref<Record<string, unknown> | null>(null)
+const { getCatalogContext } = useReportingKnowledgeBase(patientExaminationDetail)
 
 const {
   moduleName: selectedKbModule,
@@ -776,7 +823,8 @@ const {
 } = useReportTemplates({
   initialModuleName: terminology.activeBundle ? terminology.activeModuleName : '',
   initialModuleVersion: terminology.activeBundle?.version || '',
-  initialTemplateName: flow.selectedTemplateName,
+  // The reporting shell owns the template for the whole reporting process.
+  templateName: () => flow.selectedTemplateName,
   language: computed(() => flow.selectedReportLanguage)
 })
 
@@ -797,7 +845,10 @@ const resolvedSelectedExaminationId = computed(
 )
 const selectedExaminationName = computed(() => selectedExamination.value?.name || null)
 const selectedExaminationDisplayName = computed(
-  () => selectedExamination.value?.displayName || selectedExaminationName.value || null
+  () =>
+    localizedConceptLabel(coreConcepts.value?.examination, selectedExaminationName.value || '') ||
+    selectedExamination.value?.displayName ||
+    selectedExaminationName.value
 )
 const catalogWarningMessage = computed(
   () =>
@@ -817,7 +868,6 @@ const selectedTemplateDisplayName = computed(() => {
 })
 
 const templateStatusMessage = ref<string | null>(null)
-const patientExaminationKnowledgeBaseIdentity = ref<ReportingKnowledgeBaseIdentity | null>(null)
 let editorContextGeneration = 0
 let reportSaveGeneration = 0
 
@@ -979,6 +1029,7 @@ function loadIndicationsForCurrentContext() {
 
 const currentRuntimeDraft = computed(() => flow.currentRuntimeDraft)
 const currentPayload = computed(() => currentRuntimeDraft.value?.payload || null)
+const selectedInterventions = computed(() => currentPayload.value?.patientInterventions ?? [])
 const findingsByName = computed(
   () => new Map(findingCatalog.value.map((finding) => [finding.name, finding]))
 )
@@ -1029,7 +1080,7 @@ const canSave = computed(
     flow.draftPersistenceStatus !== 'conflict'
 )
 const renderedReportPreview = computed(() =>
-  reportTextManuallyEdited.value ? manuallyEditedReportText.value : buildGeneratedReportText()
+  reportTextManuallyEdited.value ? flow.renderedReportText : buildGeneratedReportText()
 )
 const reportWordCount = computed(() => {
   const words = renderedReportPreview.value
@@ -1039,13 +1090,17 @@ const reportWordCount = computed(() => {
     .filter(Boolean)
   return words.length
 })
+const vocabulary = useStudyVocabularyStore()
+const patientGenderLabel = computed(() =>
+  vocabulary.label('gender', selectedPatient.value?.gender, flow.selectedReportLanguage)
+)
 const reportPatientLabel = computed(() => {
   const patient = selectedPatient.value
   if (!patient) {
     return 'Nicht gewählt'
   }
   const name = [patient.firstName, patient.lastName].filter(Boolean).join(' ').trim()
-  const details = [patient.gender, formatDateOnly(patient.dob)].filter(Boolean)
+  const details = [patientGenderLabel.value, formatDateOnly(patient.dob)].filter(Boolean)
   return [name || 'Patient ausgewählt', ...details].join(' · ')
 })
 
@@ -1230,20 +1285,13 @@ const missingRequiredCount = computed(
     sectionCompletionSummary.value.totalMissingClassifications
 )
 
-watch(
-  [selectedKbModule, selectedTemplateName, selectedTemplate],
-  ([moduleName, templateName, template], [, previousTemplateName]) => {
-    flow.setTemplateSelection({
-      moduleName,
-      templateName,
-      templateIdentity: template?.identity || null
-    })
-    if (templateName && previousTemplateName && templateName !== previousTemplateName) {
-      flow.clearTemplateSectionDrafts()
-      resetRenderedReportText()
-    }
+// Template selection is owned by the reporting shell; this page only follows it.
+watch(selectedTemplateName, (templateName, previousTemplateName) => {
+  if (templateName && previousTemplateName && templateName !== previousTemplateName) {
+    flow.clearTemplateSectionDrafts()
+    resetRenderedReportText()
   }
-)
+})
 
 watch(
   () => flow.selectedKbModule,
@@ -1388,7 +1436,13 @@ function requireReportListItem(value: unknown): PatientExaminationReportListItem
   const report: PatientExaminationReportListItem = {
     id: reportId,
     version,
-    status: reportRecord.status
+    status: reportRecord.status,
+    sourceDocumentIds: parseSourceDocumentIds(reportRecord.sourceDocumentIds ?? [])
+  }
+  const names = readRecord(reportRecord.dtypesRecord).patientInterventions
+  if (names !== undefined) {
+    if (!isInterventionList(names)) throw new TypeError('Ungültige Interventionen im Bericht.')
+    report.patientInterventions = names
   }
   copyOptionalStringFields(reportRecord, report, [
     'templateName',
@@ -1591,7 +1645,7 @@ function onSectionDraftNote(sectionName: string, note: string) {
 }
 
 function onRenderedReportInput(value: string) {
-  flow.setRenderedReportText(value, 'manual')
+  flow.setRenderedReportText(value, 'manual', flow.reportAiModel)
 }
 
 function resetRenderedReportText() {
@@ -1634,7 +1688,7 @@ function buildPatientContextText(): string {
   const parts = [
     patient.firstName || null,
     patient.lastName || null,
-    patient.gender || null,
+    patientGenderLabel.value,
     formatDateOnly(patient.dob)
   ].filter(Boolean)
   return parts.length ? `Patient: ${parts.join(' · ')}` : ''
@@ -1854,14 +1908,6 @@ function getSectionDraftFindings(sectionName: string): ReportTemplateRuntimePati
   return payload.patientFindings.filter((finding) => allowedFindings.has(finding.finding))
 }
 
-function getSectionPreview(sectionName: string) {
-  const findings = getSectionDraftFindings(sectionName)
-  return {
-    findings,
-    findingSummaries: findings.map((finding) => formatRuntimeFindingSummary(finding))
-  }
-}
-
 async function ensurePatientsLoaded() {
   if (!patientStore.patients.length) {
     await patientStore.fetchPatients()
@@ -1931,9 +1977,10 @@ function applyReportingProjection(
   }
   coreConcepts.value = projection.concepts
   applyTemplateOptions(projection.reportTemplates)
+  const examLabel = selectedExaminationDisplayName.value || examName
   templateStatusMessage.value = projection.reportTemplates.length
-    ? `${String(projection.reportTemplates.length)} Vorlage(n) für "${examName}" geladen.`
-    : `Keine Vorlagen für "${examName}" gefunden.`
+    ? `${String(projection.reportTemplates.length)} Vorlage(n) für "${examLabel}" geladen.`
+    : `Keine Vorlagen für "${examLabel}" gefunden.`
 }
 
 function applyReportingProjectionError(context: EditorContext | undefined, error: unknown) {
@@ -1985,7 +2032,7 @@ async function loadPatientExaminationKnowledgeBaseIdentity(context: EditorContex
   if (!isEditorContextCurrent(context)) {
     return
   }
-  patientExaminationKnowledgeBaseIdentity.value = readReportingKnowledgeBaseIdentity(response.data)
+  patientExaminationDetail.value = readRecord(response.data)
   getCatalogContext()
 }
 
@@ -1994,13 +2041,53 @@ function buildDraftFindingsPayload(): SaveReportSubmissionRequest['findings'] {
   if (!payload) {
     return []
   }
+  const definitions = sectionBlocks.value.flatMap((section) => section.findings)
   return payload.patientFindings.map((finding) => ({
+    ...(finding.patientFindingId ? { patientFindingId: finding.patientFindingId } : {}),
+    ...(finding.localId && isUuid(finding.localId) ? { instanceId: finding.localId } : {}),
     finding: finding.finding,
-    classifications: finding.classificationChoices.map((choice) => ({
-      classification: choice.classification,
-      classificationChoice: choice.classificationChoice
-    })),
-    interventions: (finding.interventions || []).map(({ intervention }) => ({ intervention }))
+    classifications: finding.classificationChoices.map((choice) => {
+      const descriptors =
+        definitions
+          .filter((definition) => definition.finding === finding.finding)
+          .flatMap((definition) => definition.classifications)
+          .find((classification) => classification.classification === choice.classification)
+          ?.input?.choices.find((definition) => definition.name === choice.classificationChoice)
+          ?.descriptors.filter((descriptor) => descriptor.type === 'numeric') ?? []
+      const numericalDescriptors = Object.fromEntries(
+        descriptors.map(({ name, numericMin, numericMax }) => {
+          const value =
+            choice.descriptors.find(
+              (descriptor) => descriptor.classificationChoiceDescriptor === name
+            )?.descriptorValue ?? null
+          if (
+            numericMin === null ||
+            numericMax === null ||
+            (value !== null && (typeof value !== 'number' || !Number.isFinite(value)))
+          ) {
+            throw new Error(`Ungültige numerische Angabe für ${getDescriptorLabel(name)}.`)
+          }
+          return [
+            name,
+            { min: numericMin, max: numericMax, mean: numericMin / 2 + numericMax / 2, value }
+          ]
+        })
+      )
+      return {
+        classification: choice.classification,
+        classificationChoice: choice.classificationChoice,
+        ...(descriptors.length ? { numericalDescriptors } : {})
+      }
+    }),
+    interventions: (finding.interventions || []).map(
+      ({ intervention, state, date, timeStart, timeEnd }) => ({
+        intervention,
+        state,
+        date,
+        timeStart,
+        timeEnd
+      })
+    )
   }))
 }
 
@@ -2017,7 +2104,7 @@ function buildEditorPayload(): Record<string, unknown> {
         title: section.title,
         subtitle: section.subtitle,
         draft: getSectionDraft(section.name),
-        findings: getSectionPreview(section.name).findings
+        findings: getSectionDraftFindings(section.name)
       }))
     },
     runtimeDraftPayload: currentPayload.value,
@@ -2043,7 +2130,7 @@ function appendOptionalSectionContext(lines: string[], draft: ReportTemplateSect
 }
 
 function appendSectionFindingSummaries(lines: string[], sectionName: string) {
-  const findings = getSectionPreview(sectionName).findings
+  const findings = getSectionDraftFindings(sectionName)
   if (!findings.length) {
     return
   }
@@ -2132,6 +2219,13 @@ function buildGeneratedReportSections() {
       lines: templatePlacesIndications ? [] : buildIndicationLines(),
       showEmpty: false
     },
+    {
+      title: flow.selectedReportLanguage === 'en' ? 'Interventions' : 'Interventionen',
+      lines: selectedInterventions.value.map(
+        (name) => `- ${localizedConceptLabel(coreConcepts.value?.intervention, name) || name}`
+      ),
+      showEmpty: false
+    },
     ...sectionBlocks.value.map((section) => ({
       title: section.title,
       lines: buildGeneratedSection(section),
@@ -2149,7 +2243,11 @@ function buildGeneratedReportSections() {
 
 function buildGeneratedReportText(): string {
   const sections = buildGeneratedReportSections()
-  const fallbackAnonymizedText = flow.mediaPreload?.latestReport?.anonymizedText?.trim() || ''
+  const preview = flow.mediaPreload?.latestReport
+  const fallbackAnonymizedText =
+    preview?.patientExaminationId === flow.patientExaminationId
+      ? preview.anonymizedText?.trim() || ''
+      : ''
   if (!sections.some((section) => section.lines.length) && fallbackAnonymizedText) {
     return fallbackAnonymizedText
   }
@@ -2166,6 +2264,8 @@ function buildGeneratedReportText(): string {
 
 function clearActiveReportForEmptyHistory() {
   historicalReadOnlyReport.value = null
+  selectedSourceDocuments.value = []
+  sourceDocumentsChanged.value = false
   flow.setActiveReportId(null)
   currentReportVersion.value = null
   successMessage.value =
@@ -2203,6 +2303,12 @@ async function selectHistoricalTemplate(
       `Die Vorlagenidentität des historischen Berichts stimmt nicht mit der aktuell veröffentlichten Vorlage "${report.templateName}" überein. Der Bericht wurde nicht aktiviert.`
     )
   }
+  if (report.templateName !== flow.selectedTemplateName) {
+    historicalReadOnlyReport.value = report
+    throw new Error(
+      `Der gespeicherte Bericht verwendet die Vorlage "${report.templateName}". Bitte diese Vorlage oben wählen, um ihn zu bearbeiten.`
+    )
+  }
   await selectTemplateByName(report.templateName)
   if (!isEditorContextCurrent(context)) {
     return
@@ -2211,17 +2317,25 @@ async function selectHistoricalTemplate(
 
 function applyLoadedReport(report: PatientExaminationReportListItem, renderedText?: string) {
   historicalReadOnlyReport.value = null
+  if (report.patientInterventions && currentPayload.value?.patientInterventions === undefined) {
+    flow.setPatientInterventions(report.patientInterventions)
+  }
+  selectedSourceDocuments.value = report.sourceDocumentIds
+  sourceDocumentsChanged.value = false
   flow.setActiveReportId(report.id)
   currentReportVersion.value = report.version
   if (typeof renderedText === 'string') {
     flow.setRenderedReportText(renderedText, 'manual')
   }
-  successMessage.value = `Der Bericht wurde geladen (Version ${String(report.version)}).`
+  successMessage.value = renderedText === undefined
+    ? 'Der aktuelle Berichtstext wurde beibehalten.'
+    : `Der Bericht wurde geladen (Version ${String(report.version)}).`
 }
 
 async function applyLatestReportResponse(
   responseData: unknown,
-  context?: EditorContext
+  context: EditorContext | undefined,
+  canReplaceText: () => boolean
 ): Promise<void> {
   if (!isEditorContextCurrent(context)) {
     return
@@ -2241,11 +2355,17 @@ async function applyLatestReportResponse(
       ? latest.renderedText
       : await loadReportRenderedText(latest.id)
   if (isEditorContextCurrent(context)) {
-    applyLoadedReport(latest, renderedText)
+    applyLoadedReport(latest, canReplaceText() ? renderedText : undefined)
   }
 }
 
-async function loadLatestReportMeta(context?: EditorContext) {
+async function loadLatestReportMeta(context?: EditorContext, initial = false) {
+  const priorText = flow.renderedReportText
+  const priorModel = flow.reportAiModel
+  const canReplaceText = () =>
+    !(initial && priorModel) &&
+    priorText === flow.renderedReportText &&
+    priorModel === flow.reportAiModel
   const patientExaminationId = context?.patientExaminationId ?? flow.patientExaminationId
   if (!patientExaminationId) {
     errorMessage.value = 'Keine Patientenuntersuchung ausgewählt.'
@@ -2255,9 +2375,10 @@ async function loadLatestReportMeta(context?: EditorContext) {
   clearMessages()
   try {
     const response = await axiosInstance.get<unknown>(
-      r(endpoints.report.patientExaminationReportsByPatientExamination(patientExaminationId))
+      r(endpoints.report.patientExaminationReportsByPatientExamination(patientExaminationId)),
+      { params: { only_mine: true } }
     )
-    await applyLatestReportResponse(response.data, context)
+    await applyLatestReportResponse(response.data, context, canReplaceText)
   } catch (e: unknown) {
     if (!isEditorContextCurrent(context)) {
       return
@@ -2310,7 +2431,11 @@ function buildSaveSubmissionPayload(
     renderedText: renderedReportPreview.value,
     patientData: buildPatientDataPayload(),
     indications: normalizedIndications.value,
-    findings
+    patientInterventions: currentPayload.value?.patientInterventions,
+    findings,
+    ...(sourceDocumentsChanged.value
+      ? { sourceDocumentIds: [...selectedSourceDocuments.value] }
+      : {})
   }
   if (flow.activeReportId) {
     payload.reportId = flow.activeReportId
@@ -2324,6 +2449,7 @@ function buildSaveSubmissionPayload(
 function applySaveResponse(data: SaveReportSubmissionResponse) {
   flow.setActiveReportId(data.report.id)
   currentReportVersion.value = data.report.version
+  sourceDocumentsChanged.value = false
   lastSaveStatus.value = requireReportSubmissionStatus(data.report.status)
   saveWarnings.value = data.warnings
   historyContext.value = data.historyContext || null
@@ -2450,7 +2576,7 @@ async function loadEditorContextDependencies(): Promise<EditorContext | undefine
   if (!isEditorContextCurrent(context)) {
     return context
   }
-  await loadLatestReportMeta(context)
+  await loadLatestReportMeta(context, true)
   return context
 }
 
@@ -2498,11 +2624,14 @@ watch(
   () => {
     editorContextGeneration += 1
     reportSaveGeneration += 1
+    sourceDocumentsChanged.value = false
+    selectedSourceDocuments.value = []
+    sourceDocumentOptions.value = null
     flow.setSavingFinalReport(false)
     loading.value = false
     pendingSaveStatus.value = null
     historicalReadOnlyReport.value = null
-    patientExaminationKnowledgeBaseIdentity.value = null
+    patientExaminationDetail.value = null
     initializedContextKey = null
     setRequestContext(
       `${terminology.activeBundleKey}:${String(flow.patientExaminationId || '')}:${String(flow.selectedExaminationId || '')}`
@@ -2512,7 +2641,16 @@ watch(
   { immediate: true }
 )
 
+onBeforeUnmount(() => {
+  editorContextGeneration += 1
+  reportSaveGeneration += 1
+  if (pendingSaveStatus.value === 'final') {
+    flow.setSavingFinalReport(false)
+  }
+})
+
 onMounted(async () => {
+  void vocabulary.load()
   await initializeEditorContext()
 })
 </script>

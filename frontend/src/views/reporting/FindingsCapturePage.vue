@@ -2,7 +2,7 @@
   <div class="d-flex flex-column gap-3">
     <MedicalBlock
       title="Entwurf speichern und prüfen"
-      subtitle="Zwischenspeichern sichert den Stand; „Bericht prüfen“ zeigt fehlende Angaben."
+      subtitle="Mit „Bericht prüfen“ sehen Sie, welche Angaben noch fehlen."
       icon="ni ni-single-copy-04"
       icon-bg-class="bg-gradient-primary"
       :is-complete="
@@ -20,7 +20,7 @@
             :disabled="templateLoading || !selectedExaminationName"
             @click="refreshTemplatesForExamination"
           >
-            Templates für Untersuchung laden
+            Berichtsvorlagen laden
           </button>
           <button
             type="button"
@@ -36,7 +36,7 @@
           </button>
           <button
             type="button"
-            class="btn btn-primary btn-sm"
+            class="btn btn-outline-primary btn-sm"
             :disabled="templateValidationLoading || !canValidateDraft"
             @click="runRuntimeValidation(true)"
           >
@@ -84,16 +84,35 @@
       </template>
     </MedicalBlock>
 
+    <div v-if="currentPayload && resolvedSelectedExaminationId" class="card p-3">
+      <ExaminationInterventions
+        :examination-id="resolvedSelectedExaminationId"
+        :finding-label="getFindingLabel"
+        with-indications
+        @change="dirtySinceMount = true"
+      >
+        <template #finding="{ finding: name }">
+          <button
+            v-if="canAddRelatedFinding(name)"
+            class="btn btn-sm btn-outline-primary ms-2 mb-0"
+            type="button"
+            @click="onAddFinding(name)"
+          >
+            + {{ getFindingLabel(name) }}
+          </button>
+          <span v-else class="ms-2">{{ getFindingLabel(name) }}</span>
+        </template>
+      </ExaminationInterventions>
+    </div>
+
     <div class="card shadow-sm">
       <div class="card-header d-flex justify-content-between align-items-center">
         <div>
           <h5 class="mb-0">Befunderfassung</h5>
-          <small class="text-muted"
-            >Klinische Befunde erfassen; Template-Prüfungen werden bei Verfügbarkeit ergänzt</small
-          >
         </div>
         <div class="small text-muted">
-          {{ currentPayload?.patientFindings.length || 0 }} Befundinstanz(en)
+          {{ currentPayload?.patientFindings.length || 0 }}
+          {{ currentPayload?.patientFindings.length === 1 ? 'Befund' : 'Befunde' }}
         </div>
       </div>
       <div class="card-body">
@@ -110,54 +129,88 @@
           {{ successMessage }}
         </div>
 
-        <ReportingMediaPreviewCards class="mb-3" />
+        <RouterLink
+          v-if="flow.patientExaminationId"
+          class="btn btn-outline-primary btn-sm mb-3"
+          :to="`/reporting/${flow.patientExaminationId}/frame-selector`"
+        >
+          Videosegmente mit Befunden verknüpfen
+        </RouterLink>
 
         <div
           v-if="!flow.patientExaminationId || !resolvedSelectedExaminationId"
           class="alert alert-warning"
         >
-          Bitte zuerst das Fall-Setup abschließen (Patient + Untersuchung + PatientExamination).
+          Bitte wählen Sie zuerst den Patienten und die zugehörige Untersuchung aus.
         </div>
         <div
           v-else-if="!currentRuntimeDraft || !currentPayload"
           class="alert alert-warning"
         >
-          Der Befundentwurf wird vorbereitet. Bleibt dieser Hinweis bestehen, laden Sie den
-          Reporting-Kontext erneut.
+          Der Befundentwurf wird vorbereitet. Bleibt dieser Hinweis bestehen, laden Sie die Seite
+          erneut.
         </div>
         <div
           v-else-if="!selectedTemplate"
           class="alert alert-info"
           role="status"
         >
-          Befunderfassung ohne Berichtsvorlage: Vorhandene Katalogdefinitionen bleiben nutzbar.
-          Template-Prüfung und Vollständigkeitsbewertung werden nach Aktivierung einer passenden
-          Terminologie ergänzt.
+          Befunderfassung ohne Berichtsvorlage. Sie können Befunde aus dem Katalog erfassen. Für die
+          Vollständigkeitsprüfung wählen Sie eine passende Berichtsvorlage.
         </div>
 
         <template v-if="currentRuntimeDraft && currentPayload && captureSections.length">
+          <nav
+            v-if="capturePages > 1"
+            ref="pageControls"
+            tabindex="-1"
+            class="d-flex align-items-center justify-content-between gap-2 mb-3"
+            aria-label="Befunderfassung"
+          >
+            <button
+              type="button"
+              class="btn btn-sm btn-outline-secondary mb-0"
+              :disabled="capturePage === 1"
+              @click="changePage(-1)"
+            >
+              Zurück
+            </button>
+            <span
+              class="small"
+              aria-live="polite"
+              >Seite {{ capturePage }} von {{ capturePages }}</span
+            >
+            <button
+              type="button"
+              class="btn btn-sm btn-outline-secondary mb-0"
+              :disabled="capturePage === capturePages"
+              @click="changePage(1)"
+            >
+              Weiter
+            </button>
+          </nav>
           <div
-            v-for="section in captureSections"
-            :key="section.name"
+            v-for="section in visibleSections"
+            :id="sectionAnchorId(section.key)"
+            :key="section.key"
+            tabindex="-1"
             class="card border mb-3"
           >
             <div class="card-header bg-light">
               <div class="d-flex justify-content-between align-items-center gap-3">
                 <div>
                   <h6 class="mb-0">{{ section.title }}</h6>
-                  <small class="text-muted">{{ section.subtitle }}</small>
+                  <small class="text-muted">{{ section.rows[0].subtitle }}</small>
                 </div>
-                <small class="text-muted">
-                  {{ section.findings.length }} Befunddefinition(en)
-                </small>
               </div>
             </div>
 
             <div class="card-body d-flex flex-column gap-3">
               <div
-                v-for="templateFinding in section.findings"
+                v-for="{ templateFinding } in section.rows"
                 :id="findingAnchorId(templateFinding.finding)"
-                :key="`${section.name}:${templateFinding.finding}`"
+                :key="`${section.key}:${templateFinding.finding}`"
+                tabindex="-1"
                 class="concept-panel border rounded p-3"
                 data-concept-kind="finding"
               >
@@ -179,24 +232,8 @@
                     :disabled="!canAddFinding(templateFinding)"
                     @click="onAddFinding(templateFinding.finding)"
                   >
-                    {{
-                      instancesForFinding(templateFinding.finding).length
-                        ? 'Weitere Instanz hinzufügen'
-                        : 'Befund hinzufügen'
-                    }}
+                    Befund hinzufügen
                   </button>
-                </div>
-
-                <div
-                  v-if="findingLevelMessages(templateFinding.finding).length"
-                  class="alert alert-warning py-2 small"
-                >
-                  <div
-                    v-for="message in findingLevelMessages(templateFinding.finding)"
-                    :key="message"
-                  >
-                    {{ message }}
-                  </div>
                 </div>
 
                 <div
@@ -204,14 +241,26 @@
                   class="d-flex flex-column gap-3"
                 >
                   <div
-                    v-for="instance in instancesForFinding(templateFinding.finding)"
+                    v-for="(instance, index) in instancesForFinding(templateFinding.finding)"
+                    :id="instance.patientFindingId ? `patient-finding-${instance.patientFindingId}` : undefined"
                     :key="instance.localId || instance.finding"
                     class="runtime-finding-instance concept-panel border rounded p-3"
                     data-concept-kind="finding"
+                    tabindex="-1"
                   >
                     <div class="d-flex justify-content-between align-items-center mb-3">
                       <div class="small text-muted">
-                        Instanz {{ instance.localId || instance.finding }}
+                        {{ getFindingLabel(instance.finding) }} {{ index + 1 }}
+                        <RouterLink
+                          v-if="flow.patientExaminationId && instance.patientFindingId"
+                          class="ms-2"
+                          :to="{
+                            path: `/reporting/${flow.patientExaminationId}/frame-selector`,
+                            query: { finding: instance.patientFindingId }
+                          }"
+                        >
+                          Videobeleg hinzufügen
+                        </RouterLink>
                       </div>
                       <button
                         class="btn btn-outline-danger btn-sm"
@@ -295,12 +344,23 @@
                           <option value="">Auswahl treffen</option>
                           <option
                             v-for="choice in classification.choices"
-                            :key="choice.id"
+                            :key="choice.name"
                             :value="choice.name"
                           >
                             {{ localizedConceptLabel('classificationChoice', choice) }}
                           </option>
                         </select>
+                        <button
+                          v-for="choice in suggestedChoices(instance, classification)"
+                          :key="choice.name"
+                          type="button"
+                          class="btn btn-sm btn-outline-primary rounded-pill mt-2"
+                          :disabled="classificationReview?.busy.value"
+                          data-testid="classification-suggestion"
+                          @click="acceptChoice(instance, classification.name, choice.name)"
+                        >
+                          Vorschlag übernehmen: {{ localizedConceptLabel('classificationChoice', choice) }}
+                        </button>
 
                         <div
                           v-for="descriptorKey in descriptorKeysForField(
@@ -339,21 +399,11 @@
 
                         <div
                           v-if="
-                            fieldMessages(instance, templateFinding.finding, classification.name)
-                              .length
+                            hasFieldError(instance, templateFinding.finding, classification.name)
                           "
                           class="invalid-feedback d-block"
                         >
-                          <div
-                            v-for="message in fieldMessages(
-                              instance,
-                              templateFinding.finding,
-                              classification.name
-                            )"
-                            :key="message"
-                          >
-                            {{ message }}
-                          </div>
+                          Bitte wählen Sie eine Angabe aus.
                         </div>
                       </div>
                     </div>
@@ -364,16 +414,38 @@
                   v-else
                   class="small text-muted"
                 >
-                  Noch keine Instanz dieses Befunds im lokalen Entwurf.
+                  Dieser Befund wurde noch nicht erfasst.
                 </div>
+                <details
+                  v-if="findingLevelMessages(templateFinding.finding).length"
+                  class="alert alert-warning py-2 small"
+                >
+                  <summary>
+                    Prüfhinweise ({{ findingLevelMessages(templateFinding.finding).length }})
+                  </summary>
+                  <div
+                    v-for="message in findingLevelMessages(templateFinding.finding)"
+                    :key="message"
+                  >
+                    {{ message }}
+                  </div>
+                </details>
               </div>
             </div>
           </div>
 
+          <button
+            v-if="capturePage < capturePages"
+            type="button"
+            class="btn btn-outline-primary w-100"
+            @click="changePage(1)"
+          >
+            Weiter zu Seite {{ capturePage + 1 }} von {{ capturePages }}
+          </button>
           <div class="mt-3 p-3 bg-light rounded small">
             <div>
-              <strong>Letztes Befund-Ereignis:</strong>
-              {{ flow.lastFindingsEvent ? formatFindingsEvent(flow.lastFindingsEvent) : 'keins' }}
+              <strong>Letzte Änderung:</strong>
+              {{ flow.lastFindingsEvent ? formatFindingsEvent(flow.lastFindingsEvent) : 'keine' }}
             </div>
           </div>
 
@@ -396,7 +468,11 @@
 </template>
 
 <script setup lang="ts">
-import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { computed, inject, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { classificationReviewKey } from './useFindingRecommendations'
+import { routeLocationKey, routerKey } from 'vue-router'
+import { findingAnchorId, groupFindingSections, sectionAnchorId, useFindingPages } from './reportingFindingReference'
+import { normalizeKnowledgeKey as normalizeKey } from './reportingShellPresentation'
 import {
   mergeFindingClassifications,
   type Finding,
@@ -415,9 +491,9 @@ import type {
   ReportTemplateSectionBlock
 } from '@/types/reportTemplate'
 import type { ReportingRuntimeDraft } from '@/stores/reportingFlowStore'
+import ExaminationInterventions from '@/components/Reporting/ExaminationInterventions.vue'
 import MedicalBlock from '@/components/AssistedReporting/MedicalBlock.vue'
 import ReportTemplateValidationPanel from '@/components/Reporting/ReportTemplateValidationPanel.vue'
-import ReportingMediaPreviewCards from '@/components/Reporting/ReportingMediaPreviewCards.vue'
 import { useFindingSelectors } from '@/composables/reporting/useFindingSelectors'
 import { useReportTemplates } from '@/composables/reporting/useReportTemplates'
 import { useExaminationStore } from '@/stores/examinationStore'
@@ -438,6 +514,7 @@ import { validateReportTemplateRuntime } from '@/api/reportTemplatesApi'
 
 const { getCatalogContext } = useReportingKnowledgeBase()
 const flow = useReportingFlowStore()
+const classificationReview = inject(classificationReviewKey, null)
 const terminology = useTerminologyStore()
 const examinationStore = useExaminationStore()
 const {
@@ -478,7 +555,8 @@ const {
 } = useReportTemplates({
   initialModuleName: terminology.activeBundle ? terminology.activeModuleName : '',
   initialModuleVersion: terminology.activeBundle?.version || '',
-  initialTemplateName: flow.selectedTemplateName,
+  // The reporting shell owns the template for the whole reporting process.
+  templateName: () => flow.selectedTemplateName,
   language: computed(() => flow.selectedReportLanguage)
 })
 
@@ -668,19 +746,11 @@ const findingAnchors = computed<Record<string, string>>(() => {
   return Object.fromEntries(entries)
 })
 
-function normalizeKey(value: string): string {
-  return value.trim().toLowerCase().replace(/\s+/g, '_').replace(/-/g, '_')
-}
-
 function stringListForKey(record: Record<string, string[]>, key: string): string[] {
   const value: unknown = Reflect.get(record, key)
   return Array.isArray(value)
     ? value.filter((entry): entry is string => typeof entry === 'string')
     : []
-}
-
-function findingAnchorId(findingName: string): string {
-  return `finding-${normalizeKey(findingName)}`
 }
 
 function clearMessages() {
@@ -725,7 +795,12 @@ function getFindingLabel(findingName: string): string {
 }
 
 function localizedConceptLabel(
-  kind: 'finding' | 'classification' | 'classificationChoice' | 'classificationChoiceDescriptor',
+  kind:
+    | 'examination'
+    | 'finding'
+    | 'classification'
+    | 'classificationChoice'
+    | 'classificationChoiceDescriptor',
   entry: { name: string; nameDe?: string; nameEn?: string; displayName?: string }
 ): string {
   const concept = (interventionConcepts.value?.[kind] ?? []).find(
@@ -862,6 +937,12 @@ function instancesForFinding(findingName: string): ReportTemplateRuntimePatientF
   )
 }
 
+function canAddRelatedFinding(name: string) {
+  return captureSections.value.some((section) =>
+    section.findings.some((item) => item.finding === name && canAddFinding(item))
+  )
+}
+
 function canAddFinding(templateFinding: ReportTemplateFinding): boolean {
   if (!currentPayload.value) {
     return false
@@ -952,15 +1033,7 @@ function descriptorKeysForField(
     return existingChoice.descriptors.map((descriptor) => descriptor.classificationChoiceDescriptor)
   }
 
-  return inferredDescriptorKeys(classificationName)
-}
-
-function inferredDescriptorKeys(classificationName: string): string[] {
-  const normalizedClassification = normalizeKey(classificationName)
-  const hasNumericDimension = ['mm', 'size', 'length', 'distance'].some((term) =>
-    normalizedClassification.includes(term)
-  )
-  return hasNumericDimension ? [`${normalizedClassification}_descriptor`] : []
+  return []
 }
 
 function compiledDescriptorsForSelectedChoice(
@@ -1074,49 +1147,16 @@ function hasFieldError(
   findingName: string,
   classificationName: string
 ): boolean {
-  const choiceValue = classificationChoiceName(instance, classificationName)
-  const isMissingRequired =
+  return (
+    !classificationChoiceName(instance, classificationName).trim() &&
     isClassificationRequired(findingName, classificationName) &&
-    !choiceValue.trim() &&
     (showValidationFeedback.value ||
-      touchedFields.value[fieldKey(instance.localId || '', classificationName)])
-
-  const hasBackendMissing =
-    stringListForKey(backendMissingClassificationsByFinding.value, normalizeKey(findingName)).some(
-      (classification) => normalizeKey(classification) === normalizeKey(classificationName)
-    ) &&
-    (showValidationFeedback.value ||
-      touchedFields.value[fieldKey(instance.localId || '', classificationName)])
-
-  return isMissingRequired || hasBackendMissing
-}
-
-function fieldMessages(
-  instance: ReportTemplateRuntimePatientFindingInput,
-  findingName: string,
-  classificationName: string
-): string[] {
-  if (!hasFieldError(instance, findingName, classificationName)) {
-    return []
-  }
-
-  const messages: string[] = []
-  if (
-    isClassificationRequired(findingName, classificationName) &&
-    !classificationChoiceName(instance, classificationName)
-  ) {
-    messages.push('Dieses Feld ist fuer den aktuellen Entwurfszustand erforderlich.')
-  }
-
-  if (
-    stringListForKey(backendMissingClassificationsByFinding.value, normalizeKey(findingName)).some(
-      (classification) => normalizeKey(classification) === normalizeKey(classificationName)
-    )
-  ) {
-    messages.push('Die Validierung verlangt diese Klassifikation fuer den aktuellen Befund.')
-  }
-
-  return Array.from(new Set(messages))
+      touchedFields.value[fieldKey(instance.localId || '', classificationName)] ||
+      stringListForKey(
+        backendMissingClassificationsByFinding.value,
+        normalizeKey(findingName)
+      ).some((name) => normalizeKey(name) === normalizeKey(classificationName)))
+  )
 }
 
 function findingLevelMessages(findingName: string): string[] {
@@ -1171,15 +1211,16 @@ async function refreshTemplatesForExamination() {
     if (!isReportingContextCurrent(generation, patientExaminationId, bundleKey, examName)) return
     interventionConcepts.value = projection.concepts
     applyTemplateOptions(projection.reportTemplates)
+    const examLabel = localizedConceptLabel('examination', { name: examName })
     templateStatusMessage.value = projection.reportTemplates.length
-      ? `${String(projection.reportTemplates.length)} Template(s) fuer "${examName}" geladen.`
-      : `Keine Templates fuer "${examName}" gefunden.`
+      ? `${String(projection.reportTemplates.length)} Vorlage(n) für "${examLabel}" geladen.`
+      : `Keine Vorlagen für "${examLabel}" gefunden.`
   } catch (error: unknown) {
     if (!isReportingContextCurrent(generation, patientExaminationId, bundleKey, examName)) return
     applyTemplateOptions([])
     templateContextError.value = reportingApiErrorMessage(
       error,
-      'Der versionierte Reporting-Kontext konnte nicht geladen werden.'
+      'Die Befunde und Berichtsvorlagen für diese Untersuchung konnten nicht geladen werden.'
     )
   }
 }
@@ -1188,12 +1229,12 @@ function onAddFinding(findingName: string) {
   clearMessages()
   const localId = flow.addFinding({ findingName })
   if (!localId) {
-    errorMessage.value = 'Der Befund konnte dem lokalen Entwurf nicht hinzugefuegt werden.'
+    errorMessage.value = 'Der Befund konnte dem lokalen Entwurf nicht hinzugefügt werden.'
     return
   }
   dirtySinceMount.value = true
   flow.noteFindingAdded(getFindingDefinitionByName(findingName)?.id || 0)
-  successMessage.value = `Befund "${getFindingLabel(findingName)}" wurde dem lokalen Entwurf hinzugefuegt.`
+  successMessage.value = `Befund "${getFindingLabel(findingName)}" wurde dem lokalen Entwurf hinzugefügt.`
 }
 
 function onRemoveFinding(findingLocalId: string) {
@@ -1203,7 +1244,7 @@ function onRemoveFinding(findingLocalId: string) {
   }
   flow.removeFinding(findingLocalId)
   dirtySinceMount.value = true
-  successMessage.value = 'Befundinstanz aus dem lokalen Entwurf entfernt.'
+  successMessage.value = 'Befund aus dem Entwurf entfernt.'
 }
 
 function interventionsForInstance(instance: ReportTemplateRuntimePatientFindingInput): string[] {
@@ -1232,22 +1273,40 @@ function onInterventionChange(
   flow.setFindingIntervention(instance.localId || '', intervention, selected)
 }
 
+function suggestedChoices(instance: ReportTemplateRuntimePatientFindingInput, classification: FindingClassification) {
+  if (!classificationReview || !instance.localId || classificationChoiceName(instance, classification.name)) return []
+  const names = classificationReview.suggestions(instance.localId, instance.finding, classification.name)
+  return classification.choices.filter(choice => names.includes(choice.name))
+}
+
+function acceptChoice(instance: ReportTemplateRuntimePatientFindingInput, classification: string, choice: string) {
+  const localId = instance.localId
+  if (!localId) return
+  void classificationReview?.review(localId, instance.finding, classification, choice, () => {
+    if (!validationDisposed) onClassificationChoiceChange(localId, classification, choice, true)
+  })
+}
+
 function onClassificationChoiceChange(
   findingLocalId: string,
   classificationName: string,
-  nextChoice: string
+  nextChoice: string,
+  fromSuggestion = false
 ) {
   clearMessages()
   markFieldTouched(findingLocalId, classificationName)
   dirtySinceMount.value = true
 
-  const instance = (currentPayload.value?.patientFindings || []).find(
+  const instance = currentPayload.value?.patientFindings.find(
     (finding) => finding.localId === findingLocalId
   )
   if (!instance) {
     return
   }
 
+  if (!fromSuggestion && classificationReview) {
+    void classificationReview.review(findingLocalId, instance.finding, classificationName, nextChoice)
+  }
   flow.updateClassificationValue({
     findingLocalId,
     classificationName,
@@ -1492,7 +1551,7 @@ async function runRuntimeValidation(forceFeedback = false): Promise<void> {
     if (!isCurrentValidation(generation, signature)) return
     templateValidationError.value = reportingApiErrorMessage(
       error,
-      'Template-Validierung konnte nicht ausgeführt werden.'
+      'Die Berichtsvorlage konnte nicht geprüft werden.'
     )
   } finally {
     if (isCurrentValidation(generation, signature)) {
@@ -1579,7 +1638,71 @@ watch(validationInputSignature, () => {
   scheduleRuntimeValidation()
 })
 
+const captureRows = computed(() =>
+  captureSections.value.flatMap((section) =>
+    section.findings.map((templateFinding) => ({
+      sectionKey: section.name,
+      sectionTitle: section.title,
+      subtitle: section.subtitle,
+      templateFinding
+    }))
+  )
+)
+const { page: capturePage, pages: capturePages, visible, reveal } = useFindingPages(captureRows, 8)
+const visibleSections = computed(() => groupFindingSections(visible.value))
+const pageControls = ref<HTMLElement | null>(null)
+const route = inject(routeLocationKey, null)
+const router = inject(routerKey, null)
+const pendingAnchor = ref('')
+
+async function changePage(delta: number) {
+  pendingAnchor.value = ''
+  if (route?.hash) void router?.replace({ hash: '', query: route.query })
+  capturePage.value += delta
+  await nextTick()
+  pageControls.value?.focus()
+}
+
+function requestAnchor() {
+  pendingAnchor.value = (route?.hash ?? window.location.hash).slice(1)
+}
+
+watch([() => flow.patientExaminationId, selectedTemplateName], () => {
+  capturePage.value = 1
+  requestAnchor()
+})
+watch(() => route?.hash, requestAnchor)
+watch(
+  [pendingAnchor, captureRows, currentPayload],
+  async () => {
+    const anchor = pendingAnchor.value
+    if (!anchor) return
+    const instance = currentPayload.value?.patientFindings.find(
+      (finding) =>
+        finding.patientFindingId && anchor === `patient-finding-${String(finding.patientFindingId)}`
+    )
+    const target = instance ? findingAnchorId(instance.finding) : anchor
+    const index = captureRows.value.findIndex(
+      ({ sectionKey, templateFinding }) =>
+        target === sectionAnchorId(sectionKey) ||
+        target === findingAnchorId(templateFinding.finding)
+    )
+    if (index < 0) return
+    reveal(index)
+    await nextTick()
+    if (pendingAnchor.value !== anchor) return
+    const element = document.getElementById(anchor)
+    if (element) {
+      pendingAnchor.value = ''
+      element.focus()
+    }
+  },
+  { flush: 'post' }
+)
+
 onMounted(async () => {
+  requestAnchor()
+  window.addEventListener('hashchange', requestAnchor)
   window.addEventListener('beforeunload', handleBeforeUnload)
   try {
     if (!examinationStore.exams.length) {
@@ -1608,6 +1731,7 @@ onBeforeUnmount(() => {
   validationDisposed = true
   validationGeneration += 1
   clearValidationTimer()
+  window.removeEventListener('hashchange', requestAnchor)
   window.removeEventListener('beforeunload', handleBeforeUnload)
 })
 </script>

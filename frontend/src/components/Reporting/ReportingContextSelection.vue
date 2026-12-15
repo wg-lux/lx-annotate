@@ -1,46 +1,5 @@
 <template>
   <div
-    class="reporting-requirement-callout"
-    :class="{ 'is-complete': Boolean(activePatientExaminationId) }"
-    data-testid="reporting-context-requirement"
-    role="status"
-  >
-    <i
-      class="reporting-requirement-icon"
-      :class="activePatientExaminationId ? 'ni ni-check-bold' : 'ni ni-notification-70'"
-      aria-hidden="true"
-    ></i>
-    <div>
-      <strong class="reporting-requirement-title">
-        {{
-          activePatientExaminationId
-            ? 'Patient und Untersuchung ausgewählt'
-            : 'Patient und Untersuchung erforderlich'
-        }}
-      </strong>
-      <small
-        v-if="!caseId"
-        class="reporting-requirement-description"
-      >
-        Wählen Sie Patient und Untersuchung aus und klicken Sie anschließend auf
-        „Patientenuntersuchung anlegen“.
-      </small>
-      <small
-        v-else-if="!activePatientExaminationId"
-        class="reporting-requirement-description"
-      >
-        Der Patient ist gewählt. Wählen Sie jetzt die Untersuchung aus und legen Sie die
-        Patientenuntersuchung an.
-      </small>
-      <small
-        v-else
-        class="reporting-requirement-description"
-        >Der klinische Kontext für den Bericht ist vollständig.</small
-      >
-    </div>
-  </div>
-
-  <div
     v-if="!activePatientExaminationId"
     class="reporting-required-fields"
   >
@@ -155,7 +114,11 @@
         Patientenuntersuchung anlegen
       </button>
       <small class="text-muted">
-        Mit „Patientenuntersuchung anlegen“ speichern Sie die Auswahl und beginnen den Bericht.
+        {{
+          creationBlocked
+            ? 'Bitte zuerst Patient, Untersuchung und Berichtsvorlage auswählen.'
+            : 'Speichern Sie die Auswahl, um den Bericht zu beginnen.'
+        }}
       </small>
     </div>
   </div>
@@ -165,17 +128,6 @@
     class="reporting-resolved-context"
     data-testid="resolved-patient-examination"
   >
-    <div>
-      <span class="reporting-resolved-label">Patient</span>
-      <strong>{{ patientHeaderLabel }}</strong>
-    </div>
-    <div>
-      <span class="reporting-resolved-label">Untersuchung</span>
-      <strong>{{ examinationTypeLabel }}</strong>
-    </div>
-    <small class="reporting-resolved-description"
-      >Persistierte Patientenuntersuchung {{ activePatientExaminationId }}</small
-    >
     <button
       class="btn btn-outline-secondary btn-sm"
       type="button"
@@ -194,7 +146,6 @@ interface ContextOption {
 
 defineProps<{
   activePatientExaminationId: number | null
-  caseId: string | null
   selectedPatientId: number | null
   selectedExaminationId: number | null
   patients: readonly ContextOption[]
@@ -203,8 +154,6 @@ defineProps<{
   examinationsLoading: boolean
   patientExaminationCreationLoading: boolean
   creationBlocked?: boolean
-  patientHeaderLabel: string
-  examinationTypeLabel: string
 }>()
 
 const emit = defineEmits<{
@@ -216,38 +165,6 @@ const emit = defineEmits<{
 </script>
 
 <style scoped>
-.reporting-requirement-callout {
-  display: flex;
-  gap: 0.65rem;
-  align-items: flex-start;
-  margin-bottom: 0.9rem;
-  padding: 0.75rem;
-  border: 1px solid #e4b55d;
-  border-radius: 8px;
-  color: #5c3b00;
-  background: #fff8e7;
-}
-
-.reporting-requirement-callout.is-complete {
-  border-color: #9bc7ad;
-  color: #155f36;
-  background: #effaf3;
-}
-
-.reporting-requirement-callout .reporting-requirement-icon {
-  margin-top: 0.15rem;
-  font-size: 1rem;
-}
-
-.reporting-requirement-callout .reporting-requirement-title,
-.reporting-requirement-callout .reporting-requirement-description {
-  display: block;
-}
-
-.reporting-requirement-callout .reporting-requirement-description {
-  margin-top: 0.15rem;
-}
-
 .reporting-required-fields {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -259,31 +176,6 @@ const emit = defineEmits<{
   display: flex;
   align-items: center;
   gap: 0.75rem;
-}
-
-.reporting-resolved-context {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 0.75rem;
-  padding: 0.75rem;
-  border: 1px solid #9bc7ad;
-  border-radius: 8px;
-  background: #effaf3;
-}
-
-.reporting-resolved-context .reporting-resolved-label,
-.reporting-resolved-context .reporting-resolved-description {
-  display: block;
-  color: #526174;
-}
-
-.reporting-resolved-context .reporting-resolved-description {
-  grid-column: 1 / -1;
-}
-
-.reporting-resolved-context .btn {
-  grid-column: 1 / -1;
-  width: fit-content;
 }
 
 .required-field-step {
@@ -301,8 +193,7 @@ const emit = defineEmits<{
 }
 
 @media (max-width: 767.98px) {
-  .reporting-required-fields,
-  .reporting-resolved-context {
+  .reporting-required-fields {
     grid-template-columns: 1fr;
   }
 

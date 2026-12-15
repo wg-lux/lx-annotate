@@ -30,14 +30,21 @@ function selectionPayload(chosen: LlmSelection | null) {
 
 export function useLlmReportGeneration(options: {
   getContext: () => LlmReportContext | null
-  applyText: (text: string, patientExaminationId: number) => void
+  applyText: (text: string, patientExaminationId: number, model: string) => void
   confirmReplace: () => boolean
 }) {
   const phase = ref<'idle' | 'checking' | 'graph' | 'generating'>('idle')
   const error = ref<string | null>(null)
   const notice = ref<string | null>(null)
   const busy = computed(() => phase.value !== 'idle')
-  const available = computed(() => options.getContext() !== null)
+  const disabledReason = computed(() => {
+    if (busy.value) return 'Die KI-Erstellung läuft bereits.'
+    if (!options.getContext()) {
+      return 'Eine Untersuchung mit verifizierter, veröffentlichter Vorlage ist erforderlich. Bitte offene Speicherkonflikte beheben.'
+    }
+    return null
+  })
+  const available = computed(() => !disabledReason.value)
   const { servers, selection, modelsError, loadModels, select } = useLlmModelSelection(busy)
   let generation = 0
   let controller: AbortController | null = null
@@ -141,7 +148,7 @@ export function useLlmReportGeneration(options: {
         throw new Error('Die gewählte Vorlage gehört nicht zum aktuellen Terminologiegraphen.')
       }
       phase.value = 'generating'
-      const text = await generateLlmReport(
+      const { text, model } = await generateLlmReport(
         {
           ...generationPayload(context),
           ...selectionPayload(chosen),
@@ -153,7 +160,7 @@ export function useLlmReportGeneration(options: {
         return
       }
       phase.value = 'idle'
-      options.applyText(text, context.patientExaminationId)
+      options.applyText(text, context.patientExaminationId, model)
       notice.value =
         'KI-Entwurf eingefügt. Bitte den Bericht fachlich prüfen und bei Bedarf bearbeiten.'
     } catch (cause: unknown) {
@@ -176,6 +183,7 @@ export function useLlmReportGeneration(options: {
     phase,
     busy,
     available,
+    disabledReason,
     error,
     notice,
     generate,

@@ -126,6 +126,7 @@ describe('reporting validation presentation', () => {
         required: true,
         label: 'Missing',
         findingName: 'colon_polyp',
+        tags: ['mucosal lesion'],
         sectionTitle: 'Findings'
       },
       {
@@ -151,6 +152,7 @@ describe('reporting validation presentation', () => {
     expect(open).toEqual([rows[1], rows[2]])
     expect(optional).toEqual([rows[2], rows[3]])
     expect(normalized).toEqual([rows[1]])
+    expect(filterFindingStatuses(rows, 'all', ' MUCOSAL ')).toEqual([rows[1]])
     expect(filterFindingStatuses(rows, 'complete', 'missing')).toEqual([])
   })
 

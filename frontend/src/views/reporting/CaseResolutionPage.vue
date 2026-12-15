@@ -228,6 +228,7 @@ import { useExaminationStore, type Examination } from '@/stores/examinationStore
 import { usePatientExaminationStore } from '@/stores/patientExaminationStore'
 import type { PatientExamination } from '@/stores/patientExaminationStore'
 import { usePatientStore } from '@/stores/patientStore'
+import { useStudyVocabularyStore } from '@/stores/studyVocabularyStore'
 import { useReportingFlowStore } from '@/stores/reportingFlowStore'
 import { endpoints } from '@/types/api/endpoints'
 import type { Patient, PatientFormData } from '@/types/patient'
@@ -266,6 +267,7 @@ type CaseResolutionPayload = {
 const route = useRoute()
 const flow = useReportingFlowStore()
 const patientStore = usePatientStore()
+const vocabulary = useStudyVocabularyStore()
 const examinationStore = useExaminationStore()
 const patientExaminationStore = usePatientExaminationStore()
 const anonymizationStore = useAnonymizationStore()
@@ -650,32 +652,13 @@ function useSelectedExistingPatientExamination(): void {
     'Die ausgewählte Patientenuntersuchung wurde in den Reporting-Flow übernommen.'
 }
 
-function normalizeGenderForPatientCreate(value?: string | null): string | null {
-  if (!value) {
-    return null
-  }
-  const normalized = value.trim().toLowerCase()
-  const genderAliases: Record<string, string> = {
-    männlich: 'male',
-    male: 'male',
-    m: 'male',
-    weiblich: 'female',
-    female: 'female',
-    w: 'female',
-    f: 'female',
-    divers: 'unknown',
-    unknown: 'unknown'
-  }
-  return (genderAliases[normalized] ?? normalized) || null
-}
-
 function resolveCenterKeyFromMetadataCenterName(centerName?: string | null): string | null {
   const normalizedCenterName = centerName?.trim()
   if (!normalizedCenterName) {
     return null
   }
 
-  const match = availableCenterOptions.value.find((center) => {
+  const matches = availableCenterOptions.value.filter((center) => {
     const name = typeof center.name === 'string' ? center.name.trim() : ''
     const displayName =
       typeof center.nameDe === 'string'
@@ -690,6 +673,7 @@ function resolveCenterKeyFromMetadataCenterName(centerName?: string | null): str
     )
   })
 
+  const match = matches.length === 1 ? matches[0] : undefined
   return typeof match?.centerKey === 'string' && match.centerKey.trim()
     ? match.centerKey.trim()
     : null
@@ -698,16 +682,23 @@ function resolveCenterKeyFromMetadataCenterName(centerName?: string | null): str
 type PatientCreateResolution =
   { data: PatientFormData; error: null } | { data: null; error: string }
 
-function unresolvedCenterError(centerName: string, centerKey: string | null): string | null {
-  if (!centerName || centerKey) {
+function unresolvedCenterError(centerName: string | undefined, centerKey: string | null): string | null {
+  if (!centerName?.trim() || centerKey) {
     return null
   }
   return `Das Zentrum "${centerName}" konnte nicht auf einen center_key abgebildet werden.`
 }
 
+function storedGender(value?: string | null): string | null | undefined {
+  if (!value?.trim()) return null
+  if (patientStore.genderCohort !== vocabulary.cohortId) return undefined
+  const gender = vocabulary.resolve('gender', value)
+  return patientStore.genders.some(row => row.name === gender) ? gender : undefined
+}
+
 function resolvePatientCreateData(): PatientCreateResolution {
   const item = currentItem.value
-  const patientDob = item?.patientDob ? DateConverter.toISO(item.patientDob) : null
+  const patientDob = DateConverter.toISO(item?.patientDob)
   if (!item?.patientFirstName || !item.patientLastName || !patientDob) {
     return {
       data: null,
@@ -715,9 +706,15 @@ function resolvePatientCreateData(): PatientCreateResolution {
         'Für einen neuen Patienten werden mindestens Vorname, Nachname und ein gültiges Geburtsdatum benötigt.'
     }
   }
-  const centerName = item.centerName?.trim() || ''
+  const gender = storedGender(item.patientGenderName)
+  if (gender === undefined) {
+    return {
+      data: null,
+      error: vocabulary.error || 'Das Geschlecht ist nicht in der aktuellen Auswahlliste verfügbar. Bitte die Metadaten prüfen.'
+    }
+  }
   const resolvedCenterKey = resolveCenterKeyFromMetadataCenterName(item.centerName)
-  const centerError = unresolvedCenterError(centerName, resolvedCenterKey)
+  const centerError = unresolvedCenterError(item.centerName, resolvedCenterKey)
   if (centerError) {
     return {
       data: null,
@@ -730,7 +727,7 @@ function resolvePatientCreateData(): PatientCreateResolution {
       firstName: item.patientFirstName.trim(),
       lastName: item.patientLastName.trim(),
       dob: patientDob,
-      gender: normalizeGenderForPatientCreate(item.patientGenderName),
+      gender,
       centerKey: resolvedCenterKey,
       email: '',
       phone: '',
@@ -891,6 +888,8 @@ onMounted(async () => {
   await Promise.all([
     patientStore.fetchPatients(),
     patientStore.fetchCenters(),
+    patientStore.fetchGenders(),
+    vocabulary.load(),
     examinationStore.fetchExaminations()
   ])
   applyPreferredExaminationSelection()

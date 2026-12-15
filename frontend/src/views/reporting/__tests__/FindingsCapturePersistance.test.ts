@@ -425,7 +425,8 @@ async function openPage(options: DraftOptions = {}): Promise<VueWrapper> {
             </section>
           `
         },
-        ReportingMediaPreviewCards: true
+        ExaminationInterventions: true,
+        RouterLink: true
       }
     }
   })

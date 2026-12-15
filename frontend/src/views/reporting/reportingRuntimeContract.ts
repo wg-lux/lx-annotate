@@ -15,7 +15,7 @@ export function parsePersistedRuntimePayload(value: unknown): ReportTemplateRunt
   return payload
 }
 
-function isRecord(value: unknown): value is Record<string, unknown> {
+export function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value)
 }
 
@@ -75,8 +75,15 @@ function isOptionalNullableString(value: unknown): boolean {
   return value === undefined || value === null || typeof value === 'string'
 }
 
+export function isInterventionList(value: unknown): value is string[] {
+  return Array.isArray(value) &&
+    value.every((name: unknown) => typeof name === 'string' && name.trim().length > 0) &&
+    new Set(value).size === value.length
+}
+
 function hasValidRuntimePayloadOptionals(value: Record<string, unknown>): boolean {
   return (
+    (value.patientInterventions === undefined || isInterventionList(value.patientInterventions)) &&
     isOptionalNullableString(value.date) &&
     isOptionalNullableString(value.knowledgeBaseModule) &&
     isOptionalNullableString(value.knowledgeBaseVersion)

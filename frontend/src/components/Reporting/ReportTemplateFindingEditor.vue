@@ -173,6 +173,60 @@
         </select>
       </div>
       <template v-if="finding.validator.operator === 'condition'">
+        <div class="col-12">
+          <label class="form-label"
+            >Regelsprache
+            <select
+              v-model="language"
+              class="form-select form-select-sm"
+              :disabled="draft !== null"
+            >
+              <option value="de">Deutsch</option>
+              <option value="en">English</option>
+            </select>
+          </label>
+          <label class="d-block"
+            >Regel als Text
+            <textarea
+              class="form-control"
+              :lang="language"
+              :value="draft ?? sentence"
+              :aria-invalid="invalid"
+              @input="draft = ($event.target as HTMLTextAreaElement).value"
+            />
+          </label>
+          <small class="form-text d-block"
+            >Namen und Textwerte in doppelte Anführungszeichen setzen. Zahlen ohne Anführungszeichen
+            eingeben.</small
+          >
+          <div
+            v-if="draft !== null"
+            class="mt-2"
+          >
+            <button
+              type="button"
+              class="btn btn-primary btn-sm"
+              @click="applyText"
+            >
+              Text übernehmen
+            </button>
+            <button
+              type="button"
+              class="btn btn-link btn-sm"
+              @click="resetText"
+            >
+              Verwerfen
+            </button>
+            <p
+              v-if="invalid"
+              role="alert"
+              class="text-danger"
+            >
+              Sprache, Reihenfolge, Werte und Klassifikationen prüfen. Aktuelle Regel:
+              {{ sentence }}
+            </p>
+          </div>
+        </div>
         <div class="col-md-4">
           <label class="form-label form-label-sm">Bedingungs-Klassifikation</label>
           <select
@@ -212,7 +266,7 @@
               :key="item"
               :value="item"
             >
-              {{ item }}
+              {{ text.comparisons[item] }}
             </option>
           </select>
         </div>
@@ -263,7 +317,7 @@
               :key="item"
               class="badge bg-secondary"
               type="button"
-              :aria-label="`${item} aus Anforderungen entfernen`"
+              :aria-label="`${classificationLabel(item)} aus Anforderungen entfernen`"
               @click="
                 updateCondition({
                   thenRequires: finding.validator.condition.thenRequires.filter(
@@ -272,7 +326,7 @@
                 })
               "
             >
-              {{ item }} ×
+              {{ classificationLabel(item) }} ×
             </button>
           </div>
         </div>
@@ -281,7 +335,15 @@
   </div>
 </template>
 <script setup lang="ts">
-import { computed } from 'vue'
+import { computed, ref, watch } from 'vue'
+import type { ReportLanguageCode } from '@/api/reportingLanguagesApi'
+import {
+  conditionLanguage,
+  comparatorOptions,
+  isMembership,
+  isNumeric,
+  type ClassificationOption
+} from './reportConditionText'
 import type {
   ReportTemplateBuilderFinding,
   ReportTemplateBuilderFindingValidator,
@@ -289,20 +351,42 @@ import type {
 } from '@/api/reportTemplateBuilderApi'
 const finding = defineModel<ReportTemplateBuilderFinding>({ required: true })
 const isMembershipCondition = computed(() =>
-  ['in', 'not_in'].includes(finding.value.validator.condition.comparator)
+  isMembership(finding.value.validator.condition.comparator)
 )
-const isNumericCondition = computed(() =>
-  ['gt', 'gte', 'lt', 'lte'].includes(finding.value.validator.condition.comparator)
-)
+const isNumericCondition = computed(() => isNumeric(finding.value.validator.condition.comparator))
 function updateConditionValue(value: string): void {
   updateCondition({ value: isNumericCondition.value && value !== '' ? Number(value) : value })
 }
-defineProps<{
+const props = defineProps<{
   findingOptions: { name: string; label: string }[]
-  classificationOptions: { name: string; label: string }[]
+  classificationOptions: ClassificationOption[]
 }>()
+function classificationLabel(name: string): string {
+  return props.classificationOptions.find((item) => item.name === name)?.label || name
+}
 defineEmits<{ remove: [] }>()
-const comparatorOptions = ['eq', 'ne', 'gt', 'gte', 'lt', 'lte', 'in', 'not_in'] as const
+const language = ref<ReportLanguageCode>('de')
+const text = computed(() => conditionLanguage(language.value, props.classificationOptions))
+const sentence = computed(() => text.value.format(finding.value.validator.condition))
+const draft = ref<string | null>(null)
+const invalid = ref(false)
+function resetText() {
+  draft.value = null
+  invalid.value = false
+}
+watch(draft, () => {
+  invalid.value = false
+})
+watch(finding, resetText)
+function applyText() {
+  const condition = text.value.parse(draft.value ?? '')
+  if (!condition) {
+    invalid.value = true
+    return
+  }
+  updateValidator({ condition })
+  resetText()
+}
 function updateFinding(patch: Partial<ReportTemplateBuilderFinding>) {
   finding.value = { ...finding.value, ...patch }
 }
@@ -310,7 +394,23 @@ function updateValidator(patch: Partial<ReportTemplateBuilderFindingValidator>) 
   updateFinding({ validator: { ...finding.value.validator, ...patch } })
 }
 function updateCondition(patch: Partial<ReportTemplateBuilderFindingValidator['condition']>) {
-  updateValidator({ condition: { ...finding.value.validator.condition, ...patch } })
+  const current = finding.value.validator.condition
+  if (
+    patch.comparator &&
+    (isMembership(patch.comparator) !== isMembership(current.comparator) ||
+      isNumeric(patch.comparator) !== isNumeric(current.comparator))
+  ) {
+    updateValidator({
+      condition: {
+        classification: current.classification,
+        thenRequires: current.thenRequires,
+        comparator: patch.comparator,
+        value: ''
+      }
+    })
+    return
+  }
+  updateValidator({ condition: { ...current, ...patch } })
 }
 function addClassification() {
   updateFinding({

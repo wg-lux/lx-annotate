@@ -96,9 +96,24 @@
                 :key="doc.id"
                 :value="doc.id"
               >
-                {{ doc.title || 'Bericht' }} · {{ doc.status }} · {{ doc.version }}
+                {{ doc.title || 'Bericht' }} · {{ reportStatusLabel(doc.status) }} · Version
+                {{ doc.version }} ·
+                {{
+                  reportAuthorLabel(doc.updatedById, doc.authorProfession, doc.authorAcademicTitles)
+                }}
               </option>
             </select>
+            <small
+              v-if="selectedReport"
+              class="form-text d-block"
+            >
+              Quelldokumente:
+              {{
+                Array.isArray(selectedReport.sourceDocumentIds)
+                  ? selectedReport.sourceDocumentIds.join(', ') || 'keine'
+                  : 'nicht übermittelt'
+              }}
+            </small>
           </div>
           <div class="col-md-4">
             <label
@@ -159,7 +174,23 @@
       >
         <strong>{{ record.title }}</strong> · {{ record.finalizedAt ? 'Abgeschlossen' : 'Entwurf' }}
         <p class="small text-muted mb-1">
-          Bericht: {{ record.snapshot.evidence?.reportId ?? 'ohne' }} · Video:
+          Bericht: {{ record.snapshot.evidence?.reportId ?? 'ohne' }}
+          <template v-if="record.snapshot.evidence?.reportId">
+            · Version {{ record.snapshot.evidence.reportVersion }} ·
+            {{
+              reportAuthorLabel(
+                record.snapshot.evidence.reportAuthorId,
+                record.snapshot.evidence.reportAuthorProfession,
+                record.snapshot.evidence.reportAuthorAcademicTitles
+              )
+            }}
+            · Quelldokumente:
+            {{
+              record.snapshot.evidence.reportDocuments?.map((doc) => doc.documentId).join(', ') ||
+              'keine erfasst'
+            }}
+          </template>
+          · Video:
           {{ record.snapshot.evidence?.videoId ?? 'ohne' }} · Annotationen:
           {{ record.snapshot.evidence?.annotations?.length ?? 0 }}
         </p>
@@ -338,8 +369,11 @@ import { fetchPatientCases, type PatientCase } from '@/api/casesApi'
 import {
   examinationRevisions,
   type ExaminationRevision,
+  type RevisionReport,
   type SelectedExamination
 } from '@/api/examinationRevisions'
+import { reportStatusLabel } from './reportingPresentation'
+import { academicTitleLabel, professionalRoleLabel } from '@/api/applicationSettingsApi'
 import { reportingApiErrorMessage } from './reportingError'
 
 const route = useRoute()
@@ -358,12 +392,23 @@ const message = ref('')
 const busy = ref(false)
 let generation = 0
 let contextGeneration = 0
-const reports = computed(
-  () =>
-    patientCase.value?.documents.filter(
-      (doc) => doc.patientExaminationId === examId.value && doc.mediaType === 'text_report'
-    ) ?? []
-)
+const reports = shallowRef<RevisionReport[]>([])
+const selectedReport = computed(() => reports.value.find((report) => report.id === reportId.value))
+
+function reportAuthorLabel(
+  authorId?: number | null,
+  profession?: string | null,
+  titles: string[] = []
+): string {
+  const author = authorId ? `Autor-ID ${String(authorId)}` : 'Autor unbekannt'
+  const qualifications = [
+    ...(profession ? [professionalRoleLabel(profession)] : []),
+    ...titles.map(academicTitleLabel)
+  ]
+  return qualifications.length
+    ? `${author} · ${qualifications.join(', ')} (Selbstauskunft)`
+    : author
+}
 const videos = computed(
   () =>
     patientCase.value?.documents.filter(
@@ -412,16 +457,19 @@ async function loadRecords() {
   records.value = []
   editing.value = null
   reportId.value = null
+  reports.value = []
   videoId.value = null
   annotator.value = ''
   if (!examId.value || !patientCase.value) return
-  const [rows, selections] = await Promise.all([
+  const [rows, selections, reportRows] = await Promise.all([
     examinationRevisions.list(examId.value),
-    examinationRevisions.selections(patientCase.value.caseId)
+    examinationRevisions.selections(patientCase.value.caseId),
+    examinationRevisions.reports(examId.value)
   ])
   if (runId !== generation) return
   records.value = rows
   selected.value = selections
+  reports.value = reportRows
 }
 function selectedPatientId(): number {
   const patientId = Number(route.query.patient_id)
@@ -493,6 +541,7 @@ function create() {
   const id = examId.value
   const selection = {
     reportId: reportId.value,
+    ...(selectedReport.value ? { reportVersion: selectedReport.value.version } : {}),
     videoId: videoId.value,
     annotator: videoId.value && annotator.value.trim() ? annotator.value.trim() : null,
     medicationIds: includeMedical.value ? patientCase.value.patientMedications : [],

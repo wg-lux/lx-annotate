@@ -78,6 +78,7 @@ function matchesPatientExamination(
 }
 
 type PersistedReportingFlowState = {
+  pendingLocalEdits: boolean
   lookupToken: string | null
   caseId: string | null
   patientExaminationId: number | null
@@ -86,6 +87,7 @@ type PersistedReportingFlowState = {
   activeReportId: number | null
   reportTextMode: ReportDraftTextMode
   renderedReportText: string
+  reportAiModel: string | null
   indications: ReportingIndicationRow[]
   selectedKbModule: string
   selectedReportLanguage: ReportLanguageCode
@@ -340,7 +342,11 @@ function hasValidRuntimeDraftProvenance(value: Record<string, unknown>): boolean
 
 function normalizePersistedState(parsed: Record<string, unknown>): PersistedReportingFlowState {
   return {
+    // Earlier sessions did not record a clean baseline. Preserve their active draft for reconciliation.
+    pendingLocalEdits: parsed.pendingLocalEdits !== false,
     ...normalizePersistedContext(parsed),
+    reportAiModel:
+      typeof parsed.reportAiModel === 'string' ? parsed.reportAiModel.trim() || null : null,
     ...normalizePersistedReportConfiguration(parsed),
     runtimeDraftsByPatientExaminationId: normalizePersistedRuntimeDrafts(
       parsed.runtimeDraftsByPatientExaminationId
@@ -358,8 +364,19 @@ function normalizePersistedRuntimeDrafts(
         key,
         isRecord(draft) ? { ...draft, payload: migrateRuntimeInterventions(draft.payload) } : draft
       ])
-      .filter((entry): entry is [string, ReportingRuntimeDraft] => isReportingRuntimeDraft(entry[1]))
-      .map(([key, draft]) => [key, { ...draft, payload: normalizeRuntimePayloadIds(draft.payload) }])
+      .filter((entry): entry is [string, ReportingRuntimeDraft] =>
+        isReportingRuntimeDraft(entry[1])
+      )
+      .map(([key, draft]) => [
+        key,
+        {
+          ...draft,
+          hydratedFrom: 'session_storage',
+          verificationStatus: 'unverified',
+          persistencePolicy: 'blocked_until_verified',
+          payload: normalizeRuntimePayloadIds(draft.payload)
+        }
+      ])
   )
 }
 
@@ -484,6 +501,7 @@ function loadPersistedState(ownerSub: string | null): PersistedReportingFlowStat
 }
 
 export const useReportingFlowStore = defineStore('reportingFlow', () => {
+  const recoveryExaminationId = ref<number | null>(null)
   const authSubject = ref<string | null>(null)
   const sessionStatus = ref<SessionStatus>('idle')
   const lookupToken = ref<string | null>(null)
@@ -494,6 +512,7 @@ export const useReportingFlowStore = defineStore('reportingFlow', () => {
   const activeReportId = ref<number | null>(null)
   const reportTextMode = ref<ReportDraftTextMode>('generated')
   const renderedReportText = ref('')
+  const reportAiModel = ref<string | null>(null)
   const selectedKbModule = ref<string>('')
   const selectedReportLanguage = ref<ReportLanguageCode>('de')
   // Presentation preference for this mounted reporting session; report text is persisted separately.
@@ -615,6 +634,13 @@ export const useReportingFlowStore = defineStore('reportingFlow', () => {
     selectedExaminationId?: number | null
     preserveTemplateSelection?: boolean
   }) {
+    if (params.patientExaminationId === patientExaminationId.value) {
+      applyPatientExaminationSelection(params)
+      return
+    }
+    setRenderedReportText('', 'generated')
+    recoveryExaminationId.value = null
+    resetDraftPersistence()
     markCachedDraftUnverifiedForContextChange(params.patientExaminationId)
     applyPatientExaminationSelection(params)
     resetPatientExaminationWorkflow(params.preserveTemplateSelection ?? false)
@@ -626,18 +652,12 @@ export const useReportingFlowStore = defineStore('reportingFlow', () => {
       : null
     if (!cachedDraft || nextPatientExaminationId === patientExaminationId.value) return
 
-    const requiresTemplateVerification = Boolean(
-      cachedDraft.templateName ||
-      cachedDraft.moduleName ||
-      cachedDraft.templateIdentity?.moduleName ||
-      cachedDraft.payload.knowledgeBaseModule
-    )
     runtimeDraftsByPatientExaminationId.value = {
       ...runtimeDraftsByPatientExaminationId.value,
       [String(nextPatientExaminationId)]: {
         ...cachedDraft,
         verificationStatus: 'unverified',
-        persistencePolicy: requiresTemplateVerification ? 'blocked_until_verified' : 'persistable'
+        persistencePolicy: 'blocked_until_verified'
       }
     }
   }
@@ -689,13 +709,17 @@ export const useReportingFlowStore = defineStore('reportingFlow', () => {
         // A missing legacy/browser revision can only attempt revision zero. The server
         // rejects any non-zero draft rather than allowing a stale client to overwrite it.
         revision: draft.revision ?? existingDraft?.revision ?? 0,
-        templateIdentity: draft.templateIdentity ?? selectedTemplateIdentity.value,
+        templateIdentity:
+          draft.templateIdentity === undefined
+            ? selectedTemplateIdentity.value
+            : draft.templateIdentity,
         payload: normalizeRuntimePayloadIds(draft.payload)
       }
     }
   }
 
   function markDraftPersistenceHydrated(updatedAt: string | null, revision?: number) {
+    recoveryExaminationId.value = null
     const currentDraft = currentRuntimeDraft.value
     const normalizedRevision = safeRevision(revision)
     if (currentDraft && normalizedRevision !== null) {
@@ -726,11 +750,12 @@ export const useReportingFlowStore = defineStore('reportingFlow', () => {
     return runtimeDraftsByPatientExaminationId.value[String(nextDraft.patientExaminationId)] || null
   }
 
-  function addFinding(params: { findingName: string }): string | null {
+  function addFinding(params: { findingName: string; localId?: string }): string | null {
     if (!params.findingName.trim()) {
       return null
     }
-    const findingLocalId = nextRuntimeDraftEntityId('finding')
+    const findingLocalId = params.localId ?? uuidv4()
+    if (!findingLocalId || currentRuntimeDraft.value?.payload.patientFindings.some(item => item.localId === findingLocalId)) return null
     const updated = updateCurrentRuntimeDraft((draft) => ({
       ...draft,
       payload: {
@@ -760,6 +785,13 @@ export const useReportingFlowStore = defineStore('reportingFlow', () => {
           (finding) => finding.localId !== findingLocalId
         )
       }
+    }))
+  }
+
+  function setPatientInterventions(patientInterventions: string[]) {
+    updateCurrentRuntimeDraft((draft) => ({
+      ...draft,
+      payload: { ...draft.payload, patientInterventions }
     }))
   }
 
@@ -862,10 +894,10 @@ export const useReportingFlowStore = defineStore('reportingFlow', () => {
 
     draftPersistenceGeneration += 1
     cancelDraftAutosave()
+    recoveryExaminationId.value = null
     clearRuntimeDraft(conflict.patientExaminationId)
     activeReportId.value = null
-    reportTextMode.value = 'generated'
-    renderedReportText.value = ''
+    setRenderedReportText('', 'generated')
     indications.value = [{ examinationIndicationId: null, indicationChoiceId: null }]
     selectedReportLanguage.value = 'de'
     selectedReportVerbosity.value = 'standard'
@@ -897,14 +929,13 @@ export const useReportingFlowStore = defineStore('reportingFlow', () => {
       expectedRevision: draft.revision ?? 0,
       moduleName: draft.moduleName,
       templateName: draft.templateName,
-      ...((draft.templateIdentity ?? selectedTemplateIdentity.value)
-        ? { templateIdentity: draft.templateIdentity ?? selectedTemplateIdentity.value }
-        : {}),
+      ...(draft.templateIdentity ? { templateIdentity: draft.templateIdentity } : {}),
       indications: indications.value,
       templateSectionDrafts: templateSectionDrafts.value,
       selectedReportLanguage: selectedReportLanguage.value,
       activeReportId: activeReportId.value,
       reportTextMode: reportTextMode.value,
+      ...(reportAiModel.value ? { reportAiModel: reportAiModel.value } : {}),
       renderedText: renderedReportText.value,
       payload: draft.payload
     }
@@ -923,7 +954,10 @@ export const useReportingFlowStore = defineStore('reportingFlow', () => {
     if (!currentRuntimeDraft.value) {
       return false
     }
-    if (draftPersistenceStatus.value === 'saving') {
+    if (
+      recoveryExaminationId.value === currentRuntimeDraft.value.patientExaminationId ||
+      draftPersistenceStatus.value === 'saving'
+    ) {
       return true
     }
     const currentSignature = currentDraftPersistenceSignature.value
@@ -970,6 +1004,7 @@ export const useReportingFlowStore = defineStore('reportingFlow', () => {
       if (persistedDraft) {
         setRuntimeDraft({ ...persistedDraft, revision: response.revision })
       }
+      recoveryExaminationId.value = null
       draftAutosaveSignature.value = signatureToPersist
       draftConflict.value = null
     }
@@ -1000,11 +1035,7 @@ export const useReportingFlowStore = defineStore('reportingFlow', () => {
       draftPersistenceError.value = draftPersistenceErrorMessage(error)
       throw error
     }
-    const conflictError = new DraftRevisionConflictError(conflict)
-    draftConflict.value = conflict
-    draftPersistenceStatus.value = 'conflict'
-    draftPersistenceError.value = draftPersistenceErrorMessage(conflictError)
-    throw conflictError
+    throw markDraftRevisionConflict(conflict)
   }
 
   async function runDraftPersistence(generation: number): Promise<void> {
@@ -1074,6 +1105,12 @@ export const useReportingFlowStore = defineStore('reportingFlow', () => {
     if (!currentRuntimeDraft.value) {
       return
     }
+    if (
+      recoveryExaminationId.value === currentRuntimeDraft.value.patientExaminationId &&
+      currentRuntimeDraft.value.persistencePolicy === 'blocked_until_verified'
+    ) {
+      throw new Error('Bitte zuerst den lokalen Entwurf mit dem Serverstand abgleichen.')
+    }
     if (!hasUnpersistedDraftChanges.value && !draftPersistencePromise.value) {
       return
     }
@@ -1107,7 +1144,8 @@ export const useReportingFlowStore = defineStore('reportingFlow', () => {
     activeReportId.value = id
   }
 
-  function setRenderedReportText(text: string, mode: ReportDraftTextMode) {
+  function setRenderedReportText(text: string, mode: ReportDraftTextMode, model: string | null = null) {
+    reportAiModel.value = mode === 'manual' && text.trim() ? model : null
     renderedReportText.value = text
     reportTextMode.value = mode
   }
@@ -1116,21 +1154,14 @@ export const useReportingFlowStore = defineStore('reportingFlow', () => {
     if (draft.indications) {
       setIndications(draft.indications)
     }
-    if (draft.templateSectionDrafts) {
-      templateSectionDrafts.value = draft.templateSectionDrafts
-    }
-    if (draft.selectedReportLanguage) {
-      selectedReportLanguage.value = draft.selectedReportLanguage
-    }
-    if (draft.activeReportId !== undefined) {
-      activeReportId.value = draft.activeReportId
-    }
-    if (draft.reportTextMode) {
-      reportTextMode.value = draft.reportTextMode
-    }
-    if (draft.renderedText !== undefined) {
-      renderedReportText.value = draft.renderedText
-    }
+    templateSectionDrafts.value = draft.templateSectionDrafts ?? {}
+    selectedReportLanguage.value = draft.selectedReportLanguage ?? 'de'
+    activeReportId.value = draft.activeReportId ?? null
+    setRenderedReportText(
+      draft.renderedText ?? '',
+      draft.reportTextMode ?? 'generated',
+      draft.reportAiModel
+    )
   }
 
   function setSessionStatus(status: SessionStatus) {
@@ -1204,8 +1235,11 @@ export const useReportingFlowStore = defineStore('reportingFlow', () => {
 
   function applyPersistedDocument(persisted: PersistedReportingFlowState | null) {
     activeReportId.value = persisted?.activeReportId ?? null
-    reportTextMode.value = persisted?.reportTextMode ?? 'generated'
-    renderedReportText.value = persisted?.renderedReportText ?? ''
+    setRenderedReportText(
+      persisted?.renderedReportText ?? '',
+      persisted?.reportTextMode ?? 'generated',
+      persisted?.reportAiModel
+    )
     applyPersistedIndicationsAndLanguage(persisted)
   }
 
@@ -1217,6 +1251,9 @@ export const useReportingFlowStore = defineStore('reportingFlow', () => {
   }
 
   function applyPersistedState(persisted: PersistedReportingFlowState | null) {
+    recoveryExaminationId.value = persisted?.pendingLocalEdits
+      ? persisted.patientExaminationId
+      : null
     applyPersistedCaseContext(persisted)
     applyPersistedDocument(persisted)
     applyPersistedTemplateConfiguration(persisted)
@@ -1237,20 +1274,28 @@ export const useReportingFlowStore = defineStore('reportingFlow', () => {
     applyPersistedState(loadPersistedState(normalized))
   }
 
-  function resetForPatientSwitch() {
-    setPreferredReportFrame(null, 'idle')
+  function resetDraftPersistence() {
     draftPersistenceGeneration += 1
-    if (draftAutosaveTimer.value) {
-      clearTimeout(draftAutosaveTimer.value)
-      draftAutosaveTimer.value = null
-    }
+    cancelDraftAutosave()
+    draftPersistenceStatus.value = 'idle'
+    draftPersistenceError.value = null
+    draftConflict.value = null
+    lastPersistedDraftAt.value = null
+    draftAutosaveSignature.value = null
+    draftPersistencePromise.value = null
+    savingFinalReport.value = false
+  }
+
+  function resetForPatientSwitch() {
+    recoveryExaminationId.value = null
+    setPreferredReportFrame(null, 'idle')
+    resetDraftPersistence()
     lookupToken.value = null
     caseId.value = null
     patientExaminationId.value = null
     selectedExaminationId.value = null
     activeReportId.value = null
-    reportTextMode.value = 'generated'
-    renderedReportText.value = ''
+    setRenderedReportText('', 'generated')
     sessionStatus.value = 'idle'
     indications.value = [{ examinationIndicationId: null, indicationChoiceId: null }]
     lookupSnapshot.value = null
@@ -1264,30 +1309,19 @@ export const useReportingFlowStore = defineStore('reportingFlow', () => {
     mediaPreload.value = null
     mediaPreloadStatus.value = 'idle'
     mediaPreloadError.value = null
-    draftPersistenceStatus.value = 'idle'
-    draftPersistenceError.value = null
-    draftConflict.value = null
-    lastPersistedDraftAt.value = null
-    draftAutosaveSignature.value = null
-    draftPersistencePromise.value = null
-    savingFinalReport.value = false
   }
 
   function clearAll() {
+    recoveryExaminationId.value = null
     setPreferredReportFrame(null, 'idle')
-    draftPersistenceGeneration += 1
-    if (draftAutosaveTimer.value) {
-      clearTimeout(draftAutosaveTimer.value)
-      draftAutosaveTimer.value = null
-    }
+    resetDraftPersistence()
     lookupToken.value = null
     caseId.value = null
     patientExaminationId.value = null
     selectedPatientId.value = null
     selectedExaminationId.value = null
     activeReportId.value = null
-    reportTextMode.value = 'generated'
-    renderedReportText.value = ''
+    setRenderedReportText('', 'generated')
     sessionStatus.value = 'idle'
     indications.value = [{ examinationIndicationId: null, indicationChoiceId: null }]
     lookupSnapshot.value = null
@@ -1304,13 +1338,6 @@ export const useReportingFlowStore = defineStore('reportingFlow', () => {
     mediaPreload.value = null
     mediaPreloadStatus.value = 'idle'
     mediaPreloadError.value = null
-    draftPersistenceStatus.value = 'idle'
-    draftPersistenceError.value = null
-    draftConflict.value = null
-    lastPersistedDraftAt.value = null
-    draftAutosaveSignature.value = null
-    draftPersistencePromise.value = null
-    savingFinalReport.value = false
   }
 
   function setMediaPreloadLoading() {
@@ -1431,7 +1458,17 @@ export const useReportingFlowStore = defineStore('reportingFlow', () => {
     indications.value = indications.value.filter((_, i) => i !== index)
   }
 
+  function markDraftRevisionConflict(conflict: DraftRevisionConflict) {
+    recoveryExaminationId.value = conflict.patientExaminationId
+    draftConflict.value = conflict
+    draftPersistenceStatus.value = 'conflict'
+    const error = new DraftRevisionConflictError(conflict)
+    draftPersistenceError.value = error.message
+    return error
+  }
+
   const persistable = computed<PersistedReportingFlowState>(() => ({
+    pendingLocalEdits: hasUnpersistedDraftChanges.value,
     lookupToken: lookupToken.value,
     caseId: caseId.value,
     patientExaminationId: patientExaminationId.value,
@@ -1440,6 +1477,7 @@ export const useReportingFlowStore = defineStore('reportingFlow', () => {
     activeReportId: activeReportId.value,
     reportTextMode: reportTextMode.value,
     renderedReportText: renderedReportText.value,
+    reportAiModel: reportAiModel.value,
     indications: indications.value,
     selectedKbModule: selectedKbModule.value,
     selectedReportLanguage: selectedReportLanguage.value,
@@ -1492,6 +1530,7 @@ export const useReportingFlowStore = defineStore('reportingFlow', () => {
     activeReportId,
     reportTextMode,
     renderedReportText,
+    reportAiModel,
     selectedKbModule,
     selectedReportLanguage,
     selectedReportVerbosity,
@@ -1519,6 +1558,8 @@ export const useReportingFlowStore = defineStore('reportingFlow', () => {
     draftConflict,
     lastPersistedDraftAt,
     hasUnpersistedDraftChanges,
+    recoveryExaminationId,
+    markDraftRevisionConflict,
     savingFinalReport,
     hasActiveCase,
     hasDraftContent,
@@ -1535,6 +1576,7 @@ export const useReportingFlowStore = defineStore('reportingFlow', () => {
     discardConflictedLocalDraft,
     addFinding,
     removeFinding,
+    setPatientInterventions,
     setFindingIntervention,
     updateClassificationValue,
     setCaseSelection,

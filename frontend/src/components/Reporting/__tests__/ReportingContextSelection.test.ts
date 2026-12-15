@@ -6,16 +6,13 @@ function mountContext() {
   return mount(ReportingContextSelection, {
     props: {
       activePatientExaminationId: null,
-      caseId: null,
       selectedPatientId: null,
       selectedExaminationId: null,
       patients: [{ id: 12, displayName: 'Patient Twelve' }],
       examinations: [{ id: 34, displayName: 'Examination Thirty Four' }],
       patientsLoading: false,
       examinationsLoading: false,
-      patientExaminationCreationLoading: false,
-      patientHeaderLabel: 'Patient Twelve',
-      examinationTypeLabel: 'Examination Thirty Four'
+      patientExaminationCreationLoading: false
     }
   })
 }
@@ -59,15 +56,9 @@ describe('ReportingContextSelection', () => {
     const wrapper = mountContext()
     await wrapper.setProps({ activePatientExaminationId: 314 })
     const context = wrapper.get('[data-testid="resolved-patient-examination"]')
-    expect(context.text()).toContain('Patient Twelve')
-    expect(context.text()).toContain('Examination Thirty Four')
-    expect(context.text()).toContain('Persistierte Patientenuntersuchung 314')
     expect(wrapper.find('[data-testid="patient-select"]').exists()).toBe(false)
-    expect(wrapper.get('[data-testid="reporting-context-requirement"]').classes()).toContain(
-      'is-complete'
-    )
     await context.get('button').trigger('click')
     expect(wrapper.emitted('restart')).toEqual([[]])
-    expect(context.text()).toContain('314')
+    expect(context.text()).not.toContain('314')
   })
 })

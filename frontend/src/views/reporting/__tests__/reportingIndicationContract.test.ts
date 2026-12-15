@@ -6,23 +6,27 @@ import {
 } from '../reportingIndicationContract'
 
 describe('reporting indication contract', () => {
-  it('normalizes and deduplicates nested snake-case selections', () => {
+  it('reads selected indication and choice IDs from the examination detail response', () => {
     expect(
       normalizeReportingIndicationSelections({
-        examination: {
-          examination_indications: [
-            { id: 7, indication_choice_id: 88 },
-            { examination_indication_id: 7, choice: { id: 88 } }
-          ]
-        }
+        indications: [
+          { examination_indication_id: 7, indication_choice_id: 88 },
+          { examinationIndicationId: 8, indicationChoiceId: null }
+        ]
       })
-    ).toEqual([{ examinationIndicationId: 7, indicationChoiceId: 88 }])
+    ).toEqual([
+      { examinationIndicationId: 7, indicationChoiceId: 88 },
+      { examinationIndicationId: 8, indicationChoiceId: null }
+    ])
   })
 
-  it('returns one empty editor row when no valid persisted selection exists', () => {
-    expect(normalizeReportingIndicationSelections({ indications: [{ id: 0 }] })).toEqual([
+  it('supports older responses and rejects malformed persisted selections', () => {
+    expect(normalizeReportingIndicationSelections({})).toEqual([
       { examinationIndicationId: null, indicationChoiceId: null }
     ])
+    expect(() => normalizeReportingIndicationSelections({ indications: [{ id: 0 }] })).toThrow(
+      'ungültig'
+    )
   })
 
   it('merges indication options and linked choices without creating choice-shaped indications', () => {

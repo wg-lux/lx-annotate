@@ -14,6 +14,7 @@ type SearchableFinding = {
   label: string
   findingName: string
   sectionTitle: string
+  tags?: string[]
 }
 
 const statusFilters: Record<FindingStatusFilter, (finding: SearchableFinding) => boolean> = {
@@ -35,8 +36,8 @@ export function filterFindingStatuses<Finding extends SearchableFinding>(
   return findings.filter(
     (finding) =>
       statusFilters[status](finding) &&
-      [finding.label, finding.findingName, finding.sectionTitle].some((value) =>
-        normalizeKnowledgeKey(value).includes(query)
+      [finding.label, finding.findingName, finding.sectionTitle, ...(finding.tags ?? [])].some(
+        (value) => normalizeKnowledgeKey(value).includes(query)
       )
   )
 }

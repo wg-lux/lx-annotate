@@ -1,5 +1,6 @@
 import axiosInstance, { dtypesApi } from '@/api/axiosInstance'
 import { zipSync } from 'fflate'
+import type { components } from '@/types/generated/dtypes-api'
 
 const TERMINOLOGY_BASE = dtypesApi('terminology')
 
@@ -10,6 +11,7 @@ export type TerminologyBundleVersion = {
   version: string
   medicalField: MedicalField | null
   isActive: boolean
+  packageKind?: components['schemas']['PackageKind'] | null
 }
 
 export type TerminologyBundleListResponse = {

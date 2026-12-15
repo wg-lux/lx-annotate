@@ -107,6 +107,8 @@ export type ReportConceptCoverageItem = {
   applicability: ReportConceptApplicability
   validationStatus: ReportConceptValidationStatus
   evidencePath: string[]
+  evidencePaths?: string[][]
+  guidelineCitations?: string[]
 }
 
 export type ReportConceptCoverage = {
@@ -354,6 +356,7 @@ export type UnitValidatorExecution = {
 }
 
 export type ReportTemplateRuntimeValidationResult = {
+  conceptCoverage?: ReportConceptCoverage
   templateName: string
   ok: boolean
   evaluatedFindingsCount: number
@@ -397,9 +400,14 @@ export type ReportTemplateRuntimeClassificationChoiceInput = ReportTemplateRunti
 /** References lx_dtypes Intervention.name; ownership is the enclosing finding occurrence. */
 export type ReportTemplateRuntimeInterventionInput = ReportTemplateRuntimeEntity & {
   intervention: string
+  state?: string | null
+  date?: string | null
+  timeStart?: string | null
+  timeEnd?: string | null
 }
 
 export type ReportTemplateRuntimePatientFindingInput = ReportTemplateRuntimeEntity & {
+  patientFindingId?: number
   finding: string
   classificationChoices: ReportTemplateRuntimeClassificationChoiceInput[]
   interventions?: ReportTemplateRuntimeInterventionInput[]
@@ -412,6 +420,7 @@ export type ReportTemplateRuntimePayload = {
   examination: string
   knowledgeBaseModule?: string | null
   knowledgeBaseVersion?: string | null
+  patientInterventions?: string[]
   patientFindings: ReportTemplateRuntimePatientFindingInput[]
   patientIndications?: Array<{
     indication: string

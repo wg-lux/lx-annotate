@@ -16,6 +16,10 @@ export type ReportSubmissionIndication = {
 export type ReportSubmissionFindingClassification = {
   classification: number | string
   classificationChoice: number | string
+  numericalDescriptors?: Record<
+    string,
+    { min: number; max: number; mean: number; value: number | null }
+  >
 }
 
 export type ReportSubmissionFindingIntervention = {
@@ -27,6 +31,8 @@ export type ReportSubmissionFindingIntervention = {
 }
 
 export type ReportSubmissionFinding = {
+  patientFindingId?: number
+  instanceId?: string
   finding: number | string
   classifications: ReportSubmissionFindingClassification[]
   interventions: ReportSubmissionFindingIntervention[]
@@ -35,6 +41,7 @@ export type ReportSubmissionFinding = {
 // Frontend uses camelCase; axiosInstance converts to snake_case for backend.
 export type SaveReportSubmissionRequest = {
   reportId?: number
+  sourceDocumentIds?: number[]
   patientExaminationId: number
   templateName: string
   knowledgeBaseModule: string
@@ -45,6 +52,7 @@ export type SaveReportSubmissionRequest = {
   editorPayload: Record<string, unknown>
   renderedText: string
   patientData: ReportSubmissionPatientData
+  patientInterventions?: string[]
   indications: ReportSubmissionIndication[]
   findings: ReportSubmissionFinding[]
   expectedVersion?: number

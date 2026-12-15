@@ -263,4 +263,48 @@ describe('terminologyStore', () => {
     expect(terminology.activeBundle).toEqual(concurrent)
     expect(terminology.error).toContain('zwischenzeitlich geändert')
   })
+
+  it('keeps the server detail when the conflict does not change the registry revision', async () => {
+    const bundle = { moduleName: 'reporting', version: '1', medicalField: null, isActive: false }
+    hoisted.fetchTerminologyBundles.mockResolvedValue({
+      revision: 'registry-1',
+      active: null,
+      bundles: [bundle]
+    })
+    const detail = 'Selected bundle identity differs from the requested identity.'
+    hoisted.selectTerminologyBundle.mockRejectedValue({
+      isAxiosError: true,
+      response: { status: 409, data: { detail } }
+    })
+    const terminology = useTerminologyStore()
+    await terminology.loadBundles()
+
+    await expect(terminology.selectBundle(bundle)).rejects.toMatchObject({ response: { status: 409 } })
+    expect(terminology.error).toBe(detail)
+    expect(hoisted.selectTerminologyBundle).toHaveBeenCalledTimes(1)
+  })
+
+  it('keeps an existing reporting version pinned when Settings activates a new registry default', async () => {
+    const original = { moduleName: 'reporting', version: '1', medicalField: null, isActive: true }
+    const next = { ...original, version: '2', isActive: false }
+    hoisted.fetchTerminologyBundles.mockResolvedValue({
+      revision: 'registry-1',
+      active: original,
+      bundles: [original, next]
+    })
+    hoisted.selectTerminologyBundle.mockResolvedValue({
+      ok: true,
+      revision: 'registry-2',
+      active: { ...next, isActive: true },
+      counts: {}
+    })
+    const terminology = useTerminologyStore()
+    await terminology.loadBundles()
+    terminology.selectReportingBundle(original)
+
+    await terminology.selectBundle(next)
+
+    expect(terminology.registryActiveBundle?.version).toBe('2')
+    expect(terminology.activeBundle?.version).toBe('1')
+  })
 })

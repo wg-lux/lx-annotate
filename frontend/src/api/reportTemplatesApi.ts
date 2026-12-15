@@ -7,8 +7,6 @@ import {
 import {
   extractFindingId,
   type Finding,
-  type FindingClassification,
-  type JsonMap,
   type PatientFindingClassification
 } from '@/api/findings.contract'
 import { findingsApi } from '@/api/findingsApi'
@@ -54,6 +52,8 @@ import type {
 } from '@/types/reportTemplate'
 
 const REPORT_TEMPLATE_BASE = dtypesApi('report-templates')
+/** Runtime validation messages are UI text; the UI language is German. */
+const RUNTIME_VALIDATION_LANGUAGE = 'de'
 
 function isRecordLike(value: unknown): value is Record<string, unknown> {
   return !!value && typeof value === 'object' && !Array.isArray(value)
@@ -355,6 +355,28 @@ function hasValidApplicabilityDetails(
   return true
 }
 
+function isTextList(value: unknown): value is string[] {
+  return Array.isArray(value) && value.every((part) => asString(part) !== null)
+}
+
+function isEvidencePath(value: unknown): value is string[] {
+  return isTextList(value) && value.length > 0
+}
+
+function normalizeEvidence(value: Record<string, unknown>) {
+  const evidence = field(value, 'evidencePath', 'evidence_path')
+  const paths = field(value, 'evidencePaths', 'evidence_paths') ?? []
+  const citations = field(value, 'guidelineCitations', 'guideline_citations') ?? []
+  if (
+    !isEvidencePath(evidence) ||
+    !Array.isArray(paths) ||
+    !paths.every(isEvidencePath) ||
+    !isTextList(citations)
+  )
+    return null
+  return { evidencePath: evidence, evidencePaths: paths, guidelineCitations: citations }
+}
+
 function normalizeCoverageItem(value: unknown): ReportConceptCoverageItem | null {
   if (!isRecordLike(value) || !isRecordLike(value.applicability)) {
     return null
@@ -363,14 +385,14 @@ function normalizeCoverageItem(value: unknown): ReportConceptCoverageItem | null
   const label = asString(value.label)
   const applicabilityStatus = asString(value.applicability.status)
   const validationStatus = asString(field(value, 'validationStatus', 'validation_status'))
-  const evidence = asStringArray(field(value, 'evidencePath', 'evidence_path'))
+  const evidence = normalizeEvidence(value)
   if (
     !conceptId ||
     !/^[a-z][a-z0-9_.:-]*$/.test(conceptId) ||
     !label ||
     !isApplicabilityStatus(applicabilityStatus) ||
     !isValidationStatus(validationStatus) ||
-    !evidence.length
+    !evidence
   ) {
     return null
   }
@@ -384,7 +406,7 @@ function normalizeCoverageItem(value: unknown): ReportConceptCoverageItem | null
     label,
     applicability: { status: applicabilityStatus, rule, reason },
     validationStatus,
-    evidencePath: evidence
+    ...evidence
   }
 }
 
@@ -400,15 +422,16 @@ export function normalizeReportConceptCoverage(value: unknown): ReportConceptCov
   }
   const identity = normalizeCoverageIdentity(value.identity)
   const provenance = normalizeCoverageProvenance(value.provenance)
-  const concepts = Array.isArray(value.concepts) ? value.concepts.map(normalizeCoverageItem) : null
-  if (!identity || !provenance || !concepts || concepts.some((item) => item === null)) {
+  if (!identity || !provenance || !Array.isArray(value.concepts) || !value.concepts.length)
     return null
-  }
+  const concepts = value.concepts.map(normalizeCoverageItem)
+  if (!concepts.every((item): item is ReportConceptCoverageItem => item !== null)) return null
+  if (new Set(concepts.map((item) => item.conceptId)).size !== concepts.length) return null
   return {
     contractVersion: 'report_concept_coverage_v1',
     identity,
     provenance,
-    concepts: concepts as ReportConceptCoverageItem[]
+    concepts
   }
 }
 
@@ -431,7 +454,8 @@ export function normalizeReportTemplateIdentity(payload: unknown): ReportTemplat
     ),
     templateVersion: asString(
       firstField(record, ['templateVersion', 'template_version']) ??
-        field(identity, 'templateVersion', 'template_version')
+        field(identity, 'templateVersion', 'template_version') ??
+        (field(record, 'knowledgeBaseVersion', 'knowledge_base_version') ? record.version : null)
     ),
     templateHash: asString(
       firstField(record, ['templateHash', 'template_hash', 'hash']) ??
@@ -1105,6 +1129,21 @@ function normalizeUnitValidatorExecutions(value: unknown): UnitValidatorExecutio
     .filter((entry) => !!entry.name)
 }
 
+// Older validation responses omit coverage. A malformed block must never
+// be presented as a successful review with zero outstanding items.
+function runtimeCoverage(payload: Record<string, unknown>, templateName: string) {
+  if (!('conceptCoverage' in payload || 'concept_coverage' in payload)) return undefined
+  const coverage = normalizeReportConceptCoverage(
+    field(payload, 'conceptCoverage', 'concept_coverage')
+  )
+  if (!coverage || coverage.identity.templateName !== templateName) return null
+  const moduleName = field(payload, 'knowledgeBaseModule', 'knowledge_base_module')
+  const version = field(payload, 'knowledgeBaseVersion', 'knowledge_base_version')
+  if (moduleName !== undefined && moduleName !== coverage.identity.moduleName) return null
+  if (version !== undefined && version !== coverage.identity.moduleVersion) return null
+  return coverage
+}
+
 export function normalizeRuntimeValidationResult(
   payload: unknown
 ): ReportTemplateRuntimeValidationResult | null {
@@ -1112,12 +1151,15 @@ export function normalizeRuntimeValidationResult(
     return null
   }
   const templateName = asString(payload.templateName ?? payload.template_name)
-  if (!templateName) {
+  if (!templateName || typeof payload.ok !== 'boolean') {
     return null
   }
+  const coverage = runtimeCoverage(payload, templateName)
+  if (coverage === null) return null
   return {
+    ...(coverage && { conceptCoverage: coverage }),
     templateName,
-    ok: asBoolean(payload.ok),
+    ok: payload.ok,
     evaluatedFindingsCount:
       asNumber(field(payload, 'evaluatedFindingsCount', 'evaluated_findings_count')) ?? 0,
     classificationValidators: normalizeClassificationValidatorExecutions(
@@ -1137,6 +1179,24 @@ export function normalizeRuntimeValidationResult(
     ),
     issues: normalizeRuntimeIssues(payload.issues)
   }
+}
+
+function checkedRuntimeResult(
+  data: unknown,
+  moduleName: string,
+  version: string,
+  templateName: string
+): ReportTemplateRuntimeValidationResult {
+  const result = normalizeRuntimeValidationResult(data)
+  const identity = result?.conceptCoverage?.identity
+  if (
+    !result ||
+    result.templateName !== templateName ||
+    (identity && (identity.moduleName !== moduleName || identity.moduleVersion !== version))
+  ) {
+    throw new Error('Ungültiges Runtime-Validierungsergebnis.')
+  }
+  return result
 }
 
 export async function validateReportTemplateRuntime(
@@ -1160,14 +1220,10 @@ export async function validateReportTemplateRuntime(
       }
     : payload
   const response = await axiosInstance.post(
-    `${REPORT_TEMPLATE_BASE}/${encodeURIComponent(moduleName)}/${encodeURIComponent(templateName)}/validate?version=${encodeURIComponent(moduleVersion)}`,
+    `${REPORT_TEMPLATE_BASE}/${encodeURIComponent(moduleName)}/${encodeURIComponent(templateName)}/validate?version=${encodeURIComponent(moduleVersion)}&language=${RUNTIME_VALIDATION_LANGUAGE}`,
     serializeRuntimePayload(validationPayload)
   )
-  const normalized = normalizeRuntimeValidationResult(response.data)
-  if (!normalized) {
-    throw new Error('Ungültiges Runtime-Validierungsergebnis.')
-  }
-  return normalized
+  return checkedRuntimeResult(response.data, moduleName, moduleVersion, templateName)
 }
 
 export async function validateReportTemplateRuntimeFromLedger(
@@ -1177,111 +1233,34 @@ export async function validateReportTemplateRuntimeFromLedger(
   patientExaminationId: number
 ): Promise<ReportTemplateRuntimeValidationResult> {
   const response = await axiosInstance.post(
-    `${REPORT_TEMPLATE_BASE}/${encodeURIComponent(moduleName)}/${encodeURIComponent(templateName)}/validate-from-ledger/${encodeURIComponent(String(patientExaminationId))}?version=${encodeURIComponent(moduleVersion)}`
+    `${REPORT_TEMPLATE_BASE}/${encodeURIComponent(moduleName)}/${encodeURIComponent(templateName)}/validate-from-ledger/${encodeURIComponent(String(patientExaminationId))}?version=${encodeURIComponent(moduleVersion)}&language=${RUNTIME_VALIDATION_LANGUAGE}`
   )
-  const normalized = normalizeRuntimeValidationResult(response.data)
-  if (!normalized) {
-    throw new Error('Ungültiges Runtime-Validierungsergebnis.')
-  }
-  return normalized
-}
-
-function findClassificationDefinition(
-  findingClassifications: readonly FindingClassification[],
-  classificationId: number
-): FindingClassification | null {
-  return findingClassifications.find((entry) => entry.id === classificationId) || null
-}
-
-function findChoiceName(
-  findingClassifications: readonly FindingClassification[],
-  classificationId: number,
-  choiceId: number
-): string | null {
-  const classification = findClassificationDefinition(findingClassifications, classificationId)
-  const choice = classification?.choices.find((entry) => entry.id === choiceId) || null
-  return choice?.name || null
-}
-
-function extractNumericalValue(
-  classificationName: string | null,
-  numericalDescriptors: JsonMap
-): unknown {
-  if (!classificationName) {
-    const firstValue = Object.values(numericalDescriptors).find(
-      (value) => typeof value === 'number' || typeof value === 'string'
-    )
-    return firstValue
-  }
-
-  const directMatch = numericalDescriptors[classificationName]
-  if (directMatch !== undefined) {
-    return directMatch
-  }
-
-  const preferredEntry = Object.entries(numericalDescriptors).find(
-    ([key]) => normalizeKey(key) === normalizeKey(classificationName)
-  )
-  if (preferredEntry) {
-    return preferredEntry[1]
-  }
-
-  return Object.values(numericalDescriptors).find(
-    (value) => typeof value === 'number' || typeof value === 'string'
-  )
-}
-
-function descriptorFromEntry(
-  entry: [string, unknown]
-): ReportTemplateRuntimeDescriptorInput | null {
-  const [classificationChoiceDescriptor, descriptorValue] = entry
-  if (!classificationChoiceDescriptor.trim()) {
-    return null
-  }
-  return {
-    classificationChoiceDescriptor,
-    descriptorValue
-  }
-}
-
-function buildRuntimeDescriptors(
-  classificationName: string,
-  numericalDescriptors: JsonMap
-): ReportTemplateRuntimeDescriptorInput[] {
-  const descriptors = Object.entries(numericalDescriptors)
-    .map(descriptorFromEntry)
-    .filter((entry): entry is ReportTemplateRuntimeDescriptorInput => entry !== null)
-  if (descriptors.length) {
-    return descriptors
-  }
-  const derivedValue = extractNumericalValue(classificationName, numericalDescriptors)
-  if (derivedValue === undefined || Array.isArray(derivedValue)) {
-    return []
-  }
-  return [
-    {
-      classificationChoiceDescriptor: `${normalizeKey(classificationName)}_descriptor`,
-      descriptorValue: derivedValue
-    }
-  ]
+  return checkedRuntimeResult(response.data, moduleName, moduleVersion, templateName)
 }
 
 function normalizeRuntimeClassificationChoice(
-  classification: PatientFindingClassification,
-  definitions: readonly FindingClassification[]
-): ReportTemplateRuntimeClassificationChoiceInput | null {
-  const definition = findClassificationDefinition(definitions, classification.classification)
-  const classificationName = classification.classificationName || definition?.name || null
-  if (!classificationName) {
-    return null
+  classification: PatientFindingClassification
+): ReportTemplateRuntimeClassificationChoiceInput {
+  const classificationName = classification.classificationName
+  const choiceName = classification.classificationChoiceName
+  if (!classificationName || !choiceName) {
+    throw new Error(
+      'Gespeicherte Klassifikation oder Auswahl ist in der Terminologie nicht auflösbar.'
+    )
   }
-  const choiceName =
-    classification.classificationChoiceName ||
-    findChoiceName(definitions, classification.classification, classification.classificationChoice)
+  const stored = classification.storedDescriptors
+  if (!stored) throw new Error('Beobachtungsdaten für die gespeicherte Klassifikation fehlen.')
+  const names = new Set(stored.map((descriptor) => descriptor.classificationChoiceDescriptor))
+  const remaining = Object.entries(classification.numericalDescriptors).flatMap(([name, raw]) => {
+    if (names.has(name)) return []
+    const value = isRecordLike(raw) ? raw.value : raw
+    if (value == null) return []
+    return [{ classificationChoiceDescriptor: name, descriptorValue: value }]
+  })
   return {
     classification: classificationName,
-    classificationChoice: choiceName || classificationName,
-    descriptors: buildRuntimeDescriptors(classificationName, classification.numericalDescriptors)
+    classificationChoice: choiceName,
+    descriptors: [...stored, ...remaining]
   }
 }
 
@@ -1368,6 +1347,7 @@ function serializeRuntimePayload(payload: ReportTemplateRuntimePayload) {
     ...(payload.knowledgeBaseVersion
       ? { knowledge_base_version: payload.knowledgeBaseVersion }
       : {}),
+    ...(payload.patientInterventions ? { patient_interventions: payload.patientInterventions } : {}),
     patient_findings: serializeRuntimePatientFindings(payload.patientFindings),
     ...(payload.patientIndications
       ? {
@@ -1397,21 +1377,7 @@ async function buildRuntimeValidationFindings(
   patientExaminationId: number,
   getFindingById?: (findingId: number) => Finding | undefined
 ): Promise<ReportTemplateRuntimePatientFindingInput[]> {
-  const rows = await findingsApi.listPatientFindings(patientExaminationId)
-  const findingClassificationsCache = new Map<number, readonly FindingClassification[]>()
-
-  const getFindingDefinitions = async (
-    findingId: number
-  ): Promise<readonly FindingClassification[]> => {
-    const cached = findingClassificationsCache.get(findingId)
-    if (cached) {
-      return cached
-    }
-    const loaded = await findingsApi.getFindingClassifications(findingId)
-    findingClassificationsCache.set(findingId, loaded)
-    return loaded
-  }
-
+  const rows = await findingsApi.listPatientFindings(patientExaminationId, true)
   const findingsPayload: ReportTemplateRuntimePatientFindingInput[] = []
 
   for (const patientFinding of rows) {
@@ -1419,28 +1385,38 @@ async function buildRuntimeValidationFindings(
       continue
     }
     const findingId = extractFindingId(patientFinding.finding)
-    if (findingId == null) {
-      continue
+    if (patientFinding.patientExamination !== patientExaminationId) {
+      throw new Error('Der gespeicherte Befund gehört zu einer anderen Patientenuntersuchung.')
     }
-
-    const finding = getFindingById?.(findingId) || null
+    const finding = findingId == null ? undefined : getFindingById?.(findingId)
     if (!finding?.name) {
-      continue
+      throw new Error(
+        'Ein gespeicherter Befund ist in der Untersuchungsterminologie nicht auflösbar.'
+      )
     }
 
-    const findingDefinitions = await getFindingDefinitions(findingId)
-    const classificationChoices: ReportTemplateRuntimeClassificationChoiceInput[] =
-      patientFinding.classifications
-        .filter((classification) => classification.isActive)
-        .map((classification) =>
-          normalizeRuntimeClassificationChoice(classification, findingDefinitions)
-        )
-        .filter(
-          (classification): classification is ReportTemplateRuntimeClassificationChoiceInput =>
-            classification !== null
-        )
+    const classificationChoices = patientFinding.classifications
+      .filter((classification) => classification.isActive)
+      .map(normalizeRuntimeClassificationChoice)
 
+    if (!patientFinding.interventions)
+      throw new Error('Interventionsdaten für den gespeicherten Befund fehlen.')
+    const interventions = patientFinding.interventions.map((entry) => {
+      if (typeof entry === 'number' || !entry.interventionName) {
+        throw new Error('Eine gespeicherte Intervention ist nicht auflösbar.')
+      }
+      return {
+        intervention: entry.interventionName,
+        state: entry.state,
+        date: entry.date,
+        timeStart: entry.timeStart,
+        timeEnd: entry.timeEnd
+      }
+    })
     findingsPayload.push({
+      interventions,
+      localId: patientFinding.instanceId,
+      patientFindingId: patientFinding.id,
       finding: finding.name,
       classificationChoices
     })

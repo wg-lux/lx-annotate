@@ -1,7 +1,9 @@
 import { flushPromises, mount } from '@vue/test-utils'
 import { reactive, ref } from 'vue'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { useStudyVocabularyStore } from '@/stores/studyVocabularyStore'
 
+import MedicalBlock from '@/components/AssistedReporting/MedicalBlock.vue'
 import ReportEditorPage from '../ReportEditorPage.vue'
 import IndicationsEditor from '@/components/Reporting/IndicationsEditor.vue'
 import type { ReportTemplateSectionDraft } from '@/types/reportTemplate'
@@ -74,6 +76,7 @@ const hoisted = vi.hoisted(() => {
       examinationsDropdown: [{ id: 9, name: 'gastroscopy', displayName: 'Gastroskopie' }],
       fetchExaminations: vi.fn().mockResolvedValue(undefined)
     },
+    hash: '',
     router: { go: vi.fn() }
   }
 })
@@ -83,6 +86,7 @@ vi.mock('vue-router', () => ({
     template: '<a><slot /></a>'
   },
   useRoute: () => ({
+    hash: hoisted.hash,
     params: {
       patient_examination_id: '42'
     }
@@ -125,7 +129,7 @@ vi.mock('@/stores/patientStore', () => ({
             firstName: 'Jane',
             lastName: 'Doe',
             dob: '1980-01-01',
-            gender: 'f'
+            gender: 'unknown'
           }
         : null,
     fetchPatients: vi.fn().mockResolvedValue(undefined)
@@ -171,7 +175,27 @@ vi.mock('@/composables/reporting/useReportTemplates', () => ({
             finding: 'esophagus_polyp',
             required: true,
             multipleAllowed: true,
-            classifications: [{ classification: 'size_mm', required: true }]
+            classifications: [
+              {
+                classification: 'size_mm',
+                required: true,
+                input: {
+                  choices: [
+                    {
+                      name: 'size_mm',
+                      descriptors: [
+                        {
+                          name: 'length_mm_descriptor',
+                          type: 'numeric',
+                          numericMin: 0,
+                          numericMax: 100
+                        }
+                      ]
+                    }
+                  ]
+                }
+              }
+            ]
           }
         ],
         requiredFindingsCount: 1,
@@ -208,6 +232,7 @@ function buildFlowStore() {
     activeReportId: null as number | null,
     reportTextMode: 'generated',
     renderedReportText: '',
+    reportAiModel: null as string | null,
     indications: [{ examinationIndicationId: null, indicationChoiceId: null }] as Array<{
       examinationIndicationId: number | null
       indicationChoiceId: number | null
@@ -235,6 +260,7 @@ function buildFlowStore() {
         examination: 'gastroscopy',
         knowledgeBaseModule: 'report_template_examples',
         knowledgeBaseVersion: '1.0.0',
+        patientInterventions: undefined as string[] | undefined,
         patientFindings: [
           {
             localId: 'finding_1',
@@ -268,8 +294,13 @@ function buildFlowStore() {
     } | null,
     lastPersistedDraftAt: '2026-03-19T15:01:00.000Z',
     savingFinalReport: false,
-    mediaPreload: null,
+    mediaPreload: {
+      availableMedia: [{ id: 12, patientExaminationId: 42, mediaType: 'pdf', documentType: 'histology_draft' }]
+    },
     patchLookupSnapshot: vi.fn(),
+    setPatientInterventions(names: string[]) {
+      flow.currentRuntimeDraft.payload.patientInterventions = names
+    },
     setTemplateSelection: vi.fn(),
     setReportLanguage: vi.fn((language: 'de' | 'en') => {
       flow.selectedReportLanguage = language
@@ -289,7 +320,8 @@ function buildFlowStore() {
     setActiveReportId: vi.fn((id: number | null) => {
       flow.activeReportId = id
     }),
-    setRenderedReportText: vi.fn((text: string, mode: 'generated' | 'manual') => {
+    setRenderedReportText: vi.fn((text: string, mode: 'generated' | 'manual', model: string | null = null) => {
+      flow.reportAiModel = model
       flow.renderedReportText = text
       flow.reportTextMode = mode
     }),
@@ -331,6 +363,16 @@ function mountPage() {
 describe('ReportEditorPage draft-driven workflow', () => {
   beforeEach(() => {
     vi.clearAllMocks()
+    useStudyVocabularyStore().$patch({
+      groups: [{
+        group: 'gender',
+        options: [{ value: 'unknown', de: 'Unbekannt', en: 'Unknown', selectable: true, aliases: ['u'] }]
+      }, {
+        group: 'document_type',
+        options: [{ value: 'histology_draft', de: 'Histologie-Entwurf', en: 'Draft histology', selectable: true, aliases: [] }]
+      }]
+    })
+    hoisted.hash = ''
     hoisted.debugRef.current = false
     hoisted.sectionFields.current = []
     hoisted.sectionKind.current = 'findings'
@@ -369,6 +411,7 @@ describe('ReportEditorPage draft-driven workflow', () => {
               tags: []
             }
           ],
+          intervention: [{ name: 'sample', nameDe: 'Biopsie', nameEn: 'Biopsy', tags: [] }],
           classification: [{ name: 'size_mm', nameDe: 'Größe', nameEn: 'Size', tags: [] }],
           classificationChoice: [
             { name: 'size_mm', nameDe: 'Millimeter', nameEn: 'Millimetres', tags: [] }
@@ -388,6 +431,9 @@ describe('ReportEditorPage draft-driven workflow', () => {
       })
     )
     hoisted.axiosApi.get.mockImplementation((url: string) => {
+      if (url === 'patient-examination-reports/source-documents?patient_examination_id=42') {
+        return Promise.resolve({ data: [12, 15, 19] })
+      }
       if (url === 'patient-examinations/42/') {
         return Promise.resolve({
           data: {
@@ -441,6 +487,98 @@ describe('ReportEditorPage draft-driven workflow', () => {
     })
   })
 
+  it('targets the requested report section and expands a collapsed block on navigation', async () => {
+    hoisted.hash = '#report-section-examination_baseline'
+    const wrapper = mountPage()
+    await flushPromises()
+    expect(wrapper.get(hoisted.hash).attributes('focus-requested')).toBe('true')
+    const block = mount(MedicalBlock, { attachTo: document.body })
+    try {
+      expect(block.get('.collapse').isVisible()).toBe(false)
+      await block.setProps({ focusRequested: true })
+      await flushPromises()
+      expect(block.get('.collapse').isVisible()).toBe(true)
+      expect(document.activeElement).toBe(block.element)
+    } finally {
+      block.unmount()
+      wrapper.unmount()
+    }
+  })
+
+  it('records an intervention without inventing a finding and supports explicit clearing', async () => {
+    const flow = hoisted.flowRef.current
+    flow.currentRuntimeDraft.payload.patientFindings = []
+    const defaultGet = hoisted.axiosApi.get.getMockImplementation()
+    hoisted.axiosApi.get.mockImplementation((url: string, ...args: unknown[]) => {
+      if (url === 'examinations/9/interventions/')
+        return Promise.resolve({
+          data: [{ name: 'sample', nameDe: 'Biopsie', findings: ['esophagus_polyp'] }]
+        })
+      return defaultGet?.(url, ...args) as unknown
+    })
+    const wrapper = mountPage()
+    await flushPromises()
+    const checkbox = wrapper.get('input[value="sample"]')
+    await checkbox.setValue(true)
+    const save = requireDefined(
+      wrapper.findAll('button').find((button) => button.text().includes('Entwurf speichern')),
+      'save draft'
+    )
+    await save.trigger('click')
+    await flushPromises()
+    const submission = hoisted.axiosApi.post.mock.calls[0][1]
+    expect(submission.patientInterventions).toEqual(['sample'])
+    expect(submission.renderedText).toContain('Biopsie')
+    expect(submission.findings).toEqual([])
+    await checkbox.setValue(false)
+    expect(flow.currentRuntimeDraft.payload.patientInterventions).toEqual([])
+  })
+
+  it('submits repeated finding identities, intervention timing and only the selected source PDFs', async () => {
+    const findings = hoisted.flowRef.current.currentRuntimeDraft.payload.patientFindings
+    const instanceIds = [
+      '5342fb04-7665-463f-8dda-a6a1a80fd110',
+      'e7b2c4f7-d273-472d-8809-65a31a82bcf9'
+    ]
+    const intervention = { intervention: 'biopsy', date: '2026-04-22', timeStart: '09:33:00' }
+    findings.splice(
+      0,
+      1,
+      ...instanceIds.map((id, i) => ({
+        ...findings[0],
+        localId: id,
+        patientFindingId: 11 + i,
+        interventions: [intervention]
+      }))
+    )
+    const wrapper = mountPage()
+    await flushPromises()
+    expect(hoisted.axiosApi.get).toHaveBeenCalledWith(
+      'patient-examination-reports/?patient_examination_id=42',
+      { params: { only_mine: true } }
+    )
+    await wrapper.get('fieldset button').trigger('click')
+    await flushPromises()
+    expect(wrapper.get('fieldset').text()).toContain('Histologie-Entwurf · Dokument 12')
+    for (const id of [12, 19])
+      await wrapper.get(`fieldset input[value="${String(id)}"]`).setValue(true)
+    await requireDefined(
+      wrapper.findAll('button').find((button) => button.text().includes('Entwurf speichern')),
+      'draft save'
+    ).trigger('click')
+    await flushPromises()
+
+    const payload = hoisted.axiosApi.post.mock.calls[0][1]
+    expect(payload.sourceDocumentIds).toEqual([12, 19])
+    expect(
+      payload.findings.map(({ patientFindingId, instanceId }) => [patientFindingId, instanceId])
+    ).toEqual([
+      [11, instanceIds[0]],
+      [12, instanceIds[1]]
+    ])
+    expect(payload.findings[0].interventions).toEqual([intervention])
+  })
+
   it('renders live section preview from the current runtime draft and saves draft findings', async () => {
     hoisted.flowRef.current.currentRuntimeDraft.payload.patientFindings[0].interventions = [
       { intervention: 'biopsy', localId: 'biopsy_occurrence' }
@@ -448,6 +586,7 @@ describe('ReportEditorPage draft-driven workflow', () => {
     const wrapper = mountPage()
     await flushPromises()
 
+    expect(wrapper.text()).toContain('Jane Doe · Unbekannt')
     expect(wrapper.text()).toContain('Ösophaguspolyp: Größe: Millimeter (Größe: 12 mm)')
     expect(wrapper.find('.report-preview-meta').text()).not.toContain('Bericht-ID')
     expect(wrapper.get('.report-technical-details').attributes('open')).toBeUndefined()
@@ -470,6 +609,7 @@ describe('ReportEditorPage draft-driven workflow', () => {
     const saveCall = hoisted.axiosApi.post.mock.calls[0]
     expect(saveCall[0]).toBe('patient-examination-reports/save-submission')
     const savePayload = saveCall[1]
+    expect(savePayload.patientData.patientGender).toBe('unknown')
     expect(savePayload.patientExaminationId).toBe(42)
     expect(savePayload.templateName).toBe('star_upper_gi_main')
     expect(savePayload.knowledgeBaseModule).toBe('report_template_examples')
@@ -482,7 +622,10 @@ describe('ReportEditorPage draft-driven workflow', () => {
         classifications: [
           {
             classification: 'size_mm',
-            classificationChoice: 'size_mm'
+            classificationChoice: 'size_mm',
+            numericalDescriptors: {
+              length_mm_descriptor: { min: 0, max: 100, mean: 50, value: 12 }
+            }
           }
         ],
         interventions: [{ intervention: 'biopsy' }]
@@ -715,9 +858,8 @@ describe('ReportEditorPage draft-driven workflow', () => {
     const wrapper = mountPage()
     await flushPromises()
 
-    const moduleInput = wrapper.find('input[value="report_template_examples"]')
-    expect(moduleInput.exists()).toBe(true)
-    expect(moduleInput.attributes()).toHaveProperty('readonly')
+    expect(wrapper.get('[data-concept-kind="terminology"]').text()).toContain('report_template_examples')
+    expect(wrapper.find('[data-concept-kind="report_template"] select').exists()).toBe(false)
   })
 
   it('blocks catalog and template resolution when the patient identity differs from the active bundle', async () => {
@@ -728,16 +870,21 @@ describe('ReportEditorPage draft-driven workflow', () => {
     hoisted.terminologyStore.activeModuleName = 'dgvs_reporting'
     hoisted.terminologyStore.activeBundleKey = 'dgvs_reporting@@0.1.0'
 
-    mountPage()
+    // The draft agrees with the active bundle, but the persisted examination does not.
+    hoisted.flowRef.current.currentRuntimeDraft.payload.knowledgeBaseModule = 'dgvs_reporting'
+    hoisted.flowRef.current.currentRuntimeDraft.payload.knowledgeBaseVersion = '0.1.0'
+    const wrapper = mountPage()
     await flushPromises()
+    expect(wrapper.text()).toContain('ist an report_template_examples@1.0.0 gebunden')
+    expect(hoisted.knowledgeBaseGraphApi.fetchExaminationReportingContext).not.toHaveBeenCalled()
   })
 
   it('resolves a missing examination ID by canonical name before loading colonoscopy lookups', async () => {
     hoisted.flowRef.current.selectedExaminationId = null
     hoisted.flowRef.current.currentRuntimeDraft.payload.examination = 'colonoscopy'
-    hoisted.examinationStore.exams = [{ id: 12, name: 'colonoscopy', displayName: 'Koloskopie' }]
+    hoisted.examinationStore.exams = [{ id: 12, name: 'colonoscopy', displayName: 'Colonoscopy' }]
     hoisted.examinationStore.examinationsDropdown = [
-      { id: 12, name: 'colonoscopy', displayName: 'Koloskopie' }
+      { id: 12, name: 'colonoscopy', displayName: 'Colonoscopy' }
     ]
     const defaultGet = hoisted.axiosApi.get.getMockImplementation()
     hoisted.axiosApi.get.mockImplementation((url: string) => {
@@ -756,6 +903,7 @@ describe('ReportEditorPage draft-driven workflow', () => {
     await flushPromises()
 
     expect(wrapper.text()).toContain('Koloskopie')
+    expect(wrapper.text()).not.toContain('Colonoscopy')
     expect(hoisted.knowledgeBaseGraphApi.fetchExaminationReportingContext).toHaveBeenCalledWith(
       'report_template_examples',
       '1.0.0',
@@ -765,7 +913,9 @@ describe('ReportEditorPage draft-driven workflow', () => {
       params: {
         module_name: 'report_template_examples',
         module_version: '1.0.0',
-        patient_examination_id: 42
+        patient_examination_id: 42,
+        limit: 100,
+        offset: 0
       }
     })
     expect(hoisted.axiosApi.get).toHaveBeenCalledWith('examinations/12/indications/', {
@@ -833,6 +983,7 @@ describe('ReportEditorPage draft-driven workflow', () => {
     const wrapper = mountPage()
     await flushPromises()
 
+    expect(wrapper.text()).toContain('Jane Doe · Unknown')
     const expected = 'Esophageal polyp: Size: Millimetres (Size: 12 mm)'
     expect(wrapper.text()).toContain(expected)
     expect(
@@ -1192,6 +1343,49 @@ describe('ReportEditorPage draft-driven workflow', () => {
     expect(wrapper.text()).not.toContain('Bericht wurde erstellt (ID 99')
   })
 
+  it('keeps a reopened editor’s final save active when its predecessor acknowledges', async () => {
+    const previousSave = deferred<{ data: Record<string, unknown> }>()
+    const currentSave = deferred<{ data: Record<string, unknown> }>()
+    hoisted.axiosApi.post
+      .mockReturnValueOnce(previousSave.promise)
+      .mockReturnValueOnce(currentSave.promise)
+    const submitFinal = async (wrapper: ReturnType<typeof mountPage>) => {
+      await flushPromises()
+      const button = requireDefined(
+        wrapper.findAll('button').find((entry) => entry.text().includes('Final speichern')),
+        'the final-save button'
+      )
+      await button.trigger('click')
+      await flushPromises()
+      expect(hoisted.flowRef.current.savingFinalReport).toBe(true)
+    }
+    const acknowledgement = (id: number) => ({
+      data: {
+        report: { id, patientExaminationId: 42, status: 'final', version: 1 },
+        created: true,
+        warnings: [],
+        historyContext: null,
+        persistedArtifacts: null
+      }
+    })
+
+    const firstEditor = mountPage()
+    await submitFinal(firstEditor)
+    firstEditor.unmount()
+    expect(hoisted.flowRef.current.savingFinalReport).toBe(false)
+    const reopenedEditor = mountPage()
+    await submitFinal(reopenedEditor)
+    previousSave.resolve(acknowledgement(75))
+    await flushPromises()
+    expect(hoisted.flowRef.current.activeReportId).toBeNull()
+    expect(hoisted.flowRef.current.savingFinalReport).toBe(true)
+    currentSave.resolve(acknowledgement(99))
+    await flushPromises()
+    expect(hoisted.flowRef.current.activeReportId).toBe(99)
+    expect(hoisted.flowRef.current.savingFinalReport).toBe(false)
+    expect(reopenedEditor.find('[data-testid="documentation-created"]').exists()).toBe(true)
+  })
+
   it('does not apply a late manual report refresh to a different examination', async () => {
     const wrapper = mountPage()
     await flushPromises()
@@ -1297,10 +1491,11 @@ describe('ReportEditorPage draft-driven workflow', () => {
     ).not.toContain('Historischer Berichtstext')
   })
 
-  it('activates historical text only when the complete template identity matches', async () => {
-    const wrapper = mountPage()
-    await flushPromises()
-    hoisted.axiosApi.get.mockImplementation((url: string) => {
+  it('preserves the AI draft until a matching historical report is explicitly loaded', async () => {
+    const flow = hoisted.flowRef.current
+    flow.setRenderedReportText('Entwurf', 'manual', 'clinical')
+    const defaultGet = hoisted.axiosApi.get.getMockImplementation()
+    hoisted.axiosApi.get.mockImplementation((url: string, ...args: unknown[]) => {
       if (url === 'patient-examination-reports/?patient_examination_id=42') {
         return Promise.resolve({
           data: [
@@ -1313,13 +1508,21 @@ describe('ReportEditorPage draft-driven workflow', () => {
               knowledgeBaseVersion: '1.0.0',
               templateVersion: '1',
               templateHash: 'hash-1',
+              dtypesRecord: { patientInterventions: ['sample'] },
               renderedText: 'Kompatibler historischer Berichtstext'
             }
           ]
         })
       }
-      return Promise.resolve({ data: [] })
+      return defaultGet?.(url, ...args) as unknown
     })
+    const wrapper = mountPage()
+    await flushPromises()
+    expect(flow.renderedReportText).toBe('Entwurf')
+    expect(wrapper.get('#report-ai-review').text()).toContain('KI-Entwurf · clinical')
+    expect(wrapper.get('#report-ai-review').text()).toContain('fachlich prüfen')
+    await wrapper.get('#report-rendered-text').setValue('Bearbeiteter Entwurf')
+    expect(flow.reportAiModel).toBe('clinical')
 
     const refreshButton = requireDefined(
       wrapper.findAll('button').find((button) => button.text().includes('Letzten Bericht laden')),
@@ -1330,7 +1533,9 @@ describe('ReportEditorPage draft-driven workflow', () => {
 
     expect(hoisted.flowRef.current.activeReportId).toBe(88)
     expect(hoisted.flowRef.current.reportTextMode).toBe('manual')
+    expect(hoisted.flowRef.current.currentRuntimeDraft.payload.patientInterventions).toEqual(['sample'])
     expect(hoisted.flowRef.current.renderedReportText).toBe('Kompatibler historischer Berichtstext')
+    expect(wrapper.find('#report-ai-review').exists()).toBe(false)
     expect(wrapper.text()).toContain('Der Bericht wurde geladen (Version 2)')
   })
 

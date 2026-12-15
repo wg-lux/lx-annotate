@@ -5,18 +5,27 @@
       href="#reporting-workspace"
       >Zum Arbeitsbereich springen</a
     >
+
+    <ReportingHeader
+      :patient="patientHeaderLabel"
+      :birth-date="patientBirthDateLabel"
+      :examination="examinationTypeLabel"
+      :save-state="draftSummaryLabel"
+      :failed="['conflict', 'error'].includes(flow.draftPersistenceStatus)"
+      :next="nextStage"
+    />
     <section
       class="reporting-command-bar mb-3"
       aria-label="Reporting-Kontext"
     >
       <div class="reporting-command-main">
-        <div class="small text-uppercase text-muted fw-semibold tracking-label">Reporting</div>
-        <h4 class="mb-3">Bericht erstellen</h4>
-        <div class="context-case-select w-100 w-xl-75">
+        <div
+          class="context-case-select"
+          :class="{ 'has-exam': activePatientExaminationId && !missingPersistedExamination }"
+        >
           <ReportingContextSelection
             v-if="!missingPersistedExamination"
             :active-patient-examination-id="activePatientExaminationId"
-            :case-id="flow.caseId"
             :selected-patient-id="flow.selectedPatientId"
             :selected-examination-id="flow.selectedExaminationId"
             :patients="patients"
@@ -25,8 +34,6 @@
             :examinations-loading="examinationsLoading"
             :patient-examination-creation-loading="patientExaminationCreationLoading"
             :creation-blocked="!newExaminationTemplate"
-            :patient-header-label="patientHeaderLabel"
-            :examination-type-label="examinationTypeLabel"
             @select-patient="onPatientSelection"
             @select-examination="onExaminationSelection"
             @create="createPatientExaminationContext"
@@ -37,7 +44,9 @@
                 :examination="newExaminationName"
                 :language="flow.selectedReportLanguage"
                 :disabled="patientExaminationCreationLoading"
+                :preferred-bundle-key="preferredTerminologyKey"
                 @select="newExaminationTemplate = $event"
+                @choose-package="rememberTerminologyBundle"
               />
             </template>
           </ReportingContextSelection>
@@ -53,8 +62,8 @@
           />
 
           <div
-            v-if="activePatientExaminationId"
-            class="reporting-template-control mt-3"
+            v-if="activePatientExaminationId && !templateOverwriteOpen"
+            class="reporting-template-control"
             data-testid="report-template-control"
           >
             <label
@@ -105,92 +114,120 @@
                 }}
               </option>
             </select>
+
+            <small
+              v-if="templateLoading || !availableTemplates.length"
+              role="status"
+              >{{
+                templateLoading
+                  ? 'Vorlagen werden geladen…'
+                  : 'Für diese Untersuchung ist keine veröffentlichte Vorlage verfügbar.'
+              }}</small
+            >
           </div>
 
+          <div
+            v-if="activePatientExaminationId"
+            :class="{ 'w-100': templateOverwriteOpen }"
+          >
+            <button
+              class="btn btn-outline-warning"
+              type="button"
+              data-testid="report-template-overwrite"
+              :disabled="templateOverwriteSaving"
+              @click="templateOverwriteOpen = !templateOverwriteOpen"
+            >
+              {{ templateOverwriteOpen ? 'Abbrechen' : 'Berichtsvorlage ersetzen…' }}
+            </button>
+            <div
+              v-if="templateOverwriteOpen"
+              class="mt-3"
+              data-testid="report-template-overwrite-panel"
+            >
+              <p>
+                Vorlage und Terminologiebindung dieser Untersuchung ersetzen. Befunde, Medikation
+                und Indikationen werden übernommen; Abschnittsnotizen und Berichtstext werden neu
+                erstellt.
+              </p>
+              <ReportingTemplatePicker
+                :key="activePatientExaminationId"
+                :examination="newExaminationName"
+                :language="flow.selectedReportLanguage"
+                :disabled="templateOverwriteSaving"
+                @select="overwriteTemplate = $event"
+              />
+              <button
+                class="btn btn-warning mt-3"
+                type="button"
+                data-testid="confirm-template-overwrite"
+                :disabled="!overwriteTemplate || templateOverwriteSaving"
+                @click="overwriteReportTemplate"
+              >
+                {{
+                  templateOverwriteSaving
+                    ? 'Wird überschrieben…'
+                    : 'Auswahl übernehmen und überschreiben'
+                }}
+              </button>
+            </div>
+          </div>
+          <div
+            v-if="!templateLoading && !availableTemplates.length && templateAvailability.length"
+            class="small text-muted mt-2"
+            data-testid="template-availability-hint"
+            role="status"
+          >
+            <strong>{{ templateAvailabilityLead }}</strong>
+            <ul class="mb-0 ps-3">
+              <li
+                v-for="item in templateAvailability"
+                :key="item.template.name"
+              >
+                {{ getReportTemplateDisplayName(item.template, flow.selectedReportLanguage) }} –
+                verfügbar für {{ templateAvailabilityExaminationLabel(item) }}
+              </li>
+            </ul>
+            <RouterLink
+              to="/berichtsvorlagen"
+              data-testid="template-authoring-link"
+              >Vorlage für diese Untersuchung unter „Berichtsvorlagen“ erstellen</RouterLink
+            >
+          </div>
+          <div
+            v-if="templateAvailabilityError"
+            class="small text-danger mt-1"
+            data-testid="template-availability-error"
+            role="alert"
+          >
+            {{ templateAvailabilityError }}
+          </div>
+
+          <div
+            v-if="contextErrors.length"
+            class="alert alert-danger mt-2 w-100"
+            role="alert"
+          >
+            <div
+              v-for="message in contextErrors"
+              :key="message"
+            >
+              {{ message }}
+            </div>
+            <button
+              v-if="flow.draftConflict"
+              class="btn btn-sm btn-outline-secondary"
+              type="button"
+              @click="reloadConflictedDraft"
+            >
+              Serverstand laden
+            </button>
+          </div>
           <details
             class="reporting-secondary-controls mt-3"
             data-testid="reporting-options"
           >
-            <summary class="reporting-secondary-toggle">Weitere Einstellungen und Import</summary>
+            <summary class="reporting-secondary-toggle">Berichtseinstellungen</summary>
             <div class="d-flex flex-column flex-lg-row flex-lg-wrap gap-2 mt-2">
-              <div class="reporting-setting-field">
-                <label
-                  class="form-label form-label-sm mb-1"
-                  for="reporting-existing-case"
-                  >Vorhandener Fall</label
-                >
-                <select
-                  id="reporting-existing-case"
-                  class="form-select"
-                  data-testid="case-select"
-                  :value="flow.caseId ?? ''"
-                  :disabled="caseOptionsLoading || !caseOptions.length"
-                  aria-label="Persistierten Patientenfall auswählen"
-                  @change="onCaseSelect(($event.target as HTMLSelectElement).value)"
-                >
-                  <option value="">Persistierten Fall wählen</option>
-                  <option
-                    v-for="patientCase in caseOptions"
-                    :key="patientCase.caseId"
-                    :value="patientCase.caseId"
-                  >
-                    {{ formatCaseLabel(patientCase) }}
-                  </option>
-                </select>
-              </div>
-              <div class="reporting-setting-field">
-                <label
-                  class="form-label form-label-sm mb-1"
-                  for="reporting-existing-examination"
-                  >Vorhandene Patientenuntersuchung</label
-                >
-                <select
-                  id="reporting-existing-examination"
-                  class="form-select"
-                  data-testid="patient-examination-select"
-                  :value="selectedPatientExaminationId"
-                  :disabled="
-                    !flow.caseId ||
-                    patientExaminationOptionsLoading ||
-                    !patientExaminationOptions.length
-                  "
-                  aria-label="Persistierte Patientenuntersuchung auswählen"
-                  @change="onPatientExaminationSelect(($event.target as HTMLSelectElement).value)"
-                >
-                  <option value="">Persistierte Patientenuntersuchung wählen</option>
-                  <option
-                    v-for="option in patientExaminationOptions"
-                    :key="option.id"
-                    :value="option.id"
-                  >
-                    {{ option.label }}
-                  </option>
-                </select>
-              </div>
-              <div class="reporting-setting-field">
-                <label
-                  class="form-label form-label-sm mb-1"
-                  for="reporting-terminology-bundle"
-                  >Terminologiepaket</label
-                >
-                <select
-                  id="reporting-terminology-bundle"
-                  class="form-select"
-                  data-testid="terminology-bundle-select"
-                  :value="activeBundleIdentityKey"
-                  aria-label="Terminologiepaket auswählen"
-                  @change="onTerminologyBundleSelect($event)"
-                >
-                  <option value="">Keine aktive Terminologie</option>
-                  <option
-                    v-for="bundle in visibleTerminologyBundles"
-                    :key="terminology.bundleKey(bundle)"
-                    :value="terminology.bundleKey(bundle)"
-                  >
-                    {{ bundle.moduleName }} · {{ bundle.version }}
-                  </option>
-                </select>
-              </div>
               <div class="reporting-setting-field">
                 <label
                   class="form-label form-label-sm mb-1"
@@ -219,15 +256,6 @@
                   </option>
                 </select>
               </div>
-              <input
-                ref="terminologyFolderInput"
-                class="visually-hidden"
-                type="file"
-                webkitdirectory
-                directory
-                multiple
-                @change="importTerminologyFolder"
-              />
               <div class="reporting-setting-field">
                 <label
                   class="form-label form-label-sm mb-1"
@@ -239,7 +267,7 @@
                   v-model="flow.selectedReportVerbosity"
                   class="form-select"
                   data-testid="report-verbosity-select"
-                  :disabled="!templateReference || templateReferenceLoading"
+                  :disabled="!templateReference"
                 >
                   <option
                     v-for="level in reportVerbosityOptions"
@@ -254,290 +282,98 @@
                   erneuter Texterstellung.</small
                 >
               </div>
-              <input
-                ref="terminologyZipInput"
-                class="visually-hidden"
-                type="file"
-                accept=".zip,application/zip"
-                multiple
-                @change="importTerminologyZip"
-              />
-              <button
-                class="btn btn-outline-secondary"
-                type="button"
-                :disabled="terminology.importing"
-                @click="openTerminologyFolderPicker"
-              >
-                <i
-                  class="ni ni-single-copy-04 me-1"
-                  aria-hidden="true"
-                ></i>
-                {{
-                  terminology.importing
-                    ? 'Terminologie wird importiert…'
-                    : 'Paketverzeichnis(se) auswählen'
-                }}
-              </button>
-              <button
-                class="btn btn-outline-secondary"
-                type="button"
-                :disabled="terminology.importing"
-                @click="openTerminologyZipPicker"
-              >
-                <i
-                  class="ni ni-archive-2 me-1"
-                  aria-hidden="true"
-                ></i>
-                ZIPs lokal/Cloud importieren
-              </button>
-              <TerminologyDownload
-                :disabled="terminology.importing"
-                @downloaded="importDownloadedTerminology"
-              />
-              <ReportImportPanel @completed="handleReportImportCompleted" />
-              <button
-                class="btn btn-outline-secondary"
-                :disabled="flow.mediaPreloadStatus === 'loading' || !flow.selectedPatientId"
-                @click="refreshMediaPreload"
-              >
-                <i
-                  class="ni ni-refresh-02 me-1"
-                  aria-hidden="true"
-                ></i>
-                Medien aktualisieren
-              </button>
-              <button
-                class="btn btn-outline-secondary"
-                type="button"
-                aria-controls="reporting-context-panel"
-                :aria-expanded="isContextPanelOpen"
-                @click="isContextPanelOpen = !isContextPanelOpen"
-              >
-                <i
-                  class="ni ni-settings-gear-65 me-1"
-                  aria-hidden="true"
-                ></i>
-                {{ isContextPanelOpen ? 'Kontext ausblenden' : 'Kontext einblenden' }}
-              </button>
-              <button
-                class="btn btn-outline-secondary"
-                type="button"
-                aria-controls="reporting-technical-inspector"
-                :aria-expanded="isTechnicalInspectorOpen"
-                @click="isTechnicalInspectorOpen = !isTechnicalInspectorOpen"
-              >
-                <i
-                  class="fas fa-sliders-h me-1"
-                  aria-hidden="true"
-                ></i>
-                {{ isTechnicalInspectorOpen ? 'Technische Details ausblenden' : 'Technische Details' }}
-              </button>
-            </div>
-            <div
-              v-if="llmReport.servers.value.length"
-              class="d-flex flex-column flex-lg-row flex-lg-wrap gap-2 mt-2"
-            >
-              <div class="reporting-setting-field">
-                <label
-                  class="form-label form-label-sm mb-1"
-                  for="llm-model-select"
-                >
-                  KI-Modell
-                </label>
-                <select
-                  id="llm-model-select"
-                  class="form-select"
-                  data-testid="llm-model-select"
-                  :value="llmSelectionValue"
-                  :disabled="llmReport.busy.value"
-                  @change="onLlmModelChange"
-                >
-                  <optgroup
-                    v-for="server in llmReport.servers.value"
-                    :key="server.id"
-                    :label="server.ready ? server.label : `${server.label} (nicht erreichbar)`"
-                  >
-                    <option
-                      v-for="model in server.models"
-                      :key="`${server.id}::${model}`"
-                      :value="`${server.id}::${model}`"
-                    >
-                      {{ model }}
-                    </option>
-                  </optgroup>
-                </select>
-              </div>
-            </div>
-            <div
-              v-if="activePatientExaminationId"
-              class="mt-3"
-            >
-              <button
-                class="btn btn-outline-warning"
-                type="button"
-                data-testid="report-template-overwrite"
-                :disabled="templateOverwriteSaving"
-                @click="templateOverwriteOpen = !templateOverwriteOpen"
-              >
-                Berichtsvorlage ersetzen…
-              </button>
-              <div
-                v-if="templateOverwriteOpen"
-                class="mt-3"
-                data-testid="report-template-overwrite-panel"
-              >
-                <p>
-                  Vorlage und Terminologiebindung dieser Untersuchung ersetzen. Befunde, Medikation
-                  und Indikationen werden übernommen; Abschnittsnotizen und Berichtstext werden neu
-                  erstellt.
-                </p>
-                <ReportingTemplatePicker
-                  :key="activePatientExaminationId"
-                  :examination="newExaminationName"
-                  :language="flow.selectedReportLanguage"
-                  :disabled="templateOverwriteSaving"
-                  @select="overwriteTemplate = $event"
-                />
-                <button
-                  class="btn btn-warning mt-3"
-                  type="button"
-                  data-testid="confirm-template-overwrite"
-                  :disabled="!overwriteTemplate || templateOverwriteSaving"
-                  @click="overwriteReportTemplate"
-                >
-                  {{
-                    templateOverwriteSaving
-                      ? 'Wird überschrieben…'
-                      : 'Auswahl übernehmen und überschreiben'
-                  }}
-                </button>
-              </div>
             </div>
           </details>
-          <div
-            v-if="!templateLoading && !availableTemplates.length && templateAvailability.length"
-            class="small text-muted mt-2"
-            data-testid="template-availability-hint"
-            role="status"
+          <details
+            class="mt-2"
+            data-testid="reporting-terminology-preference"
           >
-            <strong>{{ templateAvailabilityLead }}</strong>
-            <ul class="mb-0 ps-3">
-              <li
-                v-for="item in templateAvailability"
-                :key="item.template.name"
+            <summary>
+              Terminologie für neue Untersuchungen · {{ preferredTerminologyLabel }}
+            </summary>
+            <div class="reporting-setting-field">
+              <label
+                class="form-label form-label-sm mb-1"
+                for="reporting-terminology-bundle"
+                >Terminologie für neue Untersuchungen</label
               >
-                {{ getReportTemplateDisplayName(item.template, flow.selectedReportLanguage) }} –
-                verfügbar für {{ templateAvailabilityExaminationLabel(item) }}
-              </li>
-            </ul>
+              <select
+                id="reporting-terminology-bundle"
+                class="form-select"
+                data-testid="terminology-bundle-select"
+                :value="preferredTerminologyKey"
+                aria-describedby="reporting-terminology-preference-help"
+                @change="onTerminologyBundleSelect($event)"
+              >
+                <option
+                  value=""
+                  disabled
+                >
+                  Kein Standardpaket verfügbar
+                </option>
+                <option
+                  v-if="preferredTerminologyKey && !preferredTerminologyBundle"
+                  :value="preferredTerminologyKey"
+                  disabled
+                >
+                  Gespeichertes Paket nicht verfügbar
+                </option>
+                <option
+                  v-for="bundle in visibleTerminologyBundles"
+                  :key="terminology.bundleKey(bundle)"
+                  :value="terminology.bundleKey(bundle)"
+                >
+                  {{ bundle.moduleName }} · {{ bundle.version }}
+                </option>
+              </select>
+              <small
+                id="reporting-terminology-preference-help"
+                class="form-text"
+              >
+                Ihre Auswahl wird in diesem Browser gespeichert und kann hier jederzeit geändert
+                werden. Bei bestehenden Untersuchungen ändern Sie die Bindung über „Berichtsvorlage
+                ersetzen…“.
+              </small>
+            </div>
+          </details>
+          <div class="d-flex flex-wrap gap-3 align-items-center mt-2">
+            <RouterLink to="/berichtsverwaltung">Terminologie und Import verwalten</RouterLink>
+            <button
+              class="btn btn-outline-secondary"
+              type="button"
+              aria-controls="reporting-technical-inspector"
+              :aria-expanded="isTechnicalInspectorOpen"
+              @click="isTechnicalInspectorOpen = !isTechnicalInspectorOpen"
+            >
+              <i
+                class="fas fa-sliders-h me-1"
+                aria-hidden="true"
+              ></i>
+              {{
+                isTechnicalInspectorOpen ? 'Technische Details ausblenden' : 'Technische Details'
+              }}
+            </button>
           </div>
           <div
-            v-if="templateAvailabilityError"
-            class="small text-danger mt-1"
-            data-testid="template-availability-error"
-            role="alert"
+            v-if="isTechnicalInspectorOpen"
+            id="reporting-technical-inspector"
+            class="small text-break"
           >
-            {{ templateAvailabilityError }}
-          </div>
-          <div
-            v-if="patientExaminationOptionsError"
-            class="small text-danger mt-1"
-          >
-            {{ patientExaminationOptionsError }}
-          </div>
-          <div
-            v-if="caseOptionsError"
-            class="small text-danger mt-1"
-          >
-            {{ caseOptionsError }}
-          </div>
-          <div
-            v-if="patientExaminationCreationError"
-            class="small text-danger mt-1"
-            role="alert"
-          >
-            {{ patientExaminationCreationError }}
-          </div>
-          <div
-            v-if="templateSelectionError"
-            class="small text-danger mt-1"
-            role="alert"
-          >
-            {{ templateSelectionError }}
+            Fallreferenz {{ caseIdLabel }} · Untersuchung {{ activePatientExaminationId }} · Bericht
+            {{ flow.mediaPreload?.latestReport?.id }} · Video
+            {{ flow.mediaPreload?.latestVideo?.id }} · {{ selectedTerminologyLabel }}
           </div>
         </div>
       </div>
       <div
-        class="context-summary-grid"
-        data-testid="primary-context-summary"
-      >
-        <div class="context-summary-item is-primary">
-          <span class="context-summary-label">Jetzt</span>
-          <strong class="context-summary-value">{{ currentStepLabel }}</strong>
-        </div>
-        <div class="context-summary-item">
-          <span class="context-summary-label">Patient</span>
-          <strong class="context-summary-value">{{ patientHeaderLabel }}</strong>
-        </div>
-        <div class="context-summary-item">
-          <span class="context-summary-label">Untersuchung</span>
-          <strong class="context-summary-value">{{ examinationTypeLabel }}</strong>
-        </div>
-      </div>
-      <details
-        class="context-details mt-2"
-        data-testid="context-details"
-      >
-        <summary class="context-details-toggle">Weitere Kontextinformationen</summary>
-        <div class="context-summary-grid mt-2">
-          <div class="context-summary-item">
-            <span class="context-summary-label">Geburtsdatum</span>
-            <strong class="context-summary-value">{{ patientBirthDateLabel }}</strong>
-          </div>
-          <div class="context-summary-item">
-            <span class="context-summary-label">Technische Fallreferenz</span>
-            <strong class="context-summary-value">{{ caseIdLabel }}</strong>
-          </div>
-          <div class="context-summary-item">
-            <span class="context-summary-label">Status</span>
-            <strong class="context-summary-value">{{ caseStatusLabel }}</strong>
-          </div>
-          <div class="context-summary-item">
-            <span class="context-summary-label">Terminologie</span>
-            <strong class="context-summary-value">{{ selectedTerminologyLabel }}</strong>
-          </div>
-          <div class="context-summary-item">
-            <span class="context-summary-label">Vorlage</span>
-            <strong class="context-summary-value">{{ selectedTemplateLabel }}</strong>
-          </div>
-          <div class="context-summary-item">
-            <span class="context-summary-label">Berichtssprache</span>
-            <strong class="context-summary-value">{{ selectedReportLanguageLabel }}</strong>
-          </div>
-          <div class="context-summary-item">
-            <span class="context-summary-label">Entwurf</span>
-            <strong class="context-summary-value">{{ draftSummaryLabel }}</strong>
-          </div>
-          <div class="context-summary-item">
-            <span class="context-summary-label">Medien</span>
-            <strong class="context-summary-value">{{ mediaPreloadLabel }}</strong>
-          </div>
-        </div>
-      </details>
-      <div
-        v-if="terminologyImportMessage"
-        class="small mt-2"
-        :class="terminology.error ? 'text-danger' : 'text-muted'"
-        :role="terminology.error ? 'alert' : 'status'"
-      >
-        {{ terminologyImportMessage }}
-      </div>
-      <div
-        v-if="terminology.error"
+        v-if="terminology.error || terminologyImportMessage"
         class="alert alert-warning py-2"
         role="alert"
       >
-        <div>Terminologieregister konnte nicht geladen werden: {{ terminology.error }}</div>
+        <div>
+          Terminologieregister konnte nicht geladen werden:
+          {{ terminology.error || terminologyImportMessage }}
+        </div>
         <div class="small mb-2">Befunderfassung und Medien bleiben weiterhin verfügbar.</div>
         <button
           class="btn btn-outline-secondary btn-sm"
@@ -549,25 +385,56 @@
         </button>
       </div>
       <div
-        v-if="!terminology.activeBundle"
+        v-else-if="!terminology.activeBundle"
         class="alert alert-info py-2 mt-2 mb-0"
         role="status"
         aria-live="polite"
       >
         Keine aktive Terminologie. Befunde und Medien bleiben verfügbar; Vorlagenprüfung,
-        Finalisierung und templateabhängiger Export werden nach Paketaktivierung ergänzt.
-      </div>
-      <div
-        v-if="reportLanguagesError"
-        class="small text-danger mt-2"
-      >
-        {{ reportLanguagesError }}
+        Finalisierung und vorlagenabhängiger Export werden nach Paketaktivierung ergänzt.
       </div>
     </section>
-
-    <div class="reporting-workspace-toolbar">
+    <div
+      v-if="inBuilder && route.path === reportEditorStepTarget"
+      class="d-flex gap-2 flex-wrap align-items-end mb-3"
+    >
+      <div
+        v-if="llmReport.servers.value.length"
+        class="d-flex flex-column flex-lg-row flex-lg-wrap gap-2 mt-2"
+      >
+        <div class="reporting-setting-field">
+          <label
+            class="form-label form-label-sm mb-1"
+            for="llm-model-select"
+          >
+            KI-Modell
+          </label>
+          <select
+            id="llm-model-select"
+            class="form-select"
+            data-testid="llm-model-select"
+            :value="llmSelectionValue"
+            :disabled="llmReport.busy.value"
+            @change="onLlmModelChange"
+          >
+            <optgroup
+              v-for="server in llmReport.servers.value"
+              :key="server.id"
+              :label="server.ready ? server.label : `${server.label} (nicht erreichbar)`"
+            >
+              <option
+                v-for="model in server.models"
+                :key="`${server.id}::${model}`"
+                :value="`${server.id}::${model}`"
+              >
+                {{ model }}
+              </option>
+            </optgroup>
+          </select>
+        </div>
+      </div>
       <button
-        class="btn btn-primary btn-sm"
+        class="btn btn-outline-primary btn-sm"
         type="button"
         data-testid="generate-llm-report"
         :disabled="llmReport.busy.value || !llmReport.available.value"
@@ -581,7 +448,7 @@
         ></span>
         {{
           llmReport.phase.value === 'checking'
-            ? 'LLM-Verfügbarkeit prüfen…'
+            ? 'KI-Verfügbarkeit prüfen…'
             : llmReport.phase.value === 'graph'
               ? 'Untersuchungskontext laden…'
               : llmReport.phase.value === 'generating'
@@ -589,8 +456,9 @@
                 : 'KI-Bericht erstellen'
         }}
       </button>
-    </div>
 
+      <small v-if="!llmReport.available.value">{{ llmReport.disabledReason.value }}</small>
+    </div>
     <div
       v-if="llmReport.error.value"
       class="alert alert-danger py-2"
@@ -610,225 +478,169 @@
 
     <div
       class="reporting-workspace-grid"
-      :class="{ 'has-technical-inspector': isTechnicalInspectorOpen }"
+      :class="{ 'has-inspector': showInspector }"
     >
       <aside class="reporting-left-rail">
-        <div class="card shadow-sm workflow-panel">
-          <div class="card-header d-flex align-items-center justify-content-between gap-2">
-            <h6 class="mb-0">Ablauf</h6>
-            <span class="small text-muted">{{ currentStepLabel }}</span>
-          </div>
-          <div class="card-body p-3">
-            <div
-              v-if="supersededEvaluationNotice"
-              class="alert alert-info py-2 mb-3"
-              role="status"
-              data-testid="superseded-evaluation-notice"
-            >
-              {{ supersededEvaluationNotice }}
-            </div>
-            <div
-              v-if="draftBootstrapError"
-              class="alert alert-warning py-2 mb-3"
-            >
-              {{ draftBootstrapError }}
-            </div>
-            <nav
-              class="nav flex-column gap-1"
-              aria-label="Berichtsablauf"
-            >
-              <template
-                v-for="(item, index) in navItems"
-                :key="item.label"
-              >
-                <RouterLink
-                  v-if="!isStepDisabled(item)"
-                  :to="workflowTarget(item.to)"
-                  class="workflow-step-btn btn btn-sm text-start"
-                  :aria-current="isActive(item.to) ? 'page' : undefined"
-                  :class="
-                    isActive(item.to) ? 'btn-dark is-active' : 'btn-outline-secondary is-inactive'
-                  "
-                >
-                  <span class="workflow-step-index">{{ index + 1 }}</span>
-                  <span class="workflow-step-copy">
-                    <span>{{ item.label }}</span>
-                    <span class="workflow-step-meta">{{ stepStatusLabel(item) }}</span>
-                  </span>
-                </RouterLink>
-                <div
-                  v-else
-                  class="workflow-step-btn btn btn-sm text-start is-disabled"
-                  aria-disabled="true"
-                >
-                  <span class="workflow-step-index">{{ index + 1 }}</span>
-                  <span class="workflow-step-copy">
-                    <span>{{ item.label }}</span>
-                    <span class="workflow-step-meta">{{ stepStatusLabel(item) }}</span>
-                  </span>
-                </div>
-              </template>
-            </nav>
-          </div>
+        <div
+          v-if="supersededEvaluationNotice"
+          class="alert alert-info py-2 mb-3"
+          role="status"
+          data-testid="superseded-evaluation-notice"
+        >
+          {{ supersededEvaluationNotice }}
         </div>
 
-        <div class="card shadow-sm finding-status-panel">
-          <div class="card-header d-flex align-items-center justify-content-between gap-2">
-            <div>
-              <h6 class="mb-0">Befundstatus</h6>
-              <small class="text-muted">{{ findingProgressSummary }}</small>
-            </div>
-            <span
-              class="context-status-pill"
-              :class="validationPresentation.pillClass"
+        <details
+          :open="!inBuilder"
+          class="card p-2 workflow-panel"
+        >
+          <summary>Fall und Arbeitsliste</summary>
+          <nav
+            class="nav flex-column gap-1"
+            aria-label="Berichtsablauf"
+          >
+            <template
+              v-for="item in caseLinks"
+              :key="item.label"
             >
-              {{ validationPresentation.label }}
-            </span>
-          </div>
-          <div class="card-body p-0">
+              <RouterLink
+                v-if="!isStepDisabled(item)"
+                :to="workflowTarget(item.to)"
+                class="workflow-step-btn btn btn-sm text-start"
+                :aria-current="isNavItemActive(item) ? 'page' : undefined"
+                :class="
+                  isNavItemActive(item) ? 'btn-dark is-active' : 'btn-outline-secondary is-inactive'
+                "
+              >
+                <span class="workflow-step-copy">
+                  <span>{{ item.label }}</span>
+                  <span class="workflow-step-meta">{{ stepStatusLabel(item) }}</span>
+                </span>
+              </RouterLink>
+              <div
+                v-else
+                class="workflow-step-btn btn btn-sm text-start is-disabled"
+                aria-disabled="true"
+              >
+                <span class="workflow-step-copy">
+                  <span>{{ item.label }}</span>
+                  <span class="workflow-step-meta">{{ stepStatusLabel(item) }}</span>
+                </span>
+              </div>
+            </template>
+          </nav>
+        </details>
+        <FindingStatusRail
+          v-if="inBuilder"
+          :key="activePatientExaminationId ?? 0"
+          v-model:query="findingStatusQuery"
+          v-model:filter="findingStatusFilter"
+          :rows="filteredFindingStatusRows"
+          :total="findingStatusRows.length"
+          :template-contents="templateContents"
+          :finding-progress-summary="findingProgressSummary"
+          :finding-add-message="findingAddMessage"
+          :active-reference-finding-key="activeReferenceFindingKey"
+          :validation-presentation="validationPresentation"
+          :can-add-finding-from-rail="canAddFindingFromRail"
+          :finding-status-target="findingStatusTarget"
+          :select-reference-finding="selectReferenceFinding"
+          :refocus-anchor="refocusAnchor"
+          :suggestions="suggestions"
+          :loading="loading"
+          :error="error"
+          :busy="busy"
+          :selected-id="selectedEvidence?.id"
+          @inspect="inspectSuggestion"
+          @accept="acceptSuggestion"
+          @reject="reject"
+          @retry="reload"
+          @add="addFindingFromRail"
+          @clear="selectedSuggestionId = null"
+        >
+          <template #review>
             <div
-              v-if="findingStatusRows.length"
-              class="finding-status-controls p-3"
+              v-if="flow.lastTemplateValidation"
+              class="border-bottom p-3 small"
+              data-testid="coverage-review"
             >
-              <label
-                class="visually-hidden"
-                for="finding-status-search"
-              >
-                Befund suchen
-              </label>
-              <input
-                id="finding-status-search"
-                v-model="findingStatusQuery"
-                class="form-control form-control-sm"
-                type="search"
-                placeholder="Befund suchen oder hinzufügen"
-                autocomplete="off"
-              />
               <div
-                v-if="!findingStatusQuery.trim()"
-                class="btn-group btn-group-sm w-100 mt-2"
-                role="group"
-                aria-label="Befundliste"
-                data-testid="finding-status-scope"
+                v-if="blockers.length"
+                class="text-danger"
               >
-                <button
-                  v-for="option in findingStatusScopeOptions"
-                  :key="option.value"
-                  type="button"
-                  class="btn"
-                  :class="findingStatusFilter === option.value ? 'btn-dark' : 'btn-outline-secondary'"
-                  :aria-pressed="findingStatusFilter === option.value"
-                  :data-filter="option.value"
-                  @click="findingStatusFilter = option.value"
-                >
-                  {{ option.label }}
-                </button>
-              </div>
-              <div
-                class="finding-status-filter-summary mt-2"
-                aria-live="polite"
-              >
-                {{ filteredFindingStatusSummary }}
-              </div>
-              <div
-                v-if="findingAddMessage"
-                class="small mt-1"
-                :class="findingAddMessage.ok ? 'text-success' : 'text-danger'"
-                :role="findingAddMessage.ok ? 'status' : 'alert'"
-                data-testid="finding-add-message"
-              >
-                {{ findingAddMessage.text }}
-              </div>
-            </div>
-            <div
-              v-if="findingStatusSections.length"
-              class="finding-status-list"
-            >
-              <section
-                v-for="section in findingStatusSections"
-                :key="section.key"
-                class="finding-status-section"
-              >
-                <div class="finding-status-section-title">{{ section.title }}</div>
-                <div
-                  v-for="row in section.rows"
-                  :key="row.key"
-                  class="finding-status-item"
-                >
-                  <RouterLink
-                    :to="findingStatusTarget(row)"
-                    class="finding-status-row"
-                    :data-finding-key="row.normalizedKey"
-                    :aria-label="`${row.label}: ${row.statusLabel}`"
-                    :title="row.label"
-                    :class="[
-                      `is-${row.status}`,
-                      { 'is-selected': row.normalizedKey === activeReferenceFindingKey }
-                    ]"
-                    @click="selectedReferenceFindingKey = row.normalizedKey"
+                <strong>Vor dem Abschluss erforderlich</strong>
+                <ul>
+                  <li
+                    v-for="message in blockers"
+                    :key="message"
                   >
-                    <span
-                      class="finding-status-icon"
-                      aria-hidden="true"
+                    {{ message }}
+                  </li>
+                </ul>
+              </div>
+              <p
+                v-if="!currentValidation"
+                class="mb-0"
+                role="status"
+              >
+                Prüfung passt nicht zum aktuellen Entwurf. Bitte erneut prüfen.
+              </p>
+              <p
+                v-else-if="!currentValidation.conceptCoverage"
+                class="mb-0"
+              >
+                Keine Angaben zur Abdeckung der Vorlage verfügbar.
+              </p>
+              <details v-else-if="reviewItems.length">
+                <summary>Optionale Dokumentationshinweise ({{ reviewItems.length }})</summary>
+                <p class="text-muted my-2">
+                  Die Hinweise sind optional. Sie können weiterarbeiten und speichern.
+                </p>
+                <ul
+                  class="list-unstyled mb-0 overflow-auto"
+                  style="max-height: 18rem"
+                >
+                  <li
+                    v-for="{ item, action } in reviewItems"
+                    :key="item.conceptId"
+                    class="mb-2 text-break"
+                  >
+                    <strong>{{ item.label }}</strong> · {{ action }}
+                    <div
+                      v-if="item.applicability.rule"
+                      class="text-muted"
                     >
-                      <i :class="row.iconClass"></i>
-                    </span>
-                    <span class="finding-status-copy">
-                      <span class="finding-status-label">{{ row.label }}</span>
-                      <span class="finding-status-meta">{{ row.statusLabel }}</span>
-                    </span>
-                    <span class="finding-status-count">{{ row.instanceCount }}</span>
-                  </RouterLink>
-                  <button
-                    v-if="canAddFindingFromRail(row)"
-                    type="button"
-                    class="btn btn-outline-primary btn-sm finding-status-add"
-                    data-testid="finding-status-add"
-                    :aria-label="`${row.label} zum Bericht hinzufügen`"
-                    :title="`${row.label} zum Bericht hinzufügen`"
-                    @click="addFindingFromRail(row)"
-                  >
-                    <i
-                      class="fas fa-plus"
-                      aria-hidden="true"
-                    ></i>
-                  </button>
-                </div>
-              </section>
-            </div>
-            <div
-              v-if="hasMoreFindingStatusRows"
-              class="finding-status-more p-3 pt-2"
-            >
-              <button
-                class="btn btn-outline-secondary btn-sm w-100"
-                type="button"
-                @click="showMoreFindingStatusRows"
+                      {{ item.applicability.rule }}
+                    </div>
+                    <div
+                      v-for="citation in item.guidelineCitations"
+                      :key="citation"
+                    >
+                      {{ citation }}
+                    </div>
+                    <details v-if="isTechnicalInspectorOpen">
+                      <summary>Bezugsstellen</summary>
+                      <code
+                        v-for="(path, index) in item.evidencePaths?.length
+                          ? item.evidencePaths
+                          : [item.evidencePath]"
+                        :key="index"
+                        class="d-block"
+                        >{{ path.join('.') }}</code
+                      >
+                    </details>
+                  </li>
+                </ul>
+              </details>
+              <p
+                v-else
+                class="mb-0"
               >
-                Weitere Befunde anzeigen
-              </button>
+                Keine offenen Hinweise zur Vorlagenabdeckung.
+              </p>
             </div>
-            <div
-              v-else-if="findingStatusRows.length"
-              class="p-3 small text-muted"
-              role="status"
-            >
-              {{
-                findingStatusQuery.trim()
-                  ? `Kein Befund zu „${findingStatusQuery.trim()}“ in Vorlage oder Katalog.`
-                  : findingStatusFilter === 'open'
-                    ? 'Keine offenen Befunde. Über die Suche weitere Befunde hinzufügen.'
-                    : 'Keine Befunde entsprechen den gewählten Filtern.'
-              }}
-            </div>
-            <div
-              v-else
-              class="p-3 small text-muted"
-            >
-              Noch kein Template oder lokaler Befundentwurf für die Statusliste geladen.
-            </div>
-          </div>
-        </div>
+          </template></FindingStatusRail
+        >
       </aside>
 
       <main
@@ -837,495 +649,71 @@
         tabindex="-1"
         aria-label="Bericht bearbeiten"
       >
-        <div
-          v-if="isContextPanelOpen"
-          id="reporting-context-panel"
-          class="card shadow-sm mb-3 context-panel"
+        <section
+          v-if="showReadOnlyRestoredDraft"
+          class="card shadow-sm"
+          aria-labelledby="read-only-report-draft-heading"
+          data-testid="read-only-report-draft"
         >
-          <div class="card-header d-flex justify-content-between align-items-center gap-3">
-            <div>
-              <h6 class="mb-0">Arbeitskontext</h6>
-              <small class="text-muted">Fallstatus, Medien und nächste Aktion</small>
-            </div>
-            <span
-              class="context-status-pill"
-              :class="`is-${flow.mediaPreloadStatus}`"
-            >
-              {{ mediaPreloadLabel }}
-            </span>
-          </div>
           <div class="card-body">
-            <div class="context-quick-grid mb-3">
-              <div class="context-tile">
-                <span class="context-tile-label">Entwurf</span>
-                <strong class="context-tile-value">{{ draftSummaryLabel }}</strong>
-                <small class="context-tile-description">{{
-                  selectedPatientExaminationLabel
-                }}</small>
-                <small class="context-tile-description">{{ selectedTemplateLabel }}</small>
-                <div
-                  v-if="draftBootstrapError"
-                  class="alert alert-warning py-2 mt-2 mb-0"
-                >
-                  {{ draftBootstrapError }}
-                </div>
-              </div>
-              <div class="context-tile">
-                <span class="context-tile-label">Medien</span>
-                <strong class="context-tile-value">{{ mediaPreloadLabel }}</strong>
-                <div
-                  v-if="flow.mediaPreloadError"
-                  class="alert alert-warning py-2 mt-2 mb-0"
-                >
-                  {{ flow.mediaPreloadError }}
-                </div>
-                <small
-                  v-else
-                  class="context-tile-description"
-                  >{{
-                    flow.mediaPreload ? 'Bericht, Video und Frames geladen' : 'Noch leer'
-                  }}</small
-                >
-              </div>
-              <div class="context-tile">
-                <span class="context-tile-label">Nächster Schritt</span>
-                <strong class="context-tile-value">{{ nextStepHint }}</strong>
-              </div>
-            </div>
+            <h5 id="read-only-report-draft-heading">Gespeicherter Entwurf · Nur lesen</h5>
+            <p role="status">
+              Die gespeicherte Vorlagenidentität konnte nicht bestätigt werden. Wählen Sie eine
+              veröffentlichte Vorlage, um den Entwurf weiterzubearbeiten.
+            </p>
             <div
-              v-if="flow.mediaPreload"
-              class="row g-3"
+              v-if="flow.renderedReportText"
+              class="reporting-saved-text text-break mb-3"
             >
-              <ReportingMediaSelection />
-              <div class="col-md-4">
-                <div class="media-context-card">
-                  <div class="fw-semibold mb-1">Bericht</div>
-                  <div
-                    v-if="flow.mediaPreload.latestReport"
-                    class="small"
-                  >
-                    <div>ID: {{ flow.mediaPreload.latestReport.id }}</div>
-                    <div>Typ: {{ flow.mediaPreload.latestReport.documentType || 'n/a' }}</div>
-                    <div class="mt-2 d-flex flex-wrap gap-2">
-                      <button
-                        v-for="option in flow.mediaPreload.latestReport.streamOptions"
-                        :key="`report-${option.type}`"
-                        class="btn btn-outline-secondary btn-sm"
-                        @click="openUrl(option.url)"
-                      >
-                        {{ option.type }}
-                      </button>
-                    </div>
-                    <div class="mt-2 d-grid gap-2">
-                      <button
-                        class="btn btn-outline-secondary btn-sm"
-                        :disabled="!preferredReportStream"
-                        @click="openUrl(preferredReportStream)"
-                      >
-                        Bericht öffnen
-                      </button>
-                      <button
-                        class="btn btn-outline-secondary btn-sm"
-                        :disabled="!preferredReportDownload"
-                        @click="openUrl(preferredReportDownload)"
-                      >
-                        Bericht herunterladen
-                      </button>
-                    </div>
-                  </div>
-                  <div
-                    v-else
-                    class="small text-muted"
-                  >
-                    Kein Bericht verfügbar.
-                  </div>
-                  <button
-                    class="btn btn-primary btn-sm w-100 mt-2"
-                    type="button"
-                    :disabled="!canNavigateToReportEditor"
-                    @click="navigateToReportEditor"
-                  >
-                    {{
-                      flow.mediaPreload.latestReport
-                        ? 'Befundbericht bearbeiten'
-                        : 'Befundbericht erstellen'
-                    }}
-                  </button>
-                </div>
-              </div>
-              <div class="col-md-4">
-                <div class="media-context-card">
-                  <div class="fw-semibold mb-1">Video</div>
-                  <div
-                    v-if="flow.mediaPreload.latestVideo"
-                    class="small"
-                  >
-                    <div>ID: {{ flow.mediaPreload.latestVideo.id }}</div>
-                    <div class="mt-2 d-flex flex-wrap gap-2">
-                      <button
-                        v-for="option in flow.mediaPreload.latestVideo.streamOptions"
-                        :key="`video-${option.type}`"
-                        class="btn btn-outline-secondary btn-sm"
-                        :disabled="!isVideoArtifactKind(option.type)"
-                        @click="selectVideoStream(option.type)"
-                      >
-                        {{ option.type }}
-                      </button>
-                    </div>
-                    <div class="mt-2 d-grid gap-2">
-                      <button
-                        class="btn btn-outline-secondary btn-sm"
-                        :disabled="!preferredVideoArtifactKind"
-                        @click="selectVideoStream(preferredVideoArtifactKind)"
-                      >
-                        Video streamen
-                      </button>
-                    </div>
-                    <video
-                      v-if="reportingVideoId"
-                      ref="reportingVideoElement"
-                      class="w-100 mt-2 rounded border"
-                      controls
-                    />
-                    <div
-                      v-if="reportingVideoPlaybackError"
-                      class="alert alert-warning py-2 mt-2 mb-0"
-                    >
-                      {{ reportingVideoPlaybackError.message }}
-                    </div>
-                  </div>
-                  <div
-                    v-else
-                    class="small text-muted"
-                  >
-                    Kein Video verfügbar.
-                  </div>
-                </div>
-              </div>
-              <div class="col-md-4">
-                <div class="media-context-card">
-                  <div class="fw-semibold mb-1">Frames</div>
-                  <button
-                    class="btn btn-outline-secondary btn-sm mb-2"
-                    :disabled="frameCandidatesLoading"
-                    @click="loadFrameCandidates()"
-                  >
-                    Frames durchsuchen
-                  </button>
-                  <label
-                    for="report-frame-label"
-                    class="form-label small"
-                    >Nach vorherigem Label filtern</label
-                  >
-                  <select
-                    id="report-frame-label"
-                    v-model="frameFilterLabel"
-                    class="form-select form-select-sm mb-2"
-                    @change="loadFrameCandidates()"
-                  >
-                    <option value="">Alle Labels</option>
-                    <option
-                      v-for="label in frameFilterLabels"
-                      :key="label"
-                      :value="label"
-                    >
-                      {{ label }}
-                    </option>
-                  </select>
-                  <div
-                    v-if="frameCandidatesError"
-                    class="text-danger"
-                    role="alert"
-                  >
-                    {{ frameCandidatesError }}
-                  </div>
-                  <div
-                    v-if="frameCandidatesLoading"
-                    class="small text-muted"
-                  >
-                    Frames werden geladen…
-                  </div>
-                  <div class="small d-grid gap-2">
-                    <button
-                      v-for="frame in visibleReportFrames"
-                      :key="`${frame.videoId}-${frame.frameNumber}`"
-                      class="btn btn-outline-secondary btn-sm text-start"
-                      @click="selectFrameStream(frame)"
-                    >
-                      Video {{ frame.videoId }} · #{{ frame.frameNumber }} ·
-                      {{
-                        'labels' in frame
-                          ? frame.labels.join(', ')
-                          : frame.segmentLabel || frame.category || ''
-                      }}
-                    </button>
-                    <img
-                      v-if="selectedFrameStreamUrl"
-                      class="img-fluid rounded border mt-1"
-                      :src="selectedFrameStreamUrl"
-                      alt="Selected frame stream preview"
-                    />
-                    <span
-                      v-if="framePreview.loading.value"
-                      class="text-muted"
-                      >Frame wird geladen…</span
-                    >
-                    <span
-                      v-if="framePreview.error.value"
-                      class="text-danger"
-                      role="alert"
-                      >{{ framePreview.error.value }}</span
-                    >
-                  </div>
-                  <div
-                    v-if="!visibleReportFrames.length && !frameCandidatesLoading"
-                    class="small text-muted"
-                  >
-                    Keine Frames verfügbar.
-                  </div>
-                  <button
-                    v-if="frameCandidatesNextOffset !== null"
-                    class="btn btn-outline-secondary btn-sm"
-                    :disabled="frameCandidatesLoading"
-                    @click="loadFrameCandidates(true)"
-                  >
-                    Weitere Frames
-                  </button>
-                  <button
-                    class="btn btn-primary btn-sm mt-2"
-                    :disabled="!canAddReportFrame"
-                    data-test="add-report-frame"
-                    @click="
-                      flow.preferredReportFrame && flow.addReportFrame(flow.preferredReportFrame)
-                    "
-                  >
-                    Zum Bericht hinzufügen
-                  </button>
-                  <div
-                    class="small mt-2"
-                    aria-live="polite"
-                  >
-                    <template v-if="flow.selectedReportFrames != null"
-                      >{{ flow.selectedReportFrames.length }} / 24 Bilder ausgewählt</template
-                    >
-                    <template v-else
-                      >Ohne eigene Auswahl wird das zuletzt angeklickte Bild bevorzugt.</template
-                    >
-                  </div>
-                  <ul
-                    v-if="flow.selectedReportFrames?.length"
-                    class="list-unstyled mt-2"
-                  >
-                    <li
-                      v-for="frame in flow.selectedReportFrames"
-                      :key="`${frame.videoId}-${frame.frameNumber}`"
-                      class="d-flex gap-2 align-items-center mb-1"
-                    >
-                      <button
-                        class="btn btn-link btn-sm"
-                        @click="selectFrameStream(frame)"
-                      >
-                        Video {{ frame.videoId }} · #{{ frame.frameNumber }}
-                      </button>
-                      <button
-                        class="btn btn-outline-danger btn-sm"
-                        :aria-label="`Frame ${frame.frameNumber} entfernen`"
-                        @click="flow.removeReportFrame(frame)"
-                      >
-                        Entfernen
-                      </button>
-                    </li>
-                  </ul>
-                </div>
-              </div>
+              {{ flow.renderedReportText }}
             </div>
-            <div
-              v-else
-              class="small text-muted"
+            <details
+              v-if="Object.keys(readRecord(flow.templateSectionDrafts)).length"
+              class="mb-3"
             >
-              Noch keine zuletzt geladenen Medien verfügbar.
-            </div>
+              <summary>Gespeicherte Abschnittsnotizen</summary>
+              <dl class="mt-2 text-break">
+                <template
+                  v-for="(section, name) in flow.templateSectionDrafts"
+                  :key="name"
+                >
+                  <dt>{{ name }}</dt>
+                  <dd class="reporting-saved-text">{{ section?.note }}</dd>
+                </template>
+              </dl>
+            </details>
+            <RouterLink
+              :to="workflowTarget(finalizedStepTarget)"
+              data-testid="read-only-finalized-link"
+            >
+              Abgeschlossenen Bericht ansehen
+            </RouterLink>
           </div>
-        </div>
-        <RouterView />
+        </section>
+        <RouterView v-else />
       </main>
 
-      <aside
-        v-show="isTechnicalInspectorOpen"
-        id="reporting-technical-inspector"
-        class="reporting-right-rail"
-        aria-label="Technische Berichtsdetails"
-      >
-        <div class="card shadow-sm kb-reference-panel">
-          <div class="card-header">
-            <div class="d-flex justify-content-between align-items-start gap-2">
-              <div>
-                <h6 class="mb-0">KB-Referenz</h6>
-                <small class="text-muted">{{ kbReferenceSubtitle }}</small>
-              </div>
-              <span
-                v-if="templateReferenceLoading || findingCatalogLoading"
-                class="context-status-pill is-loading"
-              >
-                lädt
-              </span>
-            </div>
-          </div>
-          <div class="card-body">
-            <div
-              v-if="templateReferenceError"
-              class="alert alert-warning py-2 small"
-            >
-              {{ templateReferenceError }}
-            </div>
-
-            <template v-if="activeReferenceFinding">
-              <div
-                class="kb-focus-block concept-panel mb-3"
-                data-concept-kind="finding"
-              >
-                <span class="kb-focus-label">Aktiver Befund</span>
-                <strong class="kb-focus-value">{{ activeReferenceFinding.label }}</strong>
-                <small class="kb-focus-description">{{ activeFindingDescription }}</small>
-              </div>
-
-              <div class="kb-reference-group">
-                <h6 class="kb-reference-heading">Klassifikationen</h6>
-                <div
-                  v-if="activeReferenceClassifications.length"
-                  class="kb-classification-list"
-                >
-                  <div
-                    v-for="classification in activeReferenceClassifications"
-                    :key="classification.key"
-                    class="kb-classification-row concept-panel"
-                    data-concept-kind="classification"
-                  >
-                    <div class="d-flex justify-content-between gap-2">
-                      <strong>{{ classification.label }}</strong>
-                      <span
-                        class="kb-classification-precedence"
-                        :class="{ 'is-required': classification.required }"
-                      >
-                        {{ classification.required ? 'erforderlich' : 'optional' }}
-                      </span>
-                    </div>
-                    <small
-                      v-if="classification.choicesLabel"
-                      class="kb-classification-description concept-label"
-                      data-concept-kind="classification_choice"
-                    >
-                      {{ classification.choicesLabel }}
-                    </small>
-                    <small
-                      v-if="classification.inputLabel"
-                      class="kb-classification-description"
-                    >
-                      {{ classification.inputLabel }}
-                    </small>
-                    <small
-                      v-if="classification.description"
-                      class="kb-classification-description"
-                    >
-                      {{ classification.description }}
-                    </small>
-                  </div>
-                </div>
-                <div
-                  v-else
-                  class="small text-muted"
-                >
-                  Keine Klassifikationen im aktuellen Template hinterlegt.
-                </div>
-              </div>
-
-              <div class="kb-reference-group">
-                <h6 class="kb-reference-heading">PatientLedger</h6>
-                <div
-                  v-if="activeFindingInstances.length"
-                  class="runtime-instance-list"
-                >
-                  <div
-                    v-for="instance in activeFindingInstances"
-                    :key="instance.localId || instance.finding"
-                    class="runtime-instance-row"
-                  >
-                    {{ formatRuntimeFindingInstance(instance) }}
-                  </div>
-                </div>
-                <div
-                  v-else
-                  class="small text-muted"
-                >
-                  Keine lokale Instanz dieses Befunds im Entwurf.
-                </div>
-              </div>
-
-              <div class="kb-reference-group">
-                <h6 class="kb-reference-heading">Regelhinweise</h6>
-                <div
-                  v-if="activeAdviceRows.length"
-                  class="kb-advice-list"
-                >
-                  <div
-                    v-for="row in activeAdviceRows"
-                    :key="row.key"
-                    class="kb-advice-row"
-                    :class="{ 'is-ok': row.ok, 'is-warning': !row.ok }"
-                  >
-                    <div class="d-flex justify-content-between gap-2">
-                      <strong>{{ row.title }}</strong>
-                      <span class="kb-advice-kind">{{ row.kind }}</span>
-                    </div>
-                    <small class="kb-advice-description">{{ row.detail }}</small>
-                    <small
-                      v-for="message in row.messages"
-                      :key="message"
-                      class="kb-advice-description"
-                    >
-                      {{ message }}
-                    </small>
-                  </div>
-                </div>
-                <div
-                  v-else
-                  class="small text-muted"
-                >
-                  Keine kontextbezogenen Laufzeitregeln für diesen Befund.
-                </div>
-              </div>
-
-              <div
-                v-if="activeSuggestedActions.length"
-                class="kb-reference-group"
-              >
-                <h6 class="kb-reference-heading">Vorschläge</h6>
-                <div class="kb-suggestion-list">
-                  <div
-                    v-for="suggestion in activeSuggestedActions"
-                    :key="suggestion"
-                    class="kb-suggestion-row"
-                  >
-                    {{ suggestion }}
-                  </div>
-                </div>
-              </div>
-            </template>
-
-            <div
-              v-else
-              class="small text-muted"
-            >
-              Wählen Sie einen Fall mit Template, um die KB-Referenz zu sehen.
-            </div>
-          </div>
-        </div>
-      </aside>
+      <KbInspector
+        v-if="showInspector"
+        :active-reference-finding="activeReferenceFinding?.label"
+        :active-finding-description="activeFindingDescription"
+        :tags="activeFindingCatalogDefinition?.tagAssignments"
+        :active-reference-classifications="activeReferenceClassifications"
+        :active-finding-instances="instanceDetails"
+        :active-advice-rows="activeAdviceRows"
+        :active-suggested-actions="activeSuggestedActions"
+        :evidence="selectedEvidence"
+      />
     </div>
   </div>
 </template>
 
 <script setup lang="ts">
+import ReportingHeader from './ReportingHeader.vue'
+import FindingStatusRail from './FindingStatusRail.vue'
+import KbInspector from './KbInspector.vue'
+import { provideFindingRecommendations } from './useFindingRecommendations'
+import type { FindingRecommendation } from '@/api/findingRecommendations'
 import { patient_display_name } from '@/utils/patientIdentity'
 import ReportingContextSelection from '@/components/Reporting/ReportingContextSelection.vue'
 import ReportingExaminationRecovery from '@/components/Reporting/ReportingExaminationRecovery.vue'
@@ -1339,7 +727,7 @@ import {
   fetchKnowledgeBaseGraphSnapshot
 } from '@/api/knowledgeBaseGraphApi'
 import { fetchPatientExaminationDraft } from '@/api/reportDraftApi'
-import type { ReportDraftBlob, ReportDraftResponse } from '@/api/reportDraftApi'
+import type { ReportDraftResponse } from '@/api/reportDraftApi'
 import {
   createCaseWithExamination,
   examinationCreationIdentity,
@@ -1351,16 +739,10 @@ import {
   type ReportLanguageCode,
   type ReportLanguageOption
 } from '@/api/reportingLanguagesApi'
-import ReportImportPanel from '@/components/Reporting/ReportImportPanel.vue'
-import TerminologyDownload from '@/components/Reporting/TerminologyDownload.vue'
 import { reportVerbosityLabels, type ReportVerbosity } from '@/types/reportTemplate'
 import { useLlmReportGeneration } from '@/composables/reporting/useLlmReportGeneration'
-import { useAuthenticatedFramePreview } from '@/composables/useAuthenticatedFramePreview'
-import { fetchReportFrameCandidates, type ReportFrameCandidate } from '@/api/reportExportApi'
-import type { ReportFrameSelection } from '@/utils/frameStreams'
 import {
   buildReportTemplateRuntimePayload,
-  describeReportTemplateTitle,
   getReportTemplateDisplayName,
   getReportTemplateSectionDisplayName
 } from '@/api/reportTemplatesApi'
@@ -1371,6 +753,8 @@ import {
 } from '@/api/findings.contract'
 import type {
   InterventionValidatorExecution,
+  ReportConceptCoverageIdentity,
+  ReportConceptCoverageItem,
   ReportTemplateFinding,
   ReportTemplatePayload,
   ReportTemplateIdentity,
@@ -1385,22 +769,15 @@ import {
   useReportingFlowStore,
   type ReportingRuntimeDraft
 } from '@/stores/reportingFlowStore'
-import { parsePersistedRuntimePayload } from './reportingRuntimeContract'
-import { terminologyBatchImportMessage, useTerminologyStore } from '@/stores/terminologyStore'
+import { isInterventionList, parsePersistedRuntimePayload } from './reportingRuntimeContract'
+import { useTerminologyStore } from '@/stores/terminologyStore'
 import ReportingTemplatePicker from '@/components/Reporting/ReportingTemplatePicker.vue'
 import type { TerminologyReportTemplateChoice } from '@/api/terminologyApi'
 import { usePatientStore } from '@/stores/patientStore'
 import { useExaminationStore } from '@/stores/examinationStore'
 import { usePatientExaminationStore } from '@/stores/patientExaminationStore'
 import type { PatientExamination } from '@/stores/patientExaminationStore'
-import {
-  fetchPatientTimeline,
-  fetchPatientTimelineLatest,
-  pickPreferredReportStream
-} from '@/api/reportingTimelineApi'
-import ReportingMediaSelection from '@/components/Reporting/ReportingMediaSelection.vue'
-import { useAuthenticatedVideoStream } from '@/composables/useAuthenticatedVideoStream'
-import type { StreamableVideoFileType } from '@/utils/mediaUrls'
+import { fetchPatientTimeline, fetchPatientTimelineLatest } from '@/api/reportingTimelineApi'
 import { reportingApiError, reportingApiErrorMessage } from './reportingError'
 import {
   ReportingKnowledgeBaseMismatchError,
@@ -1413,8 +790,10 @@ import {
   type ReportTemplateLifecycleChange
 } from './reportTemplateLifecycleContext'
 import { normalizeReportingIndicationSelections } from './reportingIndicationContract'
+import { resolveReportingExamination } from './reportingExaminationResolution'
 import { useReportingKnowledgeBase } from './useReportingKnowledgeBase'
 import { reportTemplateSelectionContextKey } from './reportTemplateSelectionContext'
+import { reportBuilderContextKey } from './reportBuilderContext'
 import {
   SupersededReportingDagError,
   commitReportingDagAtomically,
@@ -1431,24 +810,26 @@ import {
 } from './reportingValidationPresentation'
 
 import {
+  type FindingStatusRow,
+  type KbAdviceRow,
   classificationReferences,
-  groupFindingSections,
+  findingAnchorId,
+  sectionAnchorId,
   indexFindingInstances,
   missingRequiredClassifications
 } from './reportingFindingReference'
 
 const logger = createRuntimeLogger('reporting-shell')
 import {
+  extractPatientId,
   extractStringList,
   findingStatusIconClass,
   findingStatusLabel,
-  formatCaseLabel,
   formatDateLabel,
   formatKnowledgeName,
-  isVideoArtifactKind,
   normalizeKnowledgeKey as normalizeKey,
   normalizePatientExaminationOption,
-  preferredArtifactKind,
+  toPositiveInteger,
   type FindingStatus,
   type PatientExaminationOption
 } from './reportingShellPresentation'
@@ -1457,65 +838,49 @@ const route = useRoute()
 const router = useRouter()
 const flow = useReportingFlowStore()
 const terminology = useTerminologyStore()
+const rememberedTerminologyKey = ref('')
+const terminologyPreferenceStorageKey = computed(() =>
+  flow.authSubject ? `reportingTerminology.v1.${flow.authSubject}` : ''
+)
+watch(
+  terminologyPreferenceStorageKey,
+  (key) => {
+    rememberedTerminologyKey.value = ''
+    try {
+      if (key) rememberedTerminologyKey.value = localStorage.getItem(key) ?? ''
+    } catch {
+      // The selection can still be made for the current view.
+    }
+  },
+  { immediate: true, flush: 'sync' }
+)
 const newExaminationTemplate = ref<TerminologyReportTemplateChoice | null>(null)
+// The template chosen when creating an examination in the top menu is binding for that
+// examination until its first runtime draft is committed; it must never be dropped silently.
+let creationTemplateBinding: { patientExaminationId: number; templateName: string } | null = null
 const overwriteTemplate = ref<TerminologyReportTemplateChoice | null>(null)
 const templateOverwriteOpen = ref(false)
 const templateOverwriteSaving = ref(false)
 const patientStore = usePatientStore()
 const examinationStore = useExaminationStore()
+const initialExaminations = examinationStore.fetchExaminations()
 const patientExaminationStore = usePatientExaminationStore()
 const newExaminationName = computed(
   () =>
     examinationStore.examinations.find((entry) => entry.id === flow.selectedExaminationId)?.name ||
     ''
 )
-const reportingVideoElement = ref<HTMLVideoElement | null>(null)
-const selectedVideoArtifactKind = ref<StreamableVideoFileType>('processed')
-// The context video streams on demand so opening a report does not start HLS
-// preparation and segment loading for a video nobody watches.
-const reportingVideoStreamRequested = ref(false)
-const framePreview = useAuthenticatedFramePreview()
-const selectedFrameStreamUrl = framePreview.imageUrl
-let frameSelectionGeneration = 0
-const isContextPanelOpen = ref(false)
 const isTechnicalInspectorOpen = ref(false)
+watch(templateOverwriteOpen, () => {
+  overwriteTemplate.value = null
+})
 const findingStatusQuery = ref('')
 const findingStatusFilter = ref<FindingStatusFilter>('open')
-const FINDING_STATUS_PAGE_SIZE = 50
-const findingStatusVisibleLimit = ref(FINDING_STATUS_PAGE_SIZE)
 const terminologyLoadPromise = ref<Promise<void> | null>(null)
-const terminologyFolderInput = ref<HTMLInputElement | null>(null)
-const terminologyZipInput = ref<HTMLInputElement | null>(null)
 const terminologyImportMessage = ref('')
 const reportLanguageOptions = ref<ReportLanguageOption[]>([])
 const reportLanguagesLoading = ref(false)
 const reportLanguagesError = ref<string | null>(null)
-type FindingStatusRow = {
-  key: string
-  normalizedKey: string
-  findingName: string
-  label: string
-  sectionKey: string
-  sectionTitle: string
-  anchorId: string
-  required: boolean
-  instanceCount: number
-  status: FindingStatus
-  statusLabel: string
-  iconClass: string
-  messages: string[]
-  templateFinding: ReportTemplateFinding | null
-}
-
-type KbAdviceRow = {
-  key: string
-  kind: string
-  title: string
-  detail: string
-  ok: boolean
-  messages: string[]
-}
-
 type TemplateAvailabilityItem = {
   template: ReportTemplatePayload
   examinationName: string
@@ -1523,16 +888,22 @@ type TemplateAvailabilityItem = {
   examinationNameEn?: string
 }
 
-const patientExaminationOptions = ref<PatientExaminationOption[]>([])
-const patientExaminationOptionsLoading = ref(false)
+const patientWideExaminationOptions = ref<PatientExaminationOption[]>([])
+const patientExaminationOptions = computed(() => {
+  const activeCase = selectedPatientCase.value
+  return activeCase && activeCase.patient === flow.selectedPatientId
+    ? caseExaminationOptions(activeCase)
+    : patientWideExaminationOptions.value
+})
 const patientExaminationOptionsError = ref<string | null>(null)
 const caseOptions = ref<PatientCase[]>([])
-const caseOptionsLoading = ref(false)
 const caseOptionsError = ref<string | null>(null)
 const examinationWithoutCaseId = ref<number | null>(null)
 const patientExaminationCreationLoading = ref(false)
 const patientExaminationCreationError = ref<string | null>(null)
-const draftBootstrapInFlight = ref<{ key: string; promise: Promise<void> } | null>(null)
+const draftBootstrapInFlight = ref<{ patientExaminationId: number; promise: Promise<void> } | null>(
+  null
+)
 const draftBootstrapError = ref<string | null>(null)
 const supersededEvaluationNotice = ref<string | null>(null)
 const patientExaminationDetail = ref<Record<string, unknown> | null>(null)
@@ -1548,10 +919,6 @@ const missingPersistedExamination = computed(() => {
   )
 })
 const patientExaminationIdentityLoadedId = ref<number | null>(null)
-const templateReference = ref<ReportTemplatePayload | null>(null)
-const templateReferenceLoading = ref(false)
-const templateReferenceError = ref<string | null>(null)
-const templateReferenceKey = ref<string | null>(null)
 const availableTemplates = ref<ReportTemplatePayload[]>([])
 const templateLoading = ref(false)
 const templateSelectionError = ref<string | null>(null)
@@ -1559,9 +926,7 @@ const templateAvailability = ref<TemplateAvailabilityItem[]>([])
 const templateAvailabilityError = ref<string | null>(null)
 const selectedReferenceFindingKey = ref<string | null>(null)
 const findingCatalog = ref<Finding[]>([])
-const findingCatalogLoading = ref(false)
 let draftBootstrapGeneration = 0
-let findingCatalogRequestGeneration = 0
 let patientOptionsRequestGeneration = 0
 let caseOptionsRequestGeneration = 0
 let mediaPreloadRequestGeneration = 0
@@ -1572,9 +937,10 @@ const examinations = computed(() => examinationStore.examinationsDropdown)
 const patientsLoading = computed(() => patientStore.loading)
 const examinationsLoading = computed(() => examinationStore.loading)
 
-const { getCatalogContext, pinnedIdentity } = useReportingKnowledgeBase(patientExaminationDetail)
+const { pinnedIdentity } = useReportingKnowledgeBase(patientExaminationDetail)
 
 type DraftBootstrapContext = {
+  readonly detail?: Record<string, unknown>
   readonly generation: number
   readonly patientExaminationId: number
   readonly bundleKey: string
@@ -1585,7 +951,6 @@ type DraftBootstrapContext = {
 
 type BootstrapDagContext = Readonly<{
   evaluation: DraftBootstrapContext
-  option: PatientExaminationOption | null
   selectedTemplateName: string | null
   allowMissingTemplate: boolean
 }>
@@ -1612,38 +977,20 @@ type BootstrapDraftResult = Readonly<{
 
 class SupersededReportingContextError extends Error {}
 
-class IncompatibleReportingDraftError extends Error {}
-
-const emptyTemplateIdentity: ReportTemplateIdentity = {
-  moduleName: null,
-  knowledgeBaseVersion: null,
-  templateVersion: null,
-  templateHash: null,
-  lifecycleStatus: null,
-  readiness: null
-}
 const routePatientExaminationId = computed<number | null>(() => {
   const raw = route.params.patient_examination_id || readRecord(route.query).patient_examination_id
-  if (typeof raw !== 'string' && typeof raw !== 'number') return null
-  const parsed = Number(raw)
-  return Number.isSafeInteger(parsed) && parsed > 0 ? parsed : null
+  return toPositiveInteger(raw)
 })
 const routePatientId = computed<number | null>(() => {
   const query = readRecord(route.query)
   const rawPatientId = query.patient_id
   const value = isUnknownArray(rawPatientId) ? rawPatientId[0] : rawPatientId
-  const parsed = Number(value)
-  return Number.isInteger(parsed) && parsed > 0 ? parsed : null
+  return toPositiveInteger(value)
 })
-const selectedPatientExaminationId = computed(
-  () => routePatientExaminationId.value ?? flow.patientExaminationId ?? ''
-)
 const activePatientExaminationId = computed(
   () => routePatientExaminationId.value ?? flow.patientExaminationId
 )
 watch([activePatientExaminationId, () => flow.authSubject], () => {
-  frameSelectionGeneration += 1
-  framePreview.clear()
   flow.setPreferredReportFrame(null, 'idle')
 })
 const findingsStepTarget = computed(() =>
@@ -1671,14 +1018,6 @@ const finalizedStepTarget = computed(() =>
     ? `/reporting/${String(activePatientExaminationId.value)}/finalized`
     : '/reporting'
 )
-const reportEditorTarget = computed(() => {
-  if (!activePatientExaminationId.value) {
-    return null
-  }
-  return `/reporting/${String(activePatientExaminationId.value)}/report-editor`
-})
-const canNavigateToReportEditor = computed(() => Boolean(reportEditorTarget.value))
-
 watch(
   routePatientId,
   async (patientId) => {
@@ -1699,30 +1038,28 @@ watch(
   { immediate: true }
 )
 
-const navItems = computed(() => [
-  {
-    label: 'Berichtsvorlagen',
-    to: '/reporting/template-builder',
-    requiresPatientExamination: false
-  },
-  { label: 'Arbeitsliste', to: '/reporting', requiresPatientExamination: false },
-  { label: 'Fallanlage', to: '/reporting/case-setup', requiresPatientExamination: false },
-  {
-    label: 'Medikation und Laborwerte',
-    to: '/reporting/medication',
-    requiresCase: true,
-    requiresPatientExamination: false
-  },
+type WorkflowItem = {
+  label: string
+  to: string
+  requiresCase?: boolean
+  requiresPatientExamination?: boolean
+  requiresVerifiedTemplate?: boolean
+  /** Marks the item active for every route below this prefix (the report builder). */
+  activePrefix?: string
+}
+
+const reportBuilderPrefix = computed(() =>
+  activePatientExaminationId.value
+    ? `/reporting/${String(activePatientExaminationId.value)}/`
+    : null
+)
+
+// Stages of the guided report builder for one patient examination.
+const builderStageItems = computed<WorkflowItem[]>(() => [
   {
     label: 'Befunde',
     to: findingsStepTarget.value,
     requiresPatientExamination: true
-  },
-  {
-    label: 'Untersuchungsfassungen',
-    to: '/reporting/examination-records',
-    requiresCase: true,
-    requiresPatientExamination: false
   },
   {
     label: 'Bericht schreiben',
@@ -1744,52 +1081,65 @@ const navItems = computed(() => [
   {
     label: 'Abschluss',
     to: finalizedStepTarget.value,
-    requiresPatientExamination: true,
-    requiresVerifiedTemplate: true
+    requiresPatientExamination: true
   }
 ])
 
-const preferredReportStream = computed(() =>
-  pickPreferredReportStream(flow.mediaPreload?.latestReport?.streamOptions || [])
-)
-
-const preferredReportDownload = computed(() =>
-  preferredReportStream.value
-    ? `${preferredReportStream.value}${preferredReportStream.value.includes('?') ? '&' : '?'}download=1`
-    : null
-)
-
-const reportingVideoId = computed(() => flow.mediaPreload?.latestVideo?.id ?? null)
-const preferredVideoArtifactKind = computed<StreamableVideoFileType | null>(() =>
-  preferredArtifactKind(flow.mediaPreload?.latestVideo?.streamOptions || [])
-)
-
-const { playbackError: reportingVideoPlaybackError } = useAuthenticatedVideoStream({
-  videoElement: reportingVideoElement,
-  videoId: reportingVideoId,
-  artifactKind: selectedVideoArtifactKind,
-  enabled: computed(
-    () =>
-      reportingVideoStreamRequested.value &&
-      reportingVideoId.value !== null &&
-      preferredVideoArtifactKind.value !== null
-  )
-})
-watch(
-  reportingVideoId,
-  () => {
-    frameSelectionGeneration += 1
-    framePreview.clear()
-    reportingVideoStreamRequested.value = false
-    selectedVideoArtifactKind.value = preferredVideoArtifactKind.value ?? 'processed'
+const navItems = computed<WorkflowItem[]>(() => [
+  { label: 'Arbeitsliste', to: '/reporting', requiresPatientExamination: false },
+  { label: 'Fallanlage', to: '/reporting/case-setup', requiresPatientExamination: false },
+  {
+    label: 'Medikation und Laborwerte',
+    to: '/reporting/medication',
+    requiresCase: true,
+    requiresPatientExamination: false
   },
-  { flush: 'sync' }
-)
+  {
+    label: 'Bericht aufbauen',
+    to: findingsStepTarget.value,
+    requiresPatientExamination: true,
+    ...(reportBuilderPrefix.value ? { activePrefix: reportBuilderPrefix.value } : {})
+  },
+  {
+    label: 'Untersuchungsfassungen',
+    to: '/reporting/examination-records',
+    requiresCase: true,
+    requiresPatientExamination: false
+  }
+])
 
+const stages = computed(() =>
+  builderStageItems.value.map((item) => ({
+    label: item.label,
+    path: item.to,
+    target: workflowTarget(item.to),
+    disabled: isStepDisabled(item),
+    status: stepStatusLabel(item)
+  }))
+)
+provide(reportBuilderContextKey, { stages, technicalDetails: isTechnicalInspectorOpen })
+const stageIndex = computed(() => stages.value.findIndex((stage) => stage.path === route.path))
+const inBuilder = computed(() => stageIndex.value >= 0 && !!activePatientExaminationId.value)
+const caseLinks = computed(() =>
+  navItems.value.filter((item) => !inBuilder.value || !item.activePrefix)
+)
+const nextStage = computed(() =>
+  activePatientExaminationId.value ? stages.value[stageIndex.value + 1] : undefined
+)
 const activeKbModule = computed(() =>
   terminology.activeBundle ? terminology.activeModuleName : ''
 )
 const activeKbVersion = computed(() => terminology.activeBundle?.version || '')
+
+const templateReference = computed(
+  () =>
+    availableTemplates.value.find(
+      (template) =>
+        template.name === flow.selectedTemplateName &&
+        template.identity.moduleName === activeKbModule.value &&
+        template.identity.knowledgeBaseVersion === activeKbVersion.value
+    ) ?? null
+)
 
 const selectedPatientExaminationOption = computed(
   () =>
@@ -1801,16 +1151,12 @@ const selectedPatientExaminationOption = computed(
 )
 
 const activeExaminationName = computed(() => {
-  const option = selectedPatientExaminationOption.value
-  if (option?.examinationName && option.examinationName !== 'Untersuchung') {
-    return option.examinationName
-  }
-  return (
-    readString(readRecord(patientExaminationDetail.value?.examination), 'name') ||
-    readString(patientExaminationDetail.value, 'examinationName', 'examination_name') ||
-    flow.currentRuntimeDraft?.payload.examination ||
-    ''
-  )
+  const detail = patientExaminationDetail.value
+  if (detail) return extractExaminationName(detail)
+  const name = selectedPatientExaminationOption.value?.examinationName
+  return name && name !== 'Untersuchung'
+    ? name
+    : flow.currentRuntimeDraft?.payload.examination || ''
 })
 
 provide(reportTemplateLifecycleContextKey, {
@@ -1828,12 +1174,31 @@ const activeBundleIdentityKey = computed(() => {
   const bundle = terminology.activeBundle
   return bundle ? `${bundle.moduleName}@@${bundle.version}` : ''
 })
-const hasVerifiedTemplateContext = computed(() =>
-  isVerifiedRuntimeDraftForBundle(
-    flow.currentRuntimeDraft,
-    terminology.activeBundle,
-    flow.patientExaminationId
+const hasVerifiedTemplateContext = computed(
+  () =>
+    activePatientExaminationId.value !== null &&
+    isVerifiedRuntimeDraftForBundle(
+      flow.currentRuntimeDraft,
+      terminology.activeBundle,
+      activePatientExaminationId.value
+    )
+)
+const readOnlyRestoredDraftId = ref<number | null>(null)
+const readOnlyRestoredDraft = computed(() => {
+  const draft = flow.currentRuntimeDraft
+  return Boolean(
+    draft &&
+    draft.patientExaminationId === activePatientExaminationId.value &&
+    draft.patientExaminationId === readOnlyRestoredDraftId.value &&
+    draft.persistencePolicy === 'blocked_until_verified'
   )
+})
+const showReadOnlyRestoredDraft = computed(
+  () =>
+    readOnlyRestoredDraft.value &&
+    reportBuilderPrefix.value !== null &&
+    route.path.startsWith(reportBuilderPrefix.value) &&
+    route.path !== finalizedStepTarget.value
 )
 let lastReconciledBundleIdentity: string | null = null
 
@@ -1841,9 +1206,8 @@ function isBootstrapContextCurrent(context: DraftBootstrapContext): boolean {
   return (
     context.generation === draftBootstrapGeneration &&
     context.patientExaminationId === activePatientExaminationId.value &&
-    context.bundleKey === activeBundleIdentityKey.value &&
-    context.moduleName === activeKbModule.value &&
-    context.moduleVersion === activeKbVersion.value
+    context.moduleName === (terminology.activeBundle?.moduleName ?? '') &&
+    context.moduleVersion === (terminology.activeBundle?.version ?? '')
   )
 }
 
@@ -1891,37 +1255,6 @@ function reportSupersededEvaluation(
   )
 }
 
-const draftSummaryLabel = computed(() => {
-  const draft = flow.currentRuntimeDraft
-  if (!draft) {
-    return 'leer'
-  }
-  if (draft.verificationStatus === 'unverified') {
-    return 'vorhanden · ungeprüft'
-  }
-  return draft.hydratedFrom === 'session_storage' || draft.hydratedFrom === 'draft_api'
-    ? 'wiederhergestellt'
-    : 'initialisiert'
-})
-
-const selectedPatientExaminationLabel = computed(
-  () =>
-    selectedPatientExaminationOption.value?.label ||
-    (flow.patientExaminationId ? `#${String(flow.patientExaminationId)}` : 'Noch nicht gewählt')
-)
-
-const selectedTemplateLabel = computed(() => {
-  if (!flow.selectedTemplateName) {
-    return 'Noch keine Vorlage gewählt'
-  }
-  const template = availableTemplates.value.find(
-    (entry) => entry.name === flow.selectedTemplateName
-  )
-  return template
-    ? getReportTemplateDisplayName(template, flow.selectedReportLanguage)
-    : describeReportTemplateTitle(flow.selectedTemplateName)
-})
-
 const templateAvailabilityLead = computed(() =>
   activeExaminationName.value
     ? 'Für die gewählte Untersuchung ist keine Vorlage verfügbar. Verfügbare Vorlagen:'
@@ -1943,13 +1276,27 @@ const selectedTerminologyLabel = computed(() => {
   return `${field} · ${bundle}`
 })
 
-const selectedReportLanguageLabel = computed(
-  () =>
-    reportLanguageOptions.value.find((option) => option.code === flow.selectedReportLanguage)
-      ?.label || flow.selectedReportLanguage.toUpperCase()
-)
-
 const visibleTerminologyBundles = computed(() => terminology.bundles)
+const preferredTerminologyKey = computed(() => {
+  const registryDefault = terminology.registryActiveBundle
+  return (
+    rememberedTerminologyKey.value ||
+    (registryDefault ? terminology.bundleKey(registryDefault) : '')
+  )
+})
+const preferredTerminologyBundle = computed(() =>
+  visibleTerminologyBundles.value.find(
+    (bundle) => terminology.bundleKey(bundle) === preferredTerminologyKey.value
+  )
+)
+const preferredTerminologyLabel = computed(() => {
+  const bundle = preferredTerminologyBundle.value
+  if (bundle) return `${bundle.moduleName} · ${bundle.version}`
+  if (terminology.loading) return 'wird geladen'
+  return preferredTerminologyKey.value
+    ? 'gespeichertes Paket nicht verfügbar'
+    : 'kein Standardpaket gewählt'
+})
 
 async function loadReportingLanguages() {
   reportLanguagesLoading.value = true
@@ -1971,18 +1318,6 @@ async function loadReportingLanguages() {
   }
 }
 
-const currentStepLabel = computed(
-  () => navItems.value.find((item) => isActive(item.to))?.label || 'Arbeitsbereich'
-)
-
-const mediaPreloadLabels = {
-  idle: 'nicht geladen',
-  loading: 'wird geladen',
-  error: 'Fehler',
-  ready: 'bereit'
-} satisfies Record<typeof flow.mediaPreloadStatus, string>
-const mediaPreloadLabel = computed(() => mediaPreloadLabels[flow.mediaPreloadStatus])
-
 const currentPayload = computed(() => flow.currentRuntimeDraft?.payload || null)
 
 const reportVerbosityOptions = computed<ReportVerbosity[]>(
@@ -1991,7 +1326,10 @@ const reportVerbosityOptions = computed<ReportVerbosity[]>(
 watch(
   () => [flow.selectedTemplateName, reportVerbosityOptions.value] as const,
   () => {
-    flow.selectedReportVerbosity = 'standard'
+    const options = reportVerbosityOptions.value
+    flow.selectedReportVerbosity = options.includes('standard')
+      ? 'standard'
+      : (options[0] ?? 'standard')
   },
   { immediate: true }
 )
@@ -2055,15 +1393,14 @@ function llmGenerationIsReady(
 ): boolean {
   const templateIsPublished = identity.lifecycleStatus === 'published'
   const hasRequiredContent = Boolean(draft.payload.examination)
-  const generationIsAvailable =
-    !templateReferenceLoading.value && flow.draftPersistenceStatus !== 'conflict'
+  const generationIsAvailable = flow.draftPersistenceStatus !== 'conflict'
   return templateIsPublished && hasRequiredContent && generationIsAvailable
 }
 
 const llmReport = useLlmReportGeneration({
   getContext: getLlmReportContext,
-  applyText: (text, patientExaminationId) => {
-    flow.setRenderedReportText(text, 'manual')
+  applyText: (text, patientExaminationId, model) => {
+    flow.setRenderedReportText(text, 'manual', model)
     void router.push(`/reporting/${String(patientExaminationId)}/report-editor`)
   },
   confirmReplace: () =>
@@ -2091,7 +1428,12 @@ const selectedPatientCase = computed(
 
 const selected_patient_identity = computed(() => {
   const patient_id = flow.selectedPatientId
-  if (!patient_id) return null
+  if (
+    !patient_id ||
+    (routePatientExaminationId.value &&
+      routePatientExaminationId.value !== flow.patientExaminationId)
+  )
+    return null
   const patient = patientStore.getPatientById(patient_id)
   if (patient) return patient
   const timeline_patient = flow.mediaPreload?.patient
@@ -2099,65 +1441,96 @@ const selected_patient_identity = computed(() => {
   return { id: patient_id, dob: null }
 })
 
-const patientHeaderLabel = computed(() => selected_patient_identity.value
-  ? patient_display_name(selected_patient_identity.value) : 'Nicht gewählt')
+const patientHeaderLabel = computed(() =>
+  selected_patient_identity.value
+    ? patient_display_name(selected_patient_identity.value)
+    : 'Nicht gewählt'
+)
 
-const patientBirthDateLabel = computed(() =>
-  formatDateLabel(selected_patient_identity.value?.dob) || 'Nicht verfügbar')
+const patientBirthDateLabel = computed(
+  () => formatDateLabel(selected_patient_identity.value?.dob) || 'Nicht verfügbar'
+)
 
 const examinationTypeLabel = computed(
   () =>
+    reportingConcepts.value?.examination.find((entry) => entry.name === activeExaminationName.value)
+      ?.nameDe ||
+    stringField(patientExaminationDetail.value, 'examinationNameDe', 'examination_name_de') ||
+    activeExaminationName.value ||
     selectedPatientExaminationOption.value?.examinationDisplayName ||
-    readString(
-      readRecord(patientExaminationDetail.value?.examination),
-      'nameDe',
-      'name_de',
-      'displayName',
-      'display_name',
-      'nameEn',
-      'name_en',
-      'name'
-    ) ||
-    readString(patientExaminationDetail.value, 'examinationName', 'examination_name') ||
-    currentPayload.value?.examination ||
     'Nicht gewählt'
 )
 
-const caseStatusLabel = computed(() => {
-  if (selectedPatientCase.value?.isClosed) {
-    return 'Fall geschlossen'
-  }
-  if (selectedPatientCase.value?.isActive) {
-    return 'Fall aktiv'
-  }
-  if (selectedPatientCase.value) {
-    return 'Fall inaktiv'
-  }
+// The findings page guards in-flight requests. Invalidate retained results on
+// other workflow pages too, without reacting to autosave revision changes.
+watch(
+  [
+    currentPayload,
+    () => flow.indications,
+    activePatientExaminationId,
+    () => flow.selectedTemplateName
+  ],
+  () => {
+    if (flow.lastTemplateValidation) flow.setLastTemplateValidation(null)
+  },
+  { deep: true }
+)
+
+function matchesCoverageIdentity(
+  identity: ReportConceptCoverageIdentity,
+  template: ReportTemplateIdentity,
+  draft: ReportingRuntimeDraft
+): boolean {
   return (
-    readString(
-      patientExaminationDetail.value,
-      'status',
-      'workflowStatus',
-      'workflow_status',
-      'state'
-    ) ||
-    (flow.lastTemplateValidation
-      ? flow.lastTemplateValidation.ok
-        ? 'Befund valide'
-        : 'Befund offen'
-      : flow.currentRuntimeDraft
-        ? 'Entwurf'
-        : 'Nicht vorbereitet')
+    identity.moduleName === activeKbModule.value &&
+    identity.moduleVersion === activeKbVersion.value &&
+    identity.templateVersion === template.templateVersion &&
+    identity.templateVersion === draft.templateIdentity?.templateVersion &&
+    template.templateHash === draft.templateIdentity.templateHash
   )
+}
+
+const currentValidation = computed(() => {
+  const result = flow.lastTemplateValidation
+  const draft = flow.currentRuntimeDraft
+  const template = templateReference.value
+  if (
+    !result ||
+    !hasVerifiedTemplateContext.value ||
+    !template ||
+    result.templateName !== template.name ||
+    draft?.templateName !== template.name
+  )
+    return null
+  const identity = result.conceptCoverage?.identity
+  if (identity && !matchesCoverageIdentity(identity, template.identity, draft)) return null
+  return result
 })
 
+function reviewAction(item: ReportConceptCoverageItem): string | null {
+  const status = item.applicability.status
+  if (status === 'not_applicable') return null
+  if (status === 'unknown') return 'Anwendbarkeit prüfen'
+  if (item.validationStatus === 'present') return null
+  if (status === 'conditional') return 'Anwendbarkeit prüfen'
+  if (item.validationStatus === 'missing') return 'Angabe ergänzen'
+  if (item.validationStatus === 'invalid') return 'Angabe prüfen'
+  return 'Nachweis klären'
+}
+
+const reviewItems = computed(() =>
+  (currentValidation.value?.conceptCoverage?.concepts ?? []).flatMap((item) => {
+    const action = reviewAction(item)
+    return action ? [{ item, action }] : []
+  })
+)
+
 const validationPresentation = computed(() => {
-  if (!flow.lastTemplateValidation) {
-    return { label: 'ungeprüft', pillClass: 'is-idle' }
-  }
-  return flow.lastTemplateValidation.ok
-    ? { label: 'valide', pillClass: 'is-ready' }
-    : { label: 'offen', pillClass: 'is-error' }
+  const result = currentValidation.value
+  if (!result) return { label: 'ungeprüft', pillClass: 'is-idle' }
+  if (!result.ok) return { label: 'Abschluss blockiert', pillClass: 'is-error' }
+  if (reviewItems.value.length) return { label: 'Optionale Hinweise', pillClass: 'is-idle' }
+  return { label: 'Regeln erfüllt', pillClass: 'is-ready' }
 })
 
 const templateSectionsForReference = computed(() =>
@@ -2181,7 +1554,7 @@ const catalogFindingsByName = computed(
 )
 
 const validationIssueMessagesByFinding = computed(() =>
-  groupValidationMessages(flow.lastTemplateValidation, getValidationLabel)
+  groupValidationMessages(currentValidation.value, getValidationLabel)
 )
 
 const findingInstancesByName = computed(() =>
@@ -2242,30 +1615,41 @@ const filteredFindingStatusRows = computed(() =>
   )
 )
 
-const findingStatusSections = computed(() =>
-  groupFindingSections(filteredFindingStatusRows.value.slice(0, findingStatusVisibleLimit.value))
-)
-
-const filteredFindingStatusCount = computed(() => filteredFindingStatusRows.value.length)
-
-const hasMoreFindingStatusRows = computed(
-  () => filteredFindingStatusCount.value > findingStatusVisibleLimit.value
-)
-
-const filteredFindingStatusSummary = computed(
-  () =>
-    `${String(filteredFindingStatusCount.value)} von ${String(findingStatusRows.value.length)} Befunden`
-)
-
-const findingStatusScopeOptions: ReadonlyArray<{ value: FindingStatusFilter; label: string }> = [
-  { value: 'open', label: 'Offene' },
-  { value: 'all', label: 'Alle' }
-]
+const templateContents = computed(() => {
+  if (!activePatientExaminationId.value) return []
+  const query = normalizeKey(findingStatusQuery.value)
+  const matches = new Set(filteredFindingStatusRows.value.map((row) => row.sectionKey))
+  return templateSectionsForReference.value.flatMap((section, index) => {
+    const title = getReportTemplateSectionDisplayName(section, flow.selectedReportLanguage)
+    const terms = [
+      title,
+      section.name,
+      ...section.fields.flatMap((field) => [field.key, field.label || ''])
+    ]
+    if (
+      query &&
+      !matches.has(normalizeKey(section.name)) &&
+      !terms.some((term) => normalizeKey(term).includes(query))
+    )
+      return []
+    const editor = route.path === reportEditorStepTarget.value || !section.findings.length
+    if (editor && !hasVerifiedTemplateContext.value) return []
+    return [
+      {
+        title,
+        number: index + 1,
+        count: section.findings.length,
+        hash: `#${sectionAnchorId(section.name)}`,
+        path: editor ? reportEditorStepTarget.value : findingsStepTarget.value
+      }
+    ]
+  })
+})
 
 const findingAddMessage = ref<{ ok: boolean; text: string } | null>(null)
 
 function canAddFindingFromRail(row: FindingStatusRow): boolean {
-  if (!currentPayload.value || !activePatientExaminationId.value) {
+  if (!currentPayload.value || !activePatientExaminationId.value || readOnlyRestoredDraft.value) {
     return false
   }
   if (row.templateFinding) {
@@ -2274,8 +1658,15 @@ function canAddFindingFromRail(row: FindingStatusRow): boolean {
   return catalogFindingsByName.value.has(row.normalizedKey)
 }
 
-async function addFindingFromRail(row: FindingStatusRow): Promise<void> {
-  const localId = flow.addFinding({ findingName: row.findingName })
+async function addFindingFromRail(
+  row: FindingStatusRow,
+  requestedId?: string
+): Promise<string | undefined> {
+  if (!canAddFindingFromRail(row)) return
+  const localId = flow.addFinding({
+    findingName: row.findingName,
+    ...(requestedId ? { localId: requestedId } : {})
+  })
   if (!localId) {
     findingAddMessage.value = {
       ok: false,
@@ -2289,18 +1680,15 @@ async function addFindingFromRail(row: FindingStatusRow): Promise<void> {
   await router.push(findingStatusTarget(row))
   await nextTick()
   document.getElementById(row.anchorId)?.scrollIntoView({ block: 'start', behavior: 'smooth' })
-}
-
-function showMoreFindingStatusRows() {
-  findingStatusVisibleLimit.value += FINDING_STATUS_PAGE_SIZE
+  return localId
 }
 
 watch([findingStatusQuery, findingStatusFilter], () => {
-  findingStatusVisibleLimit.value = FINDING_STATUS_PAGE_SIZE
   findingAddMessage.value = null
 })
 
-watch(activePatientExaminationId, () => {
+watch([activePatientExaminationId, () => flow.selectedTemplateName], () => {
+  findingStatusQuery.value = ''
   findingAddMessage.value = null
 })
 
@@ -2354,9 +1742,7 @@ const activeFindingCatalogDefinition = computed(() =>
 )
 
 const activeFindingDescription = computed(
-  () =>
-    activeFindingCatalogDefinition.value?.description.trim() ||
-    'Keine Beschreibung in der geladenen KB-Definition.'
+  () => activeFindingCatalogDefinition.value?.description.trim() || 'Keine Beschreibung verfügbar.'
 )
 
 const activeReferenceClassifications = computed(() =>
@@ -2385,197 +1771,29 @@ const activeSuggestedActions = computed(() => {
   const suggestions = [
     ...collectValidatorSuggestions(interventionValidatorsForFinding(active.findingName)),
     ...collectValidatorSuggestions(unitValidatorsForFinding(active.findingName)),
-    ...collectIssueSuggestions(flow.lastTemplateValidation?.issues || [])
+    ...collectIssueSuggestions(currentValidation.value?.issues || [])
   ]
   return Array.from(new Set(suggestions))
 })
 
-const kbReferenceSubtitle = computed(() => {
-  const moduleName = activeKbModule.value || 'Keine aktive Terminologie'
-  const templateName = templateReference.value?.name || flow.selectedTemplateName
-  if (!templateName) {
-    return `${moduleName} · kein Template`
-  }
-  return `${moduleName} · ${templateName}`
-})
-
-const nextStepHint = computed(() => {
-  if (!flow.patientExaminationId) {
-    return 'Wählen Sie zuerst eine Patientenuntersuchung, um Befunde und Bericht zu bearbeiten.'
-  }
-  if (!flow.currentRuntimeDraft) {
-    if (!terminology.activeBundle) {
-      return 'Annotation und Medien bleiben verfügbar. Für den Bericht zuerst ein passendes Terminologiepaket installieren oder aktivieren.'
-    }
-    if (draftBootstrapError.value) {
-      return 'Reporting konnte nicht vorbereitet werden. Terminologie, Untersuchung und veröffentlichte Vorlage prüfen.'
-    }
-    return 'Der Entwurf wird vorbereitet. Danach können Sie direkt mit den Befunden starten.'
-  }
-  if (flow.currentRuntimeDraft.verificationStatus === 'unverified') {
-    return 'Befunde bleiben bearbeitbar; Vorlage, Vollständigkeitsprüfung und Finalisierung sind noch nicht verifiziert.'
-  }
-  if (route.path.includes('/report-editor')) {
-    return 'Bericht prüfen, Text ergänzen und anschließend zum Abschluss wechseln.'
-  }
-  if (route.path.includes('/frame-selector')) {
-    return 'Passende Bilder auswählen und danach den Bericht abschließen.'
-  }
-  return 'Beginnen Sie mit den Befunden und arbeiten Sie sich dann zum Bericht vor.'
-})
-
-function openUrl(url: string | null) {
-  if (!url) {
-    return
-  }
-  window.open(url, '_blank', 'noopener,noreferrer')
-}
-
-function selectVideoStream(artifactKind: string | null) {
-  if (!isVideoArtifactKind(artifactKind)) {
-    return
-  }
-  selectedVideoArtifactKind.value = artifactKind
-  reportingVideoStreamRequested.value = true
-}
-
-const frameFilterLabel = ref('')
-const frameCandidates = ref<ReportFrameCandidate[] | null>(null)
-const frameFilterLabels = ref<string[]>([])
-const frameCandidatesLoading = ref(false)
-const frameCandidatesError = ref('')
-const frameCandidatesNextOffset = ref<number | null>(null)
-let frameCandidatesGeneration = 0
-const visibleReportFrames = computed(
-  () => frameCandidates.value ?? flow.mediaPreload?.latestFrames ?? []
-)
-const canAddReportFrame = computed(() => {
-  const frame = flow.preferredReportFrame
-  return (
-    frame &&
-    flow.reportFrameSelectionStatus === 'ready' &&
-    (flow.selectedReportFrames?.length ?? 0) < 24 &&
-    !flow.selectedReportFrames?.some(
-      (item) => item.videoId === frame.videoId && item.frameNumber === frame.frameNumber
-    )
-  )
-})
-
-function isCurrentFrameCandidateRequest(generation: number): boolean {
-  return generation === frameCandidatesGeneration
-}
-
-function applyFrameCandidatePage(
-  page: Awaited<ReturnType<typeof fetchReportFrameCandidates>>,
-  append: boolean
-): void {
-  const previousFrames = append ? (frameCandidates.value ?? []) : []
-  frameCandidates.value = [...previousFrames, ...page.frames]
-  frameFilterLabels.value = page.labels
-  frameCandidatesNextOffset.value = page.nextOffset
-}
-
-async function loadFrameCandidates(append = false) {
-  const examinationId = activePatientExaminationId.value
-  if (!examinationId) {
-    return
-  }
-  const generation = ++frameCandidatesGeneration
-  frameCandidatesLoading.value = true
-  frameCandidatesError.value = ''
-  if (!append) {
-    frameCandidates.value = []
-    frameCandidatesNextOffset.value = null
-  }
+function rememberTerminologyBundle(key: string) {
+  rememberedTerminologyKey.value = key
   try {
-    const page = await fetchReportFrameCandidates(
-      examinationId,
-      frameFilterLabel.value,
-      append ? (frameCandidatesNextOffset.value ?? 0) : 0
-    )
-    if (!isCurrentFrameCandidateRequest(generation)) {
-      return
+    if (terminologyPreferenceStorageKey.value) {
+      localStorage.setItem(terminologyPreferenceStorageKey.value, key)
     }
-    applyFrameCandidatePage(page, append)
   } catch {
-    if (isCurrentFrameCandidateRequest(generation)) {
-      frameCandidatesError.value = 'Frames konnten nicht geladen werden.'
-    }
-  } finally {
-    if (isCurrentFrameCandidateRequest(generation)) {
-      frameCandidatesLoading.value = false
-    }
-  }
-}
-watch([activePatientExaminationId, () => flow.authSubject], () => {
-  ++frameCandidatesGeneration
-  frameCandidates.value = null
-  frameFilterLabels.value = []
-  frameFilterLabel.value = ''
-  frameCandidatesNextOffset.value = null
-  frameCandidatesLoading.value = false
-  frameCandidatesError.value = ''
-})
-
-async function selectFrameStream(
-  frame: Pick<ReportFrameSelection, 'videoId' | 'frameNumber'>,
-  preferForExport = true
-) {
-  const generation = ++frameSelectionGeneration
-  if (preferForExport) {
-    flow.setPreferredReportFrame(null, 'loading')
-  }
-  const selection = await framePreview.load(frame.videoId, frame.frameNumber)
-  if (generation !== frameSelectionGeneration) {
-    return
-  }
-  if (preferForExport) {
-    flow.setPreferredReportFrame(selection, selection ? 'ready' : 'error')
+    // The current view keeps its reactive preference.
   }
 }
 
-function openTerminologyFolderPicker() {
-  terminologyImportMessage.value = ''
-  terminologyFolderInput.value?.click()
-}
-
-function openTerminologyZipPicker() {
-  terminologyImportMessage.value = ''
-  terminologyZipInput.value?.click()
-}
-
-function navigateToReportEditor() {
-  if (!reportEditorTarget.value) {
-    return
-  }
-  void router.push(reportEditorTarget.value)
-}
-
-async function onTerminologyBundleSelect(event: Event) {
+function onTerminologyBundleSelect(event: Event) {
   const select = event.target as HTMLSelectElement
   const bundleKey = select.value
-  // Keep the displayed selection authoritative even when confirmation is cancelled.
-  select.value = activeBundleIdentityKey.value
-  const bundle = terminology.findBundleByKey(bundleKey)
-  if (!bundle || bundleKey === activeBundleIdentityKey.value || terminology.selecting) {
-    return
-  }
-  if (!window.confirm('Sind Sie sicher? Erstellen Sie zuerst eine neue Untersuchung.')) {
-    return
-  }
-  terminologyImportMessage.value = ''
-  try {
-    if (flow.hasUnpersistedDraftChanges) {
-      await flow.flushDraftAutosave()
-    }
-    await terminology.selectBundle(bundle)
-    await reconcileActiveTerminology()
-  } catch (error: unknown) {
-    terminologyImportMessage.value =
-      terminology.error ||
-      reportingApiErrorMessage(error, 'Terminologiepaket konnte nicht aktiviert werden.')
-  } finally {
-    select.value = activeBundleIdentityKey.value
+  if (terminology.findBundleByKey(bundleKey)) {
+    rememberTerminologyBundle(bundleKey)
+  } else {
+    select.value = preferredTerminologyKey.value
   }
 }
 
@@ -2590,68 +1808,6 @@ async function retryTerminologyBundles() {
       error,
       'Terminologieregister konnte nicht geladen werden.'
     )
-  }
-}
-
-async function importTerminologyFolder(event: Event) {
-  const input = event.target as HTMLInputElement
-  const files = Array.from(input.files || [])
-  if (!files.length) {
-    return
-  }
-
-  terminologyImportMessage.value = ''
-  try {
-    if (flow.hasUnpersistedDraftChanges) {
-      await flow.flushDraftAutosave()
-    }
-    const result = await terminology.importBundleFolders(files)
-    terminologyImportMessage.value = terminologyBatchImportMessage(result)
-    if (result.imported.length) {
-      await reconcileActiveTerminology()
-    }
-  } catch (error: unknown) {
-    terminologyImportMessage.value =
-      terminology.error ||
-      reportingApiErrorMessage(error, 'Terminologiepaket konnte nicht importiert werden.')
-  } finally {
-    input.value = ''
-  }
-}
-
-async function importTerminologyZip(event: Event) {
-  const input = event.target as HTMLInputElement
-  const files = Array.from(input.files || [])
-  if (!files.length) {
-    return
-  }
-
-  try {
-    await importTerminologyFiles(files)
-  } finally {
-    input.value = ''
-  }
-}
-
-async function importDownloadedTerminology(file: File) {
-  await importTerminologyFiles([file])
-}
-
-async function importTerminologyFiles(files: File[]) {
-  terminologyImportMessage.value = ''
-  try {
-    if (flow.hasUnpersistedDraftChanges) {
-      await flow.flushDraftAutosave()
-    }
-    const result = await terminology.importBundles(files)
-    terminologyImportMessage.value = terminologyBatchImportMessage(result)
-    if (result.imported.length) {
-      await reconcileActiveTerminology()
-    }
-  } catch (error: unknown) {
-    terminologyImportMessage.value =
-      terminology.error ||
-      reportingApiErrorMessage(error, 'Terminologiepaket konnte nicht importiert werden.')
   }
 }
 
@@ -2678,29 +1834,6 @@ function readListPayload(value: unknown): unknown[] {
   throw new TypeError('Patient examination list response must contain an array.')
 }
 
-function readString(
-  record: Record<string, unknown> | null | undefined,
-  ...keys: string[]
-): string | null {
-  if (!record) {
-    return null
-  }
-  for (const key of keys) {
-    const value = record[key]
-    if (typeof value === 'string' && value.trim()) {
-      return value.trim()
-    }
-    if (typeof value === 'number' && Number.isFinite(value)) {
-      return String(value)
-    }
-  }
-  return null
-}
-
-function findingAnchorId(findingName: string): string {
-  return `finding-${normalizeKey(findingName)}`
-}
-
 function getValidationLabel(name: string): string {
   const entries = findingCatalog.value.flatMap((finding) => [
     finding,
@@ -2716,7 +1849,12 @@ function getValidationLabel(name: string): string {
 
 function getFindingLabel(findingName: string): string {
   const finding = catalogFindingsByName.value.get(normalizeKey(findingName))
-  return finding ? getFindingCatalogLocalizedName(finding, 'de') : formatKnowledgeName(findingName)
+  return getCoreConceptLocalizedName(
+    reportingConcepts.value?.finding.find((entry) => entry.name === findingName),
+    'de',
+    formatKnowledgeName(findingName),
+    finding
+  )
 }
 
 function getClassificationLabel(findingName: string, classificationName: string): string {
@@ -2724,13 +1862,20 @@ function getClassificationLabel(findingName: string, classificationName: string)
   const classification = mergeFindingClassifications(finding).find(
     (entry) => normalizeKey(entry.name) === normalizeKey(classificationName)
   )
-  return classification
-    ? getFindingCatalogLocalizedName(classification, 'de')
-    : formatKnowledgeName(classificationName)
+  return getCoreConceptLocalizedName(
+    reportingConcepts.value?.classification.find((entry) => entry.name === classificationName),
+    'de',
+    formatKnowledgeName(classificationName),
+    classification
+  )
 }
 
 function instancesForFinding(findingName: string): ReportTemplateRuntimePatientFindingInput[] {
   return findingInstancesByName.value.get(normalizeKey(findingName)) ?? []
+}
+
+function findingTagNames(key: string): string[] {
+  return catalogFindingsByName.value.get(key)?.tagAssignments?.map((tag) => tag.name) ?? []
 }
 
 function buildFindingStatusRow(params: {
@@ -2771,6 +1916,7 @@ function buildFindingStatusRow(params: {
   return {
     key: `${params.sectionKey}:${normalizedKey}`,
     normalizedKey,
+    tags: findingTagNames(normalizedKey),
     findingName: params.findingName,
     label: getFindingLabel(params.findingName),
     sectionKey: params.sectionKey,
@@ -2784,6 +1930,16 @@ function buildFindingStatusRow(params: {
     messages,
     templateFinding: params.templateFinding
   }
+}
+
+// Vue Router does not navigate a second time to the same fragment.
+function refocusAnchor(hash: string) {
+  if (route.hash === hash) document.getElementById(hash.slice(1))?.focus()
+}
+
+function selectReferenceFinding(row: FindingStatusRow) {
+  selectedReferenceFindingKey.value = row.normalizedKey
+  refocusAnchor(`#${row.anchorId}`)
 }
 
 function findingStatusTarget(row: FindingStatusRow) {
@@ -2806,11 +1962,11 @@ function validatorsForFinding<T extends { finding: string }>(
 }
 
 function interventionValidatorsForFinding(findingName: string): InterventionValidatorExecution[] {
-  return validatorsForFinding(flow.lastTemplateValidation?.interventionValidators, findingName)
+  return validatorsForFinding(currentValidation.value?.interventionValidators, findingName)
 }
 
 function unitValidatorsForFinding(findingName: string): UnitValidatorExecution[] {
-  return validatorsForFinding(flow.lastTemplateValidation?.unitValidators, findingName)
+  return validatorsForFinding(currentValidation.value?.unitValidators, findingName)
 }
 
 function interventionAdviceRows(findingName: string): KbAdviceRow[] {
@@ -2861,7 +2017,7 @@ function formatDescriptorValue(value: unknown): string {
   if (typeof value === 'boolean') {
     return value ? 'Ja' : 'Nein'
   }
-  if (typeof value === 'string' || typeof value === 'number' || typeof value === 'boolean') {
+  if (typeof value === 'string' || typeof value === 'number') {
     return String(value)
   }
   return '[Ungültiger Deskriptorwert]'
@@ -2887,9 +2043,14 @@ function formatRuntimeFindingInstance(instance: ReportTemplateRuntimePatientFind
             `${getDescriptorLabel(descriptor.classificationChoiceDescriptor)}: ${formatDescriptorValue(descriptor.descriptorValue)}`
         )
         .join(', ')
-      const choiceLabel = catalogChoice
-        ? getFindingCatalogLocalizedName(catalogChoice, 'de')
-        : formatKnowledgeName(choice.classificationChoice)
+      const choiceLabel = getCoreConceptLocalizedName(
+        reportingConcepts.value?.classificationChoice.find(
+          (entry) => entry.name === choice.classificationChoice
+        ),
+        'de',
+        formatKnowledgeName(choice.classificationChoice),
+        catalogChoice
+      )
       const base = `${getClassificationLabel(instance.finding, choice.classification)} = ${choiceLabel}`
       return descriptors ? `${base} (${descriptors})` : base
     })
@@ -2906,8 +2067,6 @@ function clearInactiveTerminologySelection() {
     templateName: null,
     templateIdentity: null
   })
-  templateReference.value = null
-  templateReferenceKey.value = null
 }
 
 function markCurrentDraftUnverified() {
@@ -2917,6 +2076,7 @@ function markCurrentDraftUnverified() {
   }
   const activeBundle = terminology.activeBundle
   const draftVersion = draftKnowledgeBaseVersion(draft)
+  if (!activeBundle && !draft.moduleName && !draftVersion && !draft.templateName) return
   const matchesActiveBundle = draftMatchesTerminologyBundle(draft, draftVersion, activeBundle)
   if (matchesActiveBundle && draft.verificationStatus === 'verified') {
     return
@@ -2950,16 +2110,13 @@ function draftMatchesTerminologyBundle(
 }
 
 function clearTerminologyDerivedViewState() {
+  findingCatalog.value = []
   reportingConcepts.value = null
   availableTemplates.value = []
   templateLoading.value = false
   templateSelectionError.value = null
   templateAvailability.value = []
   templateAvailabilityError.value = null
-  templateReference.value = null
-  templateReferenceKey.value = null
-  templateReferenceError.value = null
-  templateReferenceLoading.value = false
   draftBootstrapError.value = null
   selectedReferenceFindingKey.value = null
 }
@@ -2969,7 +2126,10 @@ async function reconcileActiveTerminology() {
   if (lastReconciledBundleIdentity === bundleIdentity) {
     return
   }
-  if (flow.hasUnpersistedDraftChanges) {
+  if (
+    flow.hasUnpersistedDraftChanges &&
+    flow.currentRuntimeDraft?.persistencePolicy !== 'blocked_until_verified'
+  ) {
     try {
       await flow.flushDraftAutosave()
     } catch (error: unknown) {
@@ -2978,7 +2138,6 @@ async function reconcileActiveTerminology() {
     }
   }
   draftBootstrapGeneration += 1
-  findingCatalogRequestGeneration += 1
   draftBootstrapInFlight.value = null
   markCurrentDraftUnverified()
   clearTerminologyDerivedViewState()
@@ -2991,14 +2150,13 @@ async function reconcileActiveTerminology() {
 
   flow.setTemplateSelection({
     moduleName: terminology.activeBundle.moduleName,
-    templateName: flow.currentRuntimeDraft?.templateName || flow.selectedTemplateName,
     templateIdentity: null
   })
   const patientExaminationId = activePatientExaminationId.value
   if (patientExaminationId) {
     await hydrateDraftForRoutePatientExamination(patientExaminationId)
   }
-  if (!draftBootstrapError.value) {
+  if (!draftBootstrapError.value && bundleIdentity === activeBundleIdentityKey.value) {
     lastReconciledBundleIdentity = bundleIdentity
   }
 }
@@ -3027,102 +2185,6 @@ function ensureTerminologyBundlesLoaded(): Promise<void> {
   return task
 }
 
-function loadTemplateReferenceForSelection() {
-  const moduleName = activeKbModule.value
-  const templateName = flow.selectedTemplateName
-  if (!moduleName || !templateName) {
-    templateReference.value = null
-    templateReferenceKey.value = null
-    templateReferenceError.value = null
-    templateReferenceLoading.value = false
-    return
-  }
-
-  const nextKey = `${activeBundleIdentityKey.value}:${templateName}`
-  if (templateReferenceKey.value === nextKey && templateReference.value) {
-    return
-  }
-
-  templateReferenceLoading.value = true
-  templateReferenceError.value = null
-  templateReferenceKey.value = nextKey
-  try {
-    const payload = findSelectedTemplateReference(templateName, moduleName)
-    if (templateReferenceKey.value !== nextKey) {
-      return
-    }
-    if (!payload) {
-      throw new Error('Die gewählte Vorlage ist nicht Teil des versionierten Terminologiegraphen.')
-    }
-    templateReference.value = payload
-  } catch (error: unknown) {
-    if (templateReferenceKey.value !== nextKey) {
-      return
-    }
-    templateReference.value = null
-    templateReferenceError.value = reportingApiErrorMessage(
-      error,
-      'KB-Referenz konnte nicht geladen werden.'
-    )
-  } finally {
-    if (templateReferenceKey.value === nextKey) {
-      templateReferenceLoading.value = false
-    }
-  }
-}
-
-function findSelectedTemplateReference(
-  templateName: string,
-  moduleName: string
-): ReportTemplatePayload | null {
-  return (
-    availableTemplates.value.find((template) => {
-      const matchesTemplate = template.name === templateName
-      const matchesModule = template.identity.moduleName === moduleName
-      const matchesVersion = template.identity.knowledgeBaseVersion === activeKbVersion.value
-      return matchesTemplate && matchesModule && matchesVersion
-    }) || null
-  )
-}
-
-function isCurrentFindingCatalogRequest(
-  requestGeneration: number,
-  requestedBundleKey: string,
-  examinationId?: number | null
-): boolean {
-  const matchesGeneration = requestGeneration === findingCatalogRequestGeneration
-  const matchesBundle = requestedBundleKey === activeBundleIdentityKey.value
-  const matchesExamination = examinationId == null || examinationId === flow.selectedExaminationId
-  return matchesGeneration && matchesBundle && matchesExamination
-}
-
-async function loadFindingCatalogForExamination(examinationId: number | null | undefined) {
-  const requestGeneration = ++findingCatalogRequestGeneration
-  const requestedBundleKey = activeBundleIdentityKey.value
-  if (!examinationId) {
-    findingCatalog.value = []
-    findingCatalogLoading.value = false
-    return
-  }
-  findingCatalogLoading.value = true
-  try {
-    const rows = await findingsApi.getExaminationFindings(examinationId, getCatalogContext())
-    if (!isCurrentFindingCatalogRequest(requestGeneration, requestedBundleKey, examinationId)) {
-      return
-    }
-    findingCatalog.value = Array.isArray(rows) ? rows : []
-  } catch {
-    if (!isCurrentFindingCatalogRequest(requestGeneration, requestedBundleKey)) {
-      return
-    }
-    findingCatalog.value = []
-  } finally {
-    if (isCurrentFindingCatalogRequest(requestGeneration, requestedBundleKey)) {
-      findingCatalogLoading.value = false
-    }
-  }
-}
-
 function assertPatientExaminationKnowledgeBaseCompatibility(
   detail: Record<string, unknown>,
   context: DraftBootstrapContext
@@ -3130,7 +2192,7 @@ function assertPatientExaminationKnowledgeBaseCompatibility(
   if (!context.moduleName || !context.moduleVersion) {
     return
   }
-  const pinned = context.pinnedIdentity || readReportingKnowledgeBaseIdentity(detail)
+  const pinned = readReportingKnowledgeBaseIdentity(detail) || context.pinnedIdentity
   if (
     pinned &&
     (pinned.moduleName !== context.moduleName || pinned.moduleVersion !== context.moduleVersion)
@@ -3154,104 +2216,45 @@ function assertPatientExaminationKnowledgeBaseCompatibility(
   }
 }
 
-function toPositiveInteger(value: unknown): number | null {
-  const parsed = Number(value)
-  return Number.isFinite(parsed) && parsed > 0 ? parsed : null
+function resolvePatientKey(raw: Record<string, unknown>): string {
+  const patientId = extractPatientId(raw)
+  if (!patientId)
+    throw new Error('Die Patientenuntersuchung enthält keine gültige Patientenzuordnung.')
+  return `patient_${String(patientId)}`
 }
 
-function resolvePatientKey(raw: Record<string, unknown>, patientExaminationId: number): string {
-  const patient = readRecord(raw.patient)
-  const patientId = toPositiveInteger(patient.id ?? raw.patient_id ?? raw.patientId)
-  return patientId
-    ? `patient_${String(patientId)}`
-    : `patient_examination_${String(patientExaminationId)}`
+function examinationInterventions(detail: Record<string, unknown>) {
+  const names = detail.patientInterventions ?? detail.patient_interventions
+  if (names === undefined) return {}
+  if (!isInterventionList(names)) throw new Error('Ungültige Interventionen der Untersuchung.')
+  return names.length ? { patientInterventions: names } : {}
 }
 
-function firstTrimmedString(record: Record<string, unknown>, keys: string[]): string | null {
-  for (const key of keys) {
-    const value = record[key]
-    if (typeof value === 'string' && value.trim()) {
-      return value.trim()
-    }
+function extractExaminers(detail: Record<string, unknown>): string[] {
+  const examiners = detail.examiners
+  if (examiners === undefined) return [] // Older detail responses omit this field.
+  if (
+    !Array.isArray(examiners) ||
+    !examiners.every((entry): entry is string => typeof entry === 'string')
+  ) {
+    throw new Error('Die Untersucherangaben der Patientenuntersuchung sind ungültig.')
   }
-  return null
-}
-
-function normalizeExaminer(entry: unknown): string | null {
-  if (typeof entry === 'string') {
-    return entry.trim() || null
-  }
-  if (!entry || typeof entry !== 'object') {
-    return null
-  }
-
-  const row = entry as Record<string, unknown>
-  const examinerKey = firstTrimmedString(row, [
-    'examiner_hash',
-    'examinerHash',
-    'username',
-    'email',
-    'display_name',
-    'displayName',
-    'full_name',
-    'fullName',
-    'name'
-  ])
-  if (examinerKey) {
-    return examinerKey
-  }
-
-  const firstName = firstTrimmedString(row, ['first_name', 'firstName']) ?? ''
-  const lastName = firstTrimmedString(row, ['last_name', 'lastName']) ?? ''
-  const fullName = `${firstName} ${lastName}`.trim()
-  if (fullName) {
-    return fullName
-  }
-
-  const examinerId = toPositiveInteger(row.id)
-  return examinerId ? `examiner_${String(examinerId)}` : null
-}
-
-function extractExaminers(raw: Record<string, unknown>): string[] {
-  const examination = readRecord(raw.examination)
-  const candidates = [
-    raw.examiners,
-    raw.examiner_names,
-    raw.examinerNames,
-    examination.examiners,
-    examination.examiner_names,
-    examination.examinerNames
-  ]
-
-  const values = candidates.flatMap((candidate) => {
-    if (!Array.isArray(candidate)) {
-      return []
-    }
-    return candidate.map(normalizeExaminer).filter((value): value is string => Boolean(value))
-  })
-
-  return Array.from(new Set(values))
+  return examiners
 }
 
 function extractExaminationName(raw: Record<string, unknown>): string {
-  const examination = readRecord(raw.examination)
-  return (
-    (typeof examination.name === 'string' && examination.name.trim()) ||
-    (typeof raw.examination_name === 'string' && raw.examination_name.trim()) ||
-    (typeof raw.examinationName === 'string' && raw.examinationName.trim()) ||
-    (typeof raw.examination === 'string' && raw.examination.trim()) ||
-    ''
-  )
-}
-
-function extractPatientId(raw: Record<string, unknown>): number | null {
-  return toPositiveInteger(readRecord(raw.patient).id ?? raw.patient_id ?? raw.patientId)
+  return stringField(raw, 'examination', 'examinationName', 'examination_name') ?? ''
 }
 
 function extractExaminationId(raw: Record<string, unknown>): number | null {
-  return toPositiveInteger(
-    readRecord(raw.examination).id ?? raw.examination_id ?? raw.examinationId
-  )
+  const id = toPositiveInteger(raw.examinationId ?? raw.examination_id)
+  if (id) return id
+  const resolution = resolveReportingExamination({
+    catalog: examinations.value,
+    selectedExaminationId: null,
+    examinationName: extractExaminationName(raw)
+  })
+  return resolution.status === 'resolved' ? resolution.examination.id : null
 }
 
 function extractDraftDate(raw: Record<string, unknown>): string | null {
@@ -3267,9 +2270,9 @@ function extractDraftDate(raw: Record<string, unknown>): string | null {
   return Number.isNaN(parsed.getTime()) ? value : parsed.toISOString()
 }
 
-function stringField(record: Record<string, unknown>, ...keys: string[]): string | null {
+function stringField(record: Record<string, unknown> | null, ...keys: string[]): string | null {
   for (const key of keys) {
-    const value = record[key]
+    const value = record?.[key]
     if (typeof value === 'string' && value.trim()) {
       return value.trim()
     }
@@ -3280,17 +2283,12 @@ function stringField(record: Record<string, unknown>, ...keys: string[]): string
 function caseExaminationOptions(patientCase: PatientCase): PatientExaminationOption[] {
   return patientCase.patientExaminations
     .map(normalizePatientExaminationOption)
-    .filter(
-      (
-        option: ReturnType<typeof normalizePatientExaminationOption>
-      ): option is PatientExaminationOption => option !== null
-    )
-    .sort((left, right) => right.id - left.id)
+    .filter((option): option is PatientExaminationOption => option !== null)
 }
 
 function activateCase(patientCase: PatientCase): void {
   flow.setCaseContext({ caseId: patientCase.caseId, selectedPatientId: patientCase.patient })
-  patientExaminationOptions.value = caseExaminationOptions(patientCase)
+  mergeCaseOptions([patientCase])
 }
 
 function mergeCaseOptions(rows: PatientCase[]): void {
@@ -3305,7 +2303,6 @@ function mergeCaseOptions(rows: PatientCase[]): void {
 
 async function fetchCaseOptions(patientId: number): Promise<void> {
   const requestGeneration = ++caseOptionsRequestGeneration
-  caseOptionsLoading.value = true
   caseOptionsError.value = null
   try {
     const rows = await fetchPatientCases({ patientId })
@@ -3332,10 +2329,6 @@ async function fetchCaseOptions(patientId: number): Promise<void> {
     }
     caseOptions.value = []
     caseOptionsError.value = reportingApiErrorMessage(error, 'Fälle konnten nicht geladen werden.')
-  } finally {
-    if (requestGeneration === caseOptionsRequestGeneration) {
-      caseOptionsLoading.value = false
-    }
   }
 }
 
@@ -3392,122 +2385,53 @@ async function ensureCaseForPatientExamination(patientExaminationId: number): Pr
   }
 }
 
-async function onCaseSelect(caseId: string): Promise<void> {
-  const patientCase = caseOptions.value.find((row) => row.caseId === caseId)
-  if (!patientCase) {
-    return
-  }
-  const currentPatientExaminationId = activePatientExaminationId.value
-  const examinationIds = new Set(patientCase.patientExaminations.map((row) => row.id))
-  if (currentPatientExaminationId && examinationIds.has(currentPatientExaminationId)) {
-    activateCase(patientCase)
-    return
-  }
-
-  const firstExamination = caseExaminationOptions(patientCase).at(0)
-  if (!(await flushDraftBeforeContextSwitch(firstExamination?.id ?? null))) {
-    return
-  }
-  activateCase(patientCase)
-  if (!firstExamination) {
-    flow.setPatientExaminationContext({
-      patientExaminationId: null,
-      selectedPatientId: patientCase.patient,
-      selectedExaminationId: null
-    })
-    await router.push('/reporting')
-    return
-  }
-  await onPatientExaminationSelect(String(firstExamination.id))
-}
-
 function upsertPatientExaminationOption(option: PatientExaminationOption) {
-  const next = patientExaminationOptions.value.slice()
+  const next = patientWideExaminationOptions.value.slice()
   const index = next.findIndex((entry) => entry.id === option.id)
   if (index >= 0) {
     next[index] = option
   } else {
-    next.push(option)
+    next.unshift(option)
   }
-  patientExaminationOptions.value = next.sort(
-    (left: PatientExaminationOption, right: PatientExaminationOption) => right.id - left.id
-  )
+  patientWideExaminationOptions.value = next
 }
 
 async function fetchPatientExaminationOptions(patientId: number) {
   const requestGeneration = ++patientOptionsRequestGeneration
-  patientExaminationOptionsLoading.value = true
   patientExaminationOptionsError.value = null
   try {
-    const response = await axiosInstance.get<unknown>(
-      r(endpoints.examination.patientExaminationList),
-      { params: { patient_id: patientId } }
-    )
-    if (
-      requestGeneration !== patientOptionsRequestGeneration ||
-      patientId !== flow.selectedPatientId
-    ) {
-      return
-    }
-    const rows = readListPayload(response.data)
-    patientExaminationOptions.value = rows
-      .map(normalizePatientExaminationOption)
-      .filter(
-        (
-          option: ReturnType<typeof normalizePatientExaminationOption>
-        ): option is PatientExaminationOption => option !== null
+    const rows: unknown[] = []
+    const isCurrent = () =>
+      requestGeneration === patientOptionsRequestGeneration && patientId === flow.selectedPatientId
+    let hasMore: boolean
+    do {
+      const response = await axiosInstance.get<unknown>(
+        r(endpoints.examination.patientExaminationList),
+        {
+          params: { patient_id: patientId, ...(rows.length ? { offset: rows.length } : {}) }
+        }
       )
-      .sort((left: PatientExaminationOption, right: PatientExaminationOption) => right.id - left.id)
+      if (!isCurrent()) return
+      const page = readListPayload(response.data)
+      const pagination = readRecord(response.data)
+      hasMore = (pagination.hasMore ?? pagination.has_more) === true
+      if (hasMore && !page.length)
+        throw new Error('Die Untersuchungsliste enthält eine leere Folgeseite.')
+      rows.push(...page)
+    } while (hasMore)
+    patientWideExaminationOptions.value = rows
+      .map(normalizePatientExaminationOption)
+      .filter((option): option is PatientExaminationOption => option !== null)
   } catch (error: unknown) {
     if (requestGeneration !== patientOptionsRequestGeneration) {
       return
     }
-    patientExaminationOptions.value = []
+    patientWideExaminationOptions.value = []
     patientExaminationOptionsError.value = reportingApiErrorMessage(
       error,
       'Patientenuntersuchungen konnten nicht geladen werden.'
     )
-  } finally {
-    if (requestGeneration === patientOptionsRequestGeneration) {
-      patientExaminationOptionsLoading.value = false
-    }
   }
-}
-
-async function ensureCurrentPatientExaminationOption(patientExaminationId: number) {
-  const exists = patientExaminationOptions.value.some((entry) => entry.id === patientExaminationId)
-  if (exists) {
-    return
-  }
-  const requestGeneration = ++patientOptionsRequestGeneration
-  try {
-    const response = await axiosInstance.get(
-      r(endpoints.examination.patientExaminationDetail(patientExaminationId))
-    )
-    if (
-      requestGeneration !== patientOptionsRequestGeneration ||
-      patientExaminationId !== activePatientExaminationId.value
-    ) {
-      return
-    }
-    if (response.data && typeof response.data === 'object') {
-      patientExaminationDetail.value = response.data as Record<string, unknown>
-      patientExaminationIdentityLoadedId.value = patientExaminationId
-    }
-    const option = normalizePatientExaminationOption(response.data)
-    if (option) {
-      upsertPatientExaminationOption(option)
-    }
-  } catch {
-    // Keep the selector usable even if detail hydration fails.
-  }
-}
-
-function getNavigationTargetForPatientExamination(patientExaminationId: number): string {
-  const match = route.path.match(/^\/reporting\/[^/]+\/(.+)$/)
-  return match
-    ? `/reporting/${String(patientExaminationId)}/${match[1]}`
-    : `/reporting/${String(patientExaminationId)}/findings`
 }
 
 async function flushDraftBeforeContextSwitch(
@@ -3526,38 +2450,8 @@ async function flushDraftBeforeContextSwitch(
   }
 }
 
-async function onPatientExaminationSelect(rawValue: string) {
-  const patientExaminationId = toPositiveInteger(rawValue)
-  if (patientExaminationId === null) {
-    return
-  }
-  if (!(await flushDraftBeforeContextSwitch(patientExaminationId))) {
-    return
-  }
-  draftBootstrapGeneration += 1
-  draftBootstrapInFlight.value = null
-  const selectedOption =
-    patientExaminationOptions.value.find((entry) => entry.id === patientExaminationId) ?? null
-
-  flow.setPatientExaminationContext({
-    patientExaminationId,
-    selectedPatientId: selectedOption?.patientId ?? flow.selectedPatientId,
-    selectedExaminationId: selectedOption?.examinationId ?? flow.selectedExaminationId
-  })
-  patientExaminationDetail.value = null
-  patientExaminationIdentityLoadedId.value = null
-  selectedReferenceFindingKey.value = null
-
-  await router.push(getNavigationTargetForPatientExamination(patientExaminationId))
-}
-
-function parseOptionalPositiveInteger(rawValue: string): number | null {
-  const value = Number(rawValue)
-  return Number.isSafeInteger(value) && value > 0 ? value : null
-}
-
 async function onPatientSelection(rawValue: string): Promise<void> {
-  const patientId = parseOptionalPositiveInteger(rawValue)
+  const patientId = toPositiveInteger(rawValue)
   if (patientId === flow.selectedPatientId) {
     return
   }
@@ -3570,7 +2464,7 @@ async function onPatientSelection(rawValue: string): Promise<void> {
 }
 
 function onExaminationSelection(rawValue: string): void {
-  flow.setCaseSelection({ selectedExaminationId: parseOptionalPositiveInteger(rawValue) })
+  flow.setCaseSelection({ selectedExaminationId: toPositiveInteger(rawValue) })
   patientExaminationCreationError.value = null
 }
 
@@ -3712,6 +2606,10 @@ async function createPatientExaminationContext(): Promise<void> {
       }
     })
     const patientExamination = result.patientExamination as PatientExamination
+    creationTemplateBinding = {
+      patientExaminationId: patientExamination.id,
+      templateName: choice.template.name
+    }
     patientExaminationStore.addPatientExamination(patientExamination)
     patientExaminationStore.setCurrentPatientExaminationId(patientExamination.id)
     mergeCaseOptions([result.case])
@@ -3734,13 +2632,17 @@ async function createPatientExaminationContext(): Promise<void> {
 }
 
 function draftHasRuntimeContent(): boolean {
-  return Boolean(
-    flow.hasUnpersistedDraftChanges ||
-    flow.currentRuntimeDraft?.payload.patientFindings.length ||
-    Object.keys(readRecord(flow.templateSectionDrafts)).length ||
-    flow.activeReportId ||
+  const payload = flow.currentRuntimeDraft?.payload
+  return [
+    payload?.patientFindings.length,
+    payload?.patientInterventions?.length,
+    flow.hasUnpersistedDraftChanges,
+    flow.indications.some((row) => row.examinationIndicationId !== null),
+    flow.renderedReportText,
+    Object.keys(readRecord(flow.templateSectionDrafts)).length,
+    flow.activeReportId,
     flow.findingsRevision > 0
-  )
+  ].some(Boolean)
 }
 
 function restoreTemplateSelect(select: HTMLSelectElement | undefined, name: string | null): void {
@@ -3763,13 +2665,14 @@ function confirmTemplateSelectionChange(select: HTMLSelectElement | undefined): 
 }
 
 function createDraftBootstrapContext(patientExaminationId: number): DraftBootstrapContext {
+  const bundle = terminology.activeBundle
   return Object.freeze({
     generation: draftBootstrapGeneration,
     patientExaminationId,
-    bundleKey: activeBundleIdentityKey.value,
-    moduleName: activeKbModule.value,
-    moduleVersion: activeKbVersion.value,
-    pinnedIdentity: pinnedIdentity.value ? Object.freeze({ ...pinnedIdentity.value }) : null
+    bundleKey: bundle ? terminology.bundleKey(bundle) : '',
+    moduleName: bundle?.moduleName ?? '',
+    moduleVersion: bundle?.version ?? '',
+    pinnedIdentity: flow.patientExaminationId === patientExaminationId ? pinnedIdentity.value : null
   })
 }
 
@@ -3967,7 +2870,6 @@ async function overwriteReportTemplate(): Promise<void> {
     )
     assertBootstrapContextCurrent(context)
     preserveClinicalDraft(previousPayload, previousIndications, persisted.revision)
-    pendingBackendDraftDocuments.delete(patientExaminationId)
     resetTemplateDraftPresentation()
     draftBootstrapError.value = null
     lastReconciledBundleIdentity = activeBundleIdentityKey.value
@@ -4022,15 +2924,21 @@ function resetTemplateDraftPresentation(): void {
   flow.setLastTemplateValidation(null)
 }
 
-async function resolveBootstrapDetail(
-  context: BootstrapDagContext
+async function readBootstrapDetail(
+  evaluation: DraftBootstrapContext
 ): Promise<Record<string, unknown>> {
-  const response = await axiosInstance.get(
-    r(endpoints.examination.patientExaminationDetail(context.evaluation.patientExaminationId))
-  )
-  const detail = readRecord(response.data)
-  assertPatientExaminationKnowledgeBaseCompatibility(detail, context.evaluation)
-  return Object.freeze({ ...detail })
+  const detail =
+    evaluation.detail ??
+    readRecord(
+      (
+        await axiosInstance.get(
+          r(endpoints.examination.patientExaminationDetail(evaluation.patientExaminationId))
+        )
+      ).data
+    )
+  assertBootstrapContextCurrent(evaluation)
+  assertPatientExaminationKnowledgeBaseCompatibility(detail, evaluation)
+  return detail
 }
 
 async function resolveBootstrapTemplates(
@@ -4038,7 +2946,13 @@ async function resolveBootstrapTemplates(
   inputs: ReportingDagInputs
 ): Promise<BootstrapTemplateResult> {
   const detail = inputs.get('detail') as Record<string, unknown>
-  const { moduleName, moduleVersion } = context.evaluation
+  return loadExaminationTemplates(detail, context.evaluation)
+}
+
+async function loadExaminationTemplates(
+  detail: Record<string, unknown>,
+  { moduleName, moduleVersion }: DraftBootstrapContext
+): Promise<BootstrapTemplateResult> {
   const examinationName = extractExaminationName(detail)
   const projection = examinationName
     ? await fetchExaminationReportingContext(moduleName, moduleVersion, examinationName)
@@ -4092,14 +3006,7 @@ async function resolveBootstrapFindings(
   inputs: ReportingDagInputs
 ): Promise<BootstrapFindingResult> {
   const detail = inputs.get('detail') as Record<string, unknown>
-  const examinationId = context.option?.examinationId ?? extractExaminationId(detail)
-  const rows = examinationId
-    ? await findingsApi.getExaminationFindings(examinationId, {
-        moduleName: context.evaluation.moduleName,
-        moduleVersion: context.evaluation.moduleVersion,
-        patientExaminationId: context.evaluation.patientExaminationId
-      })
-    : []
+  const rows = await loadScopedFindings(detail, context.evaluation)
   const normalizedRows = Object.freeze(Array.isArray(rows) ? [...rows] : [])
   return Object.freeze({
     rows: normalizedRows,
@@ -4129,7 +3036,7 @@ async function resolveBootstrapDraft(
   const payload = await buildReportTemplateRuntimePayload({
     moduleName: context.evaluation.moduleName,
     patientExaminationId: context.evaluation.patientExaminationId,
-    patient: resolvePatientKey(detail, context.evaluation.patientExaminationId),
+    patient: resolvePatientKey(detail),
     examiners: extractExaminers(detail),
     examination: selectedTemplate.examination || extractExaminationName(detail),
     knowledgeBaseVersion: context.evaluation.moduleVersion,
@@ -4139,7 +3046,7 @@ async function resolveBootstrapDraft(
 }
 
 const bootstrapResolutionGraph = createImmutableReportingDag<BootstrapDagContext>([
-  { id: 'detail', dependencies: [], run: resolveBootstrapDetail },
+  { id: 'detail', dependencies: [], run: ({ evaluation }) => readBootstrapDetail(evaluation) },
   { id: 'templates', dependencies: ['detail'], run: resolveBootstrapTemplates },
   { id: 'findings', dependencies: ['detail'], run: resolveBootstrapFindings },
   {
@@ -4235,7 +3142,6 @@ async function bootstrapRuntimeDraft(
   templateLoading.value = true
   const graphContext: BootstrapDagContext = Object.freeze({
     evaluation: context,
-    option,
     selectedTemplateName: flow.selectedTemplateName,
     allowMissingTemplate
   })
@@ -4260,10 +3166,10 @@ async function bootstrapRuntimeDraft(
         templateAvailabilityError.value = resolved.templates.availabilityError
         findingCatalog.value = [...resolved.findings.rows]
         flow.setCaseSelection({
-          selectedPatientId: option?.patientId ?? detailPatientId ?? flow.selectedPatientId,
-          selectedExaminationId:
-            option?.examinationId ?? detailExaminationId ?? flow.selectedExaminationId
+          selectedPatientId: detailPatientId ?? option?.patientId ?? flow.selectedPatientId,
+          selectedExaminationId: detailExaminationId
         })
+        flow.setIndications(normalizeReportingIndicationSelections(resolved.detail))
         if (!resolved.selectedTemplate || !resolved.payload) {
           logger.info(
             'evaluation-annotation-only',
@@ -4280,7 +3186,6 @@ async function bootstrapRuntimeDraft(
           templateName: resolved.selectedTemplate.name,
           templateIdentity: selectedTemplateIdentity
         })
-        flow.setIndications(normalizeReportingIndicationSelections(resolved.detail))
         flow.setRuntimeDraft({
           draftId: `draft_${String(patientExaminationId)}`,
           patientExaminationId,
@@ -4289,6 +3194,7 @@ async function bootstrapRuntimeDraft(
           templateIdentity: selectedTemplateIdentity,
           payload: {
             ...resolved.payload,
+            ...examinationInterventions(resolved.detail),
             ...(extractDraftDate(resolved.detail)
               ? { date: extractDraftDate(resolved.detail) }
               : {})
@@ -4313,51 +3219,47 @@ async function bootstrapRuntimeDraft(
   }
 }
 
-async function hydrateRuntimeDraftFromDraftApi(
+function draftResponseTimestamp(response: ReportDraftResponse): string | null {
+  return response.updatedAt ?? response.updated_at ?? null
+}
+
+function readServerRuntimeDraft(
   patientExaminationId: number,
-  context: DraftBootstrapContext
-): Promise<boolean> {
-  const response = await fetchPatientExaminationDraft(patientExaminationId)
+  context: DraftBootstrapContext,
+  response: ReportDraftResponse
+): ReportingRuntimeDraft | null {
   assertBootstrapContextCurrent(context)
   const draft = response.draft
-  const draftModuleName = stringField(draft, 'moduleName', 'module_name') || activeKbModule.value
-  const draftTemplateName = stringField(draft, 'templateName', 'template_name')
-  const draftTemplateIdentity =
-    draft.templateIdentity && typeof draft.templateIdentity === 'object'
-      ? draft.templateIdentity
-      : null
-  const updatedAt = response.updatedAt ?? response.updated_at ?? null
   const payload = parsePersistedRuntimePayload(draft.payload)
   if (!payload) {
-    flow.markDraftPersistenceHydrated(updatedAt, response.revision)
-    return false
+    if (response.revision > 0)
+      throw new Error('Der gespeicherte Entwurf enthält keine gültigen Befunddaten.')
+    return null
   }
-
-  pendingBackendDraftDocuments.set(patientExaminationId, {
-    draft,
-    updatedAt,
-    revision: response.revision
-  })
-
+  const draftModuleName =
+    [
+      stringField(draft, 'moduleName', 'module_name'),
+      draft.templateIdentity?.moduleName,
+      payload.knowledgeBaseModule
+    ].find(Boolean) ?? ''
   flow.setTemplateSelection({
     moduleName: context.moduleName,
     templateName: null,
     templateIdentity: null
   })
-  flow.setRuntimeDraft({
+  return {
     draftId: `draft_${String(patientExaminationId)}`,
     patientExaminationId,
     moduleName: draftModuleName,
-    templateName: draftTemplateName,
-    templateIdentity: draftTemplateIdentity,
+    templateName: stringField(draft, 'templateName', 'template_name'),
+    templateIdentity: draft.templateIdentity ?? null,
     payload,
+    revision: response.revision,
     hydratedFrom: 'draft_api',
     verificationStatus: 'unverified',
-    persistencePolicy: context.moduleName ? 'blocked_until_verified' : 'persistable',
-    updatedAt: updatedAt || new Date().toISOString()
-  })
-  flow.markDraftPersistenceHydrated(updatedAt, response.revision)
-  return true
+    persistencePolicy: 'blocked_until_verified',
+    updatedAt: draftResponseTimestamp(response) ?? new Date().toISOString()
+  }
 }
 
 function restoredDraftMatchesContext(
@@ -4365,13 +3267,10 @@ function restoredDraftMatchesContext(
   draft: ReportingRuntimeDraft,
   context: DraftBootstrapContext
 ): boolean {
-  if (draft.moduleName !== context.moduleName) {
-    return false
-  }
   if (draft.patientExaminationId !== context.patientExaminationId) {
     return false
   }
-  if (draft.payload.patient !== resolvePatientKey(detail, context.patientExaminationId)) {
+  if (draft.payload.patient !== resolvePatientKey(detail)) {
     return false
   }
 
@@ -4387,74 +3286,24 @@ function restoredDraftMatchesContext(
   return true
 }
 
-const pendingBackendDraftDocuments = new Map<
-  number,
-  { draft: ReportDraftBlob; updatedAt: string | null; revision: number }
->()
-
-function restoredDraftMatchesKnowledgeBase(
-  draft: ReportingRuntimeDraft,
-  selectedIdentity: ReportTemplateIdentity,
-  context: DraftBootstrapContext
-): boolean {
-  const identityModuleMatches = optionalValueMatches(
-    draft.templateIdentity?.moduleName,
-    context.moduleName
-  )
-  if (!identityModuleMatches) {
-    return false
-  }
-  const payloadModuleMatches = optionalValueMatches(
-    draft.payload.knowledgeBaseModule,
-    context.moduleName
-  )
-  if (!payloadModuleMatches) {
-    return false
-  }
-
-  const draftVersion = draftKnowledgeBaseVersion(draft)
-  const activeKnowledgeBaseVersion = terminology.activeBundle?.version || null
-  const draftVersionMatches = Boolean(draftVersion) && draftVersion === activeKnowledgeBaseVersion
-  if (!draftVersionMatches) {
-    return false
-  }
-  return optionalValueMatches(selectedIdentity.knowledgeBaseVersion, activeKnowledgeBaseVersion)
-}
-
 function optionalValueMatches(value: string | null | undefined, expected: string | null): boolean {
   return !value || value === expected
 }
 
 function restoredDraftMatchesTemplateRevision(
-  identity: ReportTemplateIdentity | null,
-  selectedIdentity: ReportTemplateIdentity
-): boolean {
-  if (selectedIdentity.templateHash && identity?.templateHash !== selectedIdentity.templateHash) {
-    return false
-  }
-  if (
-    selectedIdentity.templateVersion &&
-    identity?.templateVersion !== selectedIdentity.templateVersion
-  ) {
-    return false
-  }
-  return true
-}
-
-function restoredDraftMatchesActiveTemplate(
-  detail: Record<string, unknown>,
-  draft: ReportingRuntimeDraft,
-  selected: ReportTemplatePayload | null,
+  identity: ReportTemplateIdentity | null | undefined,
+  selectedIdentity: ReportTemplateIdentity,
   context: DraftBootstrapContext
-): selected is ReportTemplatePayload {
-  if (!selected) {
-    return false
-  }
-  const selectedIdentity = selected.identity
-  return (
-    restoredDraftMatchesContext(detail, draft, context) &&
-    restoredDraftMatchesKnowledgeBase(draft, selectedIdentity, context) &&
-    restoredDraftMatchesTemplateRevision(draft.templateIdentity || null, selectedIdentity)
+): boolean {
+  return Boolean(
+    identity &&
+    selectedIdentity.moduleName === context.moduleName &&
+    identity.moduleName === selectedIdentity.moduleName &&
+    selectedIdentity.knowledgeBaseVersion === context.moduleVersion &&
+    identity.knowledgeBaseVersion === selectedIdentity.knowledgeBaseVersion &&
+    selectedIdentity.templateVersion &&
+    identity.templateVersion === selectedIdentity.templateVersion &&
+    identity.templateHash === selectedIdentity.templateHash
   )
 }
 
@@ -4463,106 +3312,93 @@ async function validateRestoredDraftTemplate(
   draft: ReportingRuntimeDraft,
   context: DraftBootstrapContext
 ) {
-  const templates = await fetchRestoredDraftTemplates(detail, context)
+  if (!context.moduleName || !context.moduleVersion) {
+    throw new Error('Der Entwurf kann ohne sein Terminologiepaket nicht geprüft werden.')
+  }
+  const result = await loadExaminationTemplates(detail, context)
   assertBootstrapContextCurrent(context)
+  const templates = [...result.templates]
+  reportingConcepts.value = result.concepts
+  templateAvailability.value = [...result.availability]
+  templateAvailabilityError.value = result.availabilityError
   availableTemplates.value = templates
-  const matchingTemplate = findRestoredDraftTemplate(templates, draft.templateName)
-  const selectedIdentity = matchingTemplate?.identity || emptyTemplateIdentity
-  if (!restoredDraftMatchesActiveTemplate(detail, draft, matchingTemplate, context)) {
-    pendingBackendDraftDocuments.delete(context.patientExaminationId)
+  if (!draft.templateName && draftMatchesBinding(draft, context)) {
+    flow.setTemplateSelection({
+      moduleName: context.moduleName,
+      templateName: null,
+      templateIdentity: null
+    })
+    flow.setRuntimeDraft({
+      ...draft,
+      verificationStatus: 'unverified',
+      persistencePolicy: 'persistable'
+    })
+    return true
+  }
+  const matchingTemplate = templates.find((template) => template.name === draft.templateName)
+  if (
+    !matchingTemplate ||
+    !draftMatchesBinding(draft, context) ||
+    !restoredDraftMatchesTemplateRevision(
+      draft.templateIdentity,
+      matchingTemplate.identity,
+      context
+    )
+  ) {
     flow.setTemplateSelection({ templateName: null, templateIdentity: null })
     flow.setRuntimeDraft({
       ...draft,
       verificationStatus: 'unverified',
       persistencePolicy: 'blocked_until_verified'
     })
-    throw new IncompatibleReportingDraftError(
-      'Der gespeicherte Entwurf gehört zu keiner aktuell veröffentlichten und kompatiblen Berichtsvorlage.'
-    )
+    return false
   }
-  applyVerifiedRestoredDraft(draft, context, matchingTemplate, selectedIdentity)
-  applyPendingBackendDraftDocument(context.patientExaminationId)
-}
-
-function applyVerifiedRestoredDraft(
-  draft: ReportingRuntimeDraft,
-  context: DraftBootstrapContext,
-  matchingTemplate: ReportTemplatePayload,
-  selectedIdentity: ReportTemplateIdentity
-): void {
   flow.setRuntimeDraft({
     ...draft,
     moduleName: context.moduleName,
     templateName: matchingTemplate.name,
-    templateIdentity: selectedIdentity,
+    templateIdentity: matchingTemplate.identity,
     verificationStatus: 'verified',
     persistencePolicy: 'persistable'
   })
   flow.setTemplateSelection({
-    moduleName: selectedIdentity.moduleName || context.moduleName,
+    moduleName: matchingTemplate.identity.moduleName || context.moduleName,
     templateName: matchingTemplate.name,
     templateIdentity: matchingTemplate.identity
   })
-}
-
-async function fetchRestoredDraftTemplates(
-  detail: Record<string, unknown>,
-  context: DraftBootstrapContext
-): Promise<ReportTemplatePayload[]> {
-  const examinationName = extractExaminationName(detail)
-  if (!examinationName || !context.moduleVersion) {
-    return []
-  }
-  const result = await fetchExaminationReportingContext(
-    context.moduleName,
-    context.moduleVersion,
-    examinationName
-  )
-  return result.reportTemplates
-}
-
-function findRestoredDraftTemplate(
-  templates: ReportTemplatePayload[],
-  templateName: string | null
-): ReportTemplatePayload | null {
-  return templateName ? templates.find((template) => template.name === templateName) || null : null
-}
-
-function applyPendingBackendDraftDocument(patientExaminationId: number): void {
-  const backendDraftDocument = pendingBackendDraftDocuments.get(patientExaminationId)
-  if (!backendDraftDocument) {
-    return
-  }
-  flow.applyBackendDraftDocument(backendDraftDocument.draft)
-  flow.markDraftPersistenceHydrated(backendDraftDocument.updatedAt, backendDraftDocument.revision)
-  pendingBackendDraftDocuments.delete(patientExaminationId)
+  return true
 }
 
 async function loadPatientExaminationDraftContext(
-  patientExaminationId: number,
   context: DraftBootstrapContext
 ): Promise<Record<string, unknown>> {
-  const detailResponse = await axiosInstance.get(
-    r(endpoints.examination.patientExaminationDetail(patientExaminationId))
-  )
+  const detail = await readBootstrapDetail(context)
+  const rows = await loadScopedFindings(detail, context)
   assertBootstrapContextCurrent(context)
-  const detail =
-    detailResponse.data && typeof detailResponse.data === 'object'
-      ? (detailResponse.data as Record<string, unknown>)
-      : {}
-
-  assertPatientExaminationKnowledgeBaseCompatibility(detail, context)
-  patientExaminationDetail.value = detail
-  patientExaminationIdentityLoadedId.value = patientExaminationId
-
   flow.setCaseSelection({
     selectedPatientId: extractPatientId(detail) ?? flow.selectedPatientId,
-    selectedExaminationId: extractExaminationId(detail) ?? flow.selectedExaminationId
+    selectedExaminationId: extractExaminationId(detail)
   })
-  flow.setIndications(normalizeReportingIndicationSelections(detail))
-  await loadFindingCatalogForExamination(extractExaminationId(detail) ?? flow.selectedExaminationId)
-  assertBootstrapContextCurrent(context)
+  findingCatalog.value = rows
   return detail
+}
+
+async function loadScopedFindings(detail: Record<string, unknown>, context: DraftBootstrapContext) {
+  await initialExaminations
+  assertBootstrapContextCurrent(context)
+  const examinationId = extractExaminationId(detail)
+  if (!examinationId && extractExaminationName(detail) && context.moduleName) {
+    throw new Error(
+      'Die gespeicherte Untersuchung lässt sich dem Untersuchungskatalog nicht eindeutig zuordnen.'
+    )
+  }
+  return examinationId && context.moduleName && context.moduleVersion
+    ? findingsApi.getExaminationFindings(examinationId, {
+        moduleName: context.moduleName,
+        moduleVersion: context.moduleVersion,
+        patientExaminationId: context.patientExaminationId
+      })
+    : []
 }
 
 function setAnnotationOnlyRuntimeDraft(
@@ -4582,12 +3418,13 @@ function setAnnotationOnlyRuntimeDraft(
     templateName: null,
     templateIdentity: null,
     payload: {
-      patient: resolvePatientKey(detail, patientExaminationId),
+      patient: resolvePatientKey(detail),
       examiners: extractExaminers(detail),
       examination: extractExaminationName(detail),
       knowledgeBaseModule: context.moduleName || null,
       knowledgeBaseVersion: context.moduleVersion || null,
       patientFindings: [],
+      ...examinationInterventions(detail),
       ...(extractDraftDate(detail) ? { date: extractDraftDate(detail) } : {})
     },
     hydratedFrom: 'backend_context',
@@ -4599,90 +3436,175 @@ function setAnnotationOnlyRuntimeDraft(
 }
 
 async function ensureRuntimeDraft(patientExaminationId: number, context: DraftBootstrapContext) {
-  const draftKey = String(patientExaminationId)
-  const existingDraft = Object.prototype.hasOwnProperty.call(
-    flow.runtimeDraftsByPatientExaminationId,
-    draftKey
-  )
-    ? flow.runtimeDraftsByPatientExaminationId[draftKey]
-    : null
+  const existingDraft = flow.runtimeDraftsByPatientExaminationId[String(patientExaminationId)]
+  const dirty =
+    flow.recoveryExaminationId === patientExaminationId || flow.hasUnpersistedDraftChanges
   if (existingDraft) {
-    await activateExistingRuntimeDraft(existingDraft, patientExaminationId, context)
+    if (dirty) flow.recoveryExaminationId = patientExaminationId
+    flow.setRuntimeDraft({
+      ...existingDraft,
+      verificationStatus: 'unverified',
+      persistencePolicy: 'blocked_until_verified'
+    })
+  }
+  const response = await fetchPatientExaminationDraft(patientExaminationId)
+  assertBootstrapContextCurrent(context)
+  if (existingDraft && shouldRestoreLocalDraft(existingDraft, dirty, response, context)) {
+    await activateRestoredDraft(existingDraft, context)
+    if (!dirty) flow.markDraftPersistenceHydrated(null, response.revision)
     return
   }
-
-  const restoredFromDraftApi = await hydrateRuntimeDraftFromDraftApi(patientExaminationId, context)
-  if (restoredFromDraftApi) {
-    await validateHydratedRuntimeDraft(patientExaminationId, context)
+  if (existingDraft) {
+    flow.setTemplateSelection({ templateName: null, templateIdentity: null })
+    resetTemplateDraftPresentation()
+    flow.clearRuntimeDraft(patientExaminationId)
+  }
+  const savedDraft = readServerRuntimeDraft(patientExaminationId, context, response)
+  if (savedDraft) {
+    await activateRestoredDraft(savedDraft, context, response)
     return
   }
+  await createInitialRuntimeDraft(patientExaminationId, context)
+}
 
+function draftMatchesBinding(
+  draft: ReportingRuntimeDraft,
+  binding: ReportingKnowledgeBaseIdentity
+): boolean {
+  return (
+    draft.moduleName === binding.moduleName &&
+    draftKnowledgeBaseVersion(draft) === binding.moduleVersion &&
+    optionalValueMatches(draft.payload.knowledgeBaseVersion, binding.moduleVersion) &&
+    optionalValueMatches(draft.payload.knowledgeBaseModule, binding.moduleName) &&
+    optionalValueMatches(draft.templateIdentity?.moduleName, binding.moduleName)
+  )
+}
+
+function shouldRestoreLocalDraft(
+  draft: ReportingRuntimeDraft,
+  dirty: boolean,
+  server: ReportDraftResponse,
+  context: DraftBootstrapContext
+): boolean {
+  const revision = draft.revision ?? 0
+  const binding = readReportingKnowledgeBaseIdentity(context.detail)
+  const bindingMatches = !binding || draftMatchesBinding(draft, binding)
+  if (dirty && (revision !== server.revision || !bindingMatches)) {
+    throw flow.markDraftRevisionConflict({
+      patientExaminationId: context.patientExaminationId,
+      expectedRevision: revision,
+      currentRevision: server.revision,
+      updatedAt: draftResponseTimestamp(server)
+    })
+  }
+  if (dirty) return true
+  if (server.draft.payload != null || server.revision !== 0 || revision !== 0) return false
+  return bindingMatches
+}
+
+async function createInitialRuntimeDraft(
+  patientExaminationId: number,
+  context: DraftBootstrapContext
+) {
   const option =
     patientExaminationOptions.value.find((entry) => entry.id === patientExaminationId) || null
+  const boundTemplateName = creationTemplateNameFor(patientExaminationId)
   if (!context.moduleName) {
-    const detail = await loadPatientExaminationDraftContext(patientExaminationId, context)
+    if (boundTemplateName) {
+      throw new Error(
+        'Die beim Anlegen gewählte Berichtsvorlage kann ohne aktives Terminologiepaket nicht geladen werden.'
+      )
+    }
+    const detail = await loadPatientExaminationDraftContext(context)
+    flow.setIndications(normalizeReportingIndicationSelections(detail))
     setAnnotationOnlyRuntimeDraft(patientExaminationId, detail, context)
     return
   }
-  await bootstrapRuntimeDraft(patientExaminationId, option, context)
+  if (boundTemplateName) {
+    await bootstrapCreatedExaminationDraft(patientExaminationId, option, context, boundTemplateName)
+  } else {
+    await bootstrapRuntimeDraft(patientExaminationId, option, context)
+  }
   flow.markDraftPersistenceHydrated(null)
 }
 
-async function activateExistingRuntimeDraft(
-  existingDraft: ReportingRuntimeDraft,
-  patientExaminationId: number,
-  context: DraftBootstrapContext
-): Promise<void> {
-  const annotationOnly = !context.moduleName && !existingDraft.templateName
-  flow.setRuntimeDraft({
-    ...existingDraft,
-    verificationStatus: 'unverified',
-    persistencePolicy: annotationOnly ? 'persistable' : 'blocked_until_verified'
-  })
-  const detail = await loadPatientExaminationDraftContext(patientExaminationId, context)
-  if (!context.moduleName) {
-    clearInactiveTerminologySelection()
-    return
-  }
-  await validateRestoredDraftTemplate(detail, existingDraft, context)
+function creationTemplateNameFor(patientExaminationId: number): string | null {
+  return creationTemplateBinding?.patientExaminationId === patientExaminationId
+    ? creationTemplateBinding.templateName
+    : null
 }
 
-async function validateHydratedRuntimeDraft(
+async function bootstrapCreatedExaminationDraft(
   patientExaminationId: number,
-  context: DraftBootstrapContext
+  option: PatientExaminationOption | null,
+  context: DraftBootstrapContext,
+  templateName: string
 ): Promise<void> {
-  const detail = await loadPatientExaminationDraftContext(patientExaminationId, context)
-  const restoredDraft = flow.currentRuntimeDraft
-  if (!context.moduleName) {
-    clearInactiveTerminologySelection()
-    return
+  if (flow.selectedTemplateName !== templateName) {
+    flow.setTemplateSelection({ templateName, templateIdentity: null })
   }
-  if (restoredDraft) {
-    await validateRestoredDraftTemplate(detail, restoredDraft, context)
+  await bootstrapRuntimeDraft(patientExaminationId, option, context, false)
+  creationTemplateBinding = null
+}
+
+async function activateRestoredDraft(
+  draft: ReportingRuntimeDraft,
+  context: DraftBootstrapContext,
+  server?: ReportDraftResponse
+): Promise<void> {
+  const detail = await loadPatientExaminationDraftContext(context)
+  // Older clients used this examination-scoped key when patient_data was overlooked.
+  if (
+    draft.patientExaminationId === context.patientExaminationId &&
+    draft.payload.patient === `patient_examination_${String(context.patientExaminationId)}`
+  ) {
+    draft = {
+      ...draft,
+      payload: {
+        ...draft.payload,
+        patient: resolvePatientKey(detail)
+      }
+    }
   }
+  if (!restoredDraftMatchesContext(detail, draft, context)) {
+    throw new Error('Der gespeicherte Entwurf gehört nicht zur aktuellen Patientenuntersuchung.')
+  }
+  let compatible = true
+  if (!context.moduleName && !draft.moduleName && !draft.templateName) {
+    flow.setRuntimeDraft({
+      ...draft,
+      verificationStatus: 'unverified',
+      persistencePolicy: 'persistable'
+    })
+  } else {
+    compatible = await validateRestoredDraftTemplate(detail, draft, context)
+  }
+  assertBootstrapContextCurrent(context)
+  if (server) {
+    if (!server.draft.indications)
+      flow.setIndications(normalizeReportingIndicationSelections(detail))
+    flow.applyBackendDraftDocument(server.draft)
+    flow.markDraftPersistenceHydrated(draftResponseTimestamp(server), server.revision)
+  }
+  readOnlyRestoredDraftId.value = compatible ? null : context.patientExaminationId
 }
 
 async function hydrateDraftForRoutePatientExamination(patientExaminationId: number) {
   if (patientExaminationId !== activePatientExaminationId.value) {
     return
   }
-  const requestedKey = `${String(patientExaminationId)}:${activeBundleIdentityKey.value || 'loading'}`
-
-  if (draftBootstrapInFlight.value?.key === requestedKey) {
-    await draftBootstrapInFlight.value.promise
-    return
+  if (draftBootstrapInFlight.value?.patientExaminationId === patientExaminationId) {
+    return draftBootstrapInFlight.value.promise
   }
 
-  const option = findPatientExaminationOption(patientExaminationId)
-  if (patientExaminationId !== activePatientExaminationId.value) {
-    return
-  }
-  reconcilePatientExaminationContext(patientExaminationId, option)
-
+  reconcilePatientExaminationContext(
+    patientExaminationId,
+    findPatientExaminationOption(patientExaminationId)
+  )
   const generation = ++draftBootstrapGeneration
-  const task = runDraftHydration(patientExaminationId, requestedKey, generation)
+  const task = runDraftHydration(patientExaminationId, generation)
 
-  draftBootstrapInFlight.value = { key: requestedKey, promise: task }
+  draftBootstrapInFlight.value = { patientExaminationId, promise: task }
   await task
 }
 
@@ -4708,9 +3630,19 @@ function reconcilePatientExaminationContext(
   flow.setPatientExaminationContext({
     patientExaminationId,
     selectedPatientId,
-    selectedExaminationId,
-    preserveTemplateSelection: true
+    selectedExaminationId
   })
+}
+
+async function reloadConflictedDraft() {
+  const id = activePatientExaminationId.value
+  if (
+    id &&
+    window.confirm('Lokale Änderungen verwerfen und den Serverstand laden?') &&
+    flow.discardConflictedLocalDraft()
+  ) {
+    await hydrateDraftForRoutePatientExamination(id)
+  }
 }
 
 function reportDraftHydrationError(
@@ -4750,19 +3682,16 @@ function reportDraftHydrationError(
   )
 }
 
-async function runDraftHydration(
-  patientExaminationId: number,
-  requestedKey: string,
-  generation: number
-): Promise<void> {
+async function runDraftHydration(patientExaminationId: number, generation: number): Promise<void> {
   draftBootstrapError.value = null
   supersededEvaluationNotice.value = null
   let context: DraftBootstrapContext | null = null
   try {
     await ensureTerminologyBundlesLoaded()
     if (generation !== draftBootstrapGeneration) return
-    await selectPersistedExaminationBundle(patientExaminationId, generation)
     context = { ...createDraftBootstrapContext(patientExaminationId), generation }
+    const detail = await selectPersistedExaminationBundle(patientExaminationId, generation)
+    context = { ...createDraftBootstrapContext(patientExaminationId), detail, generation }
     if (generation !== draftBootstrapGeneration) {
       reportSupersededEvaluation(context, 'terminology-load-completed-after-context-change')
       return
@@ -4772,8 +3701,7 @@ async function runDraftHydration(
   } catch (error: unknown) {
     reportDraftHydrationError(error, context, generation)
   } finally {
-    const currentRequest = draftBootstrapInFlight.value?.key === requestedKey
-    if (currentRequest && generation === draftBootstrapGeneration) {
+    if (generation === draftBootstrapGeneration) {
       draftBootstrapInFlight.value = null
     }
   }
@@ -4782,22 +3710,20 @@ async function runDraftHydration(
 async function selectPersistedExaminationBundle(
   patientExaminationId: number,
   generation: number
-): Promise<void> {
-  const detail =
-    patientExaminationIdentityLoadedId.value === patientExaminationId
-      ? patientExaminationDetail.value
-      : readRecord(
-          (
-            await axiosInstance.get(
-              r(endpoints.examination.patientExaminationDetail(patientExaminationId))
-            )
-          ).data
-        )
+): Promise<Record<string, unknown>> {
+  const response = await axiosInstance.get(
+    r(endpoints.examination.patientExaminationDetail(patientExaminationId))
+  )
+  const detail = readRecord(response.data)
   if (
     generation !== draftBootstrapGeneration ||
     patientExaminationId !== activePatientExaminationId.value
   )
-    return
+    throw new SupersededReportingContextError()
+  const option = normalizePatientExaminationOption(detail)
+  if (option && option.patientId === flow.selectedPatientId) upsertPatientExaminationOption(option)
+  patientExaminationDetail.value = detail
+  patientExaminationIdentityLoadedId.value = patientExaminationId
   const identity = readReportingKnowledgeBaseIdentity(detail)
   if (
     identity &&
@@ -4807,7 +3733,13 @@ async function selectPersistedExaminationBundle(
       moduleName: identity.moduleName,
       version: identity.moduleVersion
     })
+    // This hydration already owns the newly selected examination binding.
+    lastReconciledBundleIdentity = terminology.bundleKey({
+      moduleName: identity.moduleName,
+      version: identity.moduleVersion
+    })
   }
+  return detail
 }
 
 function isCurrentMediaPreloadRequest(
@@ -4828,17 +3760,6 @@ function isCurrentMediaPreloadRequest(
 
 function applyMediaPreload(payload: Awaited<ReturnType<typeof fetchPatientTimelineLatest>>): void {
   flow.setMediaPreload(payload)
-  selectedVideoArtifactKind.value =
-    preferredArtifactKind(payload.latestVideo?.streamOptions || []) ?? 'processed'
-  if (flow.reportFrameSelectionStatus !== 'idle') {
-    return
-  }
-  const preview = payload.latestFrames.at(0)
-  if (preview) {
-    void selectFrameStream(preview, false)
-  } else {
-    framePreview.clear()
-  }
 }
 
 function mediaPreloadErrorMessage(error: unknown): string {
@@ -4929,12 +3850,12 @@ async function refreshMediaPreload() {
   }
 }
 
-async function handleReportImportCompleted(): Promise<void> {
-  await refreshMediaPreload()
-}
-
 function isActive(path: string): boolean {
   return route.path === path
+}
+
+function isNavItemActive(item: WorkflowItem): boolean {
+  return item.activePrefix ? route.path.startsWith(item.activePrefix) : isActive(item.to)
 }
 
 function workflowTarget(path: string) {
@@ -4952,11 +3873,7 @@ function workflowTarget(path: string) {
   }
 }
 
-function isStepDisabled(item: {
-  requiresCase?: boolean
-  requiresPatientExamination?: boolean
-  requiresVerifiedTemplate?: boolean
-}) {
+function isStepDisabled(item: WorkflowItem) {
   return Boolean(
     (item.requiresCase && (!flow.caseId || !flow.selectedPatientId)) ||
     (item.requiresPatientExamination && !flow.patientExaminationId) ||
@@ -4964,22 +3881,14 @@ function isStepDisabled(item: {
   )
 }
 
-function stepStatusLabel(item: {
-  label: string
-  to: string
-  requiresCase?: boolean
-  requiresPatientExamination?: boolean
-  requiresVerifiedTemplate?: boolean
-}) {
-  if (isActive(item.to)) {
-    return 'Aktuell'
-  }
+function stepStatusLabel(item: WorkflowItem) {
   if (isStepDisabled({ ...item, requiresVerifiedTemplate: false })) {
     return 'Fall wählen'
   }
   if (item.requiresVerifiedTemplate && !hasVerifiedTemplateContext.value) {
     return 'Verifizierte Vorlage erforderlich'
   }
+  if (isNavItemActive(item)) return 'Aktuell'
   if (item.label === 'Befunde' && !terminology.activeBundle) {
     return 'Ohne Terminologie verfügbar'
   }
@@ -4988,6 +3897,29 @@ function stepStatusLabel(item: {
   }
   return 'Verfügbar'
 }
+
+watch(
+  activePatientExaminationId,
+  () => {
+    readOnlyRestoredDraftId.value = null
+    templateOverwriteOpen.value = false
+    overwriteTemplate.value = null
+    isTechnicalInspectorOpen.value = false
+    clearTerminologyDerivedViewState()
+    patientExaminationDetail.value = null
+    patientExaminationIdentityLoadedId.value = null
+  },
+  { flush: 'sync' }
+)
+
+watch(
+  () => flow.selectedPatientId,
+  () => {
+    patientWideExaminationOptions.value = []
+    patientOptionsRequestGeneration += 1
+  },
+  { flush: 'sync' }
+)
 
 watch(
   [() => flow.selectedPatientId, activePatientExaminationId, () => readRecord(route.query).case_id],
@@ -5006,7 +3938,7 @@ watch(
         return
       }
     } else {
-      patientExaminationOptions.value = []
+      patientWideExaminationOptions.value = []
       patientExaminationOptionsError.value = null
       caseOptions.value = []
       caseOptionsError.value = null
@@ -5016,10 +3948,6 @@ watch(
     }
 
     if (patientExaminationId) {
-      await ensureCurrentPatientExaminationOption(patientExaminationId)
-      if (!isCurrent()) {
-        return
-      }
       await ensureCaseForPatientExamination(patientExaminationId)
       if (!isCurrent()) {
         return
@@ -5028,15 +3956,6 @@ watch(
     }
   },
   { immediate: true }
-)
-
-watch(
-  () => terminology.selectedMedicalField,
-  async () => {
-    if (flow.selectedPatientId) {
-      await fetchPatientExaminationOptions(flow.selectedPatientId)
-    }
-  }
 )
 
 watch(
@@ -5053,28 +3972,9 @@ watch(
   { immediate: true }
 )
 
-watch(
-  [
-    () => flow.selectedKbModule,
-    () => flow.selectedTemplateName,
-    activeKbModule,
-    activeBundleIdentityKey,
-    () => availableTemplates.value
-  ],
-  () => {
-    selectedReferenceFindingKey.value = null
-    loadTemplateReferenceForSelection()
-  },
-  { immediate: true }
-)
-
-watch(
-  () => flow.selectedExaminationId,
-  async (examinationId) => {
-    await loadFindingCatalogForExamination(examinationId)
-  },
-  { immediate: true }
-)
+watch(templateReference, () => {
+  selectedReferenceFindingKey.value = null
+})
 
 watch(
   [
@@ -5092,7 +3992,7 @@ onMounted(() => {
   void llmReport.loadModels()
   void ensureTerminologyBundlesLoaded()
   void loadReportingLanguages()
-  void Promise.all([patientStore.fetchPatients(), examinationStore.fetchExaminations()])
+  void patientStore.fetchPatients()
 })
 onBeforeUnmount(() => {
   routeContextWatchGeneration += 1
@@ -5102,12 +4002,99 @@ onBeforeUnmount(() => {
   mediaPreloadRequestGeneration += 1
   flow.clearMediaPreload()
 })
-</script>
 
+const draftSummaryLabel = computed(() => {
+  if (
+    !flow.currentRuntimeDraft ||
+    flow.currentRuntimeDraft.patientExaminationId !== activePatientExaminationId.value
+  )
+    return 'Kein Entwurf'
+  if (flow.draftPersistenceStatus === 'conflict') return 'Speicherkonflikt'
+  if (flow.draftPersistenceStatus === 'error') return 'Speichern fehlgeschlagen'
+  if (flow.draftPersistenceStatus === 'saving') return 'Wird gespeichert…'
+  if (flow.hasUnpersistedDraftChanges) return 'Ungespeicherte Änderungen'
+  return flow.draftPersistenceStatus === 'saved'
+    ? 'Gespeichert'
+    : 'Entwurf · noch nicht gespeichert'
+})
+const contextErrors = computed(() => [
+  ...new Set(
+    [
+      patientExaminationOptionsError.value,
+      caseOptionsError.value,
+      patientExaminationCreationError.value,
+      templateSelectionError.value,
+      draftBootstrapError.value,
+      reportLanguagesError.value,
+      flow.mediaPreloadError,
+      flow.draftPersistenceError
+    ].filter((message): message is string => !!message)
+  )
+])
+const blockers = computed(() => {
+  const result = currentValidation.value
+  if (!result || result.ok) return []
+  const validators = [
+    ...result.examinationValidators,
+    ...result.findingsValidators,
+    ...result.classificationValidators,
+    ...result.interventionValidators,
+    ...result.unitValidators
+  ]
+  const messages = [...result.issues, ...validators.flatMap((v) => v.issues)]
+    .filter((i) => i.level === 'error')
+    .map((i) => i.message)
+  return messages.length ? [...new Set(messages)] : ['Pflichtangaben in der Vorlage prüfen.']
+})
+const instanceDetails = computed(() =>
+  activeFindingInstances.value.map((instance) => ({
+    key: instance.localId || instance.finding,
+    text: formatRuntimeFindingInstance(instance)
+  }))
+)
+const showInspector = computed(
+  () =>
+    inBuilder.value &&
+    !!activeReferenceFinding.value &&
+    (route.path === findingsStepTarget.value || !!selectedEvidence.value)
+)
+const { candidates, loading, error, busy, reload, accept, reject } = provideFindingRecommendations(
+  () =>
+    inBuilder.value &&
+    hasVerifiedTemplateContext.value &&
+    activePatientExaminationId.value === flow.patientExaminationId
+)
+const suggestions = computed(() =>
+  candidates.value.flatMap((candidate) => {
+    const row = findingStatusRows.value.find(
+      (item) => item.findingName === candidate.finding && item.templateFinding
+    )
+    return row ? [{ candidate, row }] : []
+  })
+)
+const selectedSuggestionId = ref<string | null>(null)
+const selectedEvidence = computed(
+  () =>
+    suggestions.value.find(({ candidate }) => candidate.id === selectedSuggestionId.value)
+      ?.candidate ?? null
+)
+function inspectSuggestion(candidate: FindingRecommendation, row: FindingStatusRow) {
+  selectedReferenceFindingKey.value = row.normalizedKey
+  selectedSuggestionId.value = candidate.id
+}
+function acceptSuggestion(candidate: FindingRecommendation, row: FindingStatusRow) {
+  if (canAddFindingFromRail(row))
+    void accept(candidate, (localId) => addFindingFromRail(row, localId))
+}
+</script>
 <style scoped>
 .reporting-shell {
   position: relative;
   isolation: isolate;
+}
+
+.reporting-saved-text {
+  white-space: pre-wrap;
 }
 
 .reporting-skip-link {
@@ -5143,16 +4130,8 @@ onBeforeUnmount(() => {
   align-items: start;
 }
 
-.reporting-workspace-grid.has-technical-inspector {
+.reporting-workspace-grid.has-inspector {
   grid-template-columns: minmax(15rem, 18rem) minmax(0, 1fr) minmax(17rem, 22rem);
-}
-
-.reporting-workspace-toolbar {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 0.5rem;
-  justify-content: flex-end;
-  margin-bottom: 0.75rem;
 }
 
 .reporting-left-rail,
@@ -5169,7 +4148,7 @@ onBeforeUnmount(() => {
 
 .reporting-right-rail {
   position: sticky;
-  top: 1rem;
+  top: 6rem;
 }
 
 .reporting-shell .card,
@@ -5181,9 +4160,6 @@ onBeforeUnmount(() => {
 }
 
 .reporting-command-bar {
-  display: grid;
-  grid-template-columns: minmax(22rem, 1.15fr) minmax(20rem, 1fr);
-  gap: 1rem;
   padding: 1rem;
   background: #fff;
 }
@@ -5192,11 +4168,18 @@ onBeforeUnmount(() => {
   min-width: 0;
 }
 
+.context-case-select.has-exam {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0.75rem;
+}
 .reporting-template-control {
-  padding: 0.75rem;
-  border: 1px solid #9bc7ad;
-  border-radius: 8px;
-  background: #f8fafc;
+  flex: 1 1 18rem;
+  min-width: 0;
+}
+.has-exam details[open] {
+  flex-basis: 100%;
 }
 
 .reporting-template-control .form-text {
@@ -5205,8 +4188,7 @@ onBeforeUnmount(() => {
 }
 
 .reporting-secondary-controls {
-  border-top: 1px solid #d9e0ea;
-  padding-top: 0.65rem;
+  padding-block: 0.25rem;
 }
 
 .reporting-secondary-controls .reporting-secondary-toggle {
@@ -5215,10 +4197,6 @@ onBeforeUnmount(() => {
   cursor: pointer;
   font-size: 0.82rem;
   font-weight: 600;
-}
-
-.tracking-label {
-  letter-spacing: 0.08em;
 }
 
 .context-case-select {
@@ -5232,122 +4210,6 @@ onBeforeUnmount(() => {
 .context-case-select .btn {
   flex: 0 0 auto;
   white-space: nowrap;
-}
-
-.context-summary-grid {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(9rem, 1fr));
-  gap: 0.625rem;
-  align-content: start;
-}
-
-.context-details {
-  border-top: 1px solid #d9e0ea;
-  padding-top: 0.65rem;
-}
-
-.context-details .context-details-toggle {
-  width: fit-content;
-  color: #526174;
-  cursor: pointer;
-  font-size: 0.82rem;
-  font-weight: 600;
-}
-
-.context-summary-item,
-.context-tile,
-.media-context-card {
-  min-width: 0;
-  padding: 0.75rem;
-  border: 1px solid #d9e0ea;
-  border-radius: 8px;
-  background: #f8fafc;
-}
-
-.context-summary-item.is-primary {
-  background: #172234;
-  color: #fff;
-  border-color: #172234;
-}
-
-.context-summary-label,
-.context-tile .context-tile-label {
-  display: block;
-  font-size: 0.72rem;
-  text-transform: uppercase;
-  letter-spacing: 0.04em;
-  color: #66768c;
-  margin-bottom: 0.2rem;
-}
-
-.context-summary-item.is-primary .context-summary-label {
-  color: #c9d5e4;
-}
-
-.context-summary-item .context-summary-value,
-.context-tile .context-tile-value {
-  display: block;
-  color: inherit;
-  overflow-wrap: anywhere;
-  line-height: 1.3;
-}
-
-.context-tile {
-  display: flex;
-  min-height: 7rem;
-  flex-direction: column;
-  gap: 0.2rem;
-  background: #fff;
-}
-
-.context-tile .context-tile-description {
-  color: #5c6878;
-  overflow-wrap: anywhere;
-}
-
-.context-quick-grid {
-  display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 0.75rem;
-}
-
-.context-status-pill {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  min-height: 1.75rem;
-  padding: 0.25rem 0.65rem;
-  border-radius: 999px;
-  color: #334155;
-  background: #eef2f7;
-  border: 1px solid #d7dee8;
-  font-size: 0.75rem;
-  font-weight: 700;
-  white-space: nowrap;
-}
-
-.context-status-pill.is-ready {
-  color: #0f5132;
-  background: #d1e7dd;
-  border-color: #badbcc;
-}
-
-.context-status-pill.is-loading {
-  color: #084298;
-  background: #cfe2ff;
-  border-color: #b6d4fe;
-}
-
-.context-status-pill.is-error {
-  color: #842029;
-  background: #f8d7da;
-  border-color: #f5c2c7;
-}
-
-.context-status-pill.is-idle {
-  color: #334155;
-  background: #eef2f7;
-  border-color: #d7dee8;
 }
 
 .reporting-shell .card-header {
@@ -5376,19 +4238,6 @@ onBeforeUnmount(() => {
   line-height: 1.3;
   border-width: 1px;
   border-style: solid;
-}
-
-.workflow-step-index {
-  display: inline-flex;
-  flex: 0 0 1.75rem;
-  width: 1.75rem;
-  height: 1.75rem;
-  align-items: center;
-  justify-content: center;
-  border-radius: 999px;
-  background: rgba(255, 255, 255, 0.8);
-  color: #172234;
-  font-weight: 800;
 }
 
 .workflow-step-copy {
@@ -5426,10 +4275,6 @@ onBeforeUnmount(() => {
   cursor: not-allowed;
 }
 
-.reporting-shell .workflow-step-btn.is-disabled .workflow-step-index {
-  color: #8792a2;
-}
-
 .workflow-step-meta {
   font-size: 0.7rem;
   font-weight: 700;
@@ -5443,246 +4288,6 @@ onBeforeUnmount(() => {
   outline-offset: 1px;
 }
 
-.media-context-card {
-  height: 100%;
-  background: #fff;
-}
-
-.finding-status-list {
-  display: flex;
-  flex-direction: column;
-}
-
-.finding-status-section {
-  border-bottom: 1px solid #e5ebf2;
-}
-
-.finding-status-controls {
-  border-bottom: 1px solid #e5ebf2;
-}
-
-.finding-status-filter-summary {
-  display: flex;
-  min-width: 0;
-  align-items: center;
-  justify-content: space-between;
-  gap: 0.5rem;
-  color: #66768c;
-  font-size: 0.75rem;
-}
-
-.finding-status-list {
-  overflow: auto;
-  max-height: min(60vh, 42rem);
-}
-
-.finding-status-more {
-  border-top: 1px solid #e5ebf2;
-}
-
-.finding-status-section:last-child {
-  border-bottom: 0;
-}
-
-.finding-status-section-title {
-  padding: 0.65rem 0.85rem 0.35rem;
-  color: #66768c;
-  font-size: 0.72rem;
-  font-weight: 800;
-  text-transform: uppercase;
-  letter-spacing: 0.04em;
-}
-
-.finding-status-item {
-  display: flex;
-  align-items: center;
-}
-
-.finding-status-add {
-  flex: 0 0 auto;
-  margin-right: 0.6rem;
-  padding: 0.15rem 0.45rem;
-}
-
-.finding-status-row {
-  flex: 1 1 auto;
-  min-width: 0;
-  display: grid;
-  grid-template-columns: 1.65rem minmax(0, 1fr) auto;
-  gap: 0.55rem;
-  align-items: center;
-  padding: 0.55rem 0.85rem;
-  color: #1f2a37;
-  text-decoration: none;
-  border-left: 3px solid transparent;
-}
-
-.finding-status-row:hover,
-.finding-status-row:focus-visible,
-.finding-status-row.is-selected {
-  background: #f3f7fb;
-  color: #111827;
-}
-
-.finding-status-row.is-complete {
-  border-left-color: #198754;
-}
-
-.finding-status-row.is-warning,
-.finding-status-row.is-missing {
-  border-left-color: #f0ad4e;
-}
-
-.finding-status-icon {
-  display: inline-flex;
-  width: 1.5rem;
-  height: 1.5rem;
-  align-items: center;
-  justify-content: center;
-  border-radius: 999px;
-  color: #4b5565;
-  background: #eef2f7;
-  font-size: 0.75rem;
-}
-
-.finding-status-row.is-complete .finding-status-icon {
-  color: #0f5132;
-  background: #d1e7dd;
-}
-
-.finding-status-row.is-warning .finding-status-icon,
-.finding-status-row.is-missing .finding-status-icon {
-  color: #7a4d00;
-  background: #fff3cd;
-}
-
-.finding-status-copy {
-  display: flex;
-  min-width: 0;
-  flex-direction: column;
-  gap: 0.05rem;
-}
-
-.finding-status-label {
-  display: -webkit-box;
-  overflow: hidden;
-  font-weight: 700;
-  line-height: 1.25;
-  overflow-wrap: anywhere;
-  -webkit-box-orient: vertical;
-  -webkit-line-clamp: 2;
-}
-
-.finding-status-meta,
-.finding-status-count {
-  color: #66768c;
-  font-size: 0.72rem;
-  font-weight: 700;
-  text-transform: uppercase;
-  letter-spacing: 0.04em;
-}
-
-.finding-status-count {
-  min-width: 1.25rem;
-  text-align: right;
-}
-
-.kb-reference-panel {
-  max-height: calc(100vh - 2rem);
-}
-
-.kb-reference-panel .card-body {
-  overflow: auto;
-  max-height: calc(100vh - 6rem);
-}
-
-.kb-focus-block,
-.kb-classification-row,
-.runtime-instance-row,
-.kb-advice-row,
-.kb-suggestion-row {
-  min-width: 0;
-  padding: 0.7rem;
-  border: 1px solid #d9e0ea;
-  border-radius: 8px;
-  background: #f8fafc;
-}
-
-.kb-focus-block .kb-focus-label {
-  display: block;
-  color: #66768c;
-  font-size: 0.72rem;
-  font-weight: 800;
-  text-transform: uppercase;
-  letter-spacing: 0.04em;
-}
-
-.kb-focus-block .kb-focus-value,
-.kb-focus-block .kb-focus-description,
-.kb-classification-row .kb-classification-description,
-.kb-advice-row .kb-advice-description {
-  display: block;
-  overflow-wrap: anywhere;
-}
-
-.kb-reference-group {
-  display: flex;
-  flex-direction: column;
-  gap: 0.55rem;
-  margin-top: 1rem;
-}
-
-.kb-reference-group .kb-reference-heading {
-  margin: 0;
-  color: #172234;
-  font-size: 0.82rem;
-}
-
-.kb-classification-list,
-.runtime-instance-list,
-.kb-advice-list,
-.kb-suggestion-list {
-  display: flex;
-  flex-direction: column;
-  gap: 0.55rem;
-}
-
-.kb-classification-precedence {
-  flex: 0 0 auto;
-  color: #475569;
-  font-size: 0.7rem;
-  font-weight: 800;
-  text-transform: uppercase;
-  letter-spacing: 0.04em;
-}
-
-.kb-classification-precedence.is-required {
-  color: #842029;
-}
-
-.runtime-instance-row,
-.kb-suggestion-row {
-  color: #334155;
-  font-size: 0.82rem;
-  line-height: 1.35;
-}
-
-.kb-advice-row {
-  border-left: 3px solid #f0ad4e;
-}
-
-.kb-advice-row.is-ok {
-  border-left-color: #198754;
-}
-
-.kb-advice-kind {
-  color: #66768c;
-  font-size: 0.7rem;
-  font-weight: 800;
-  text-transform: uppercase;
-  letter-spacing: 0.04em;
-}
-
 @media (min-width: 992px) {
   .reporting-setting-field {
     flex: 1 1 16rem;
@@ -5691,29 +4296,17 @@ onBeforeUnmount(() => {
 }
 
 @media (max-width: 1199.98px) {
-  .reporting-command-bar {
-    grid-template-columns: 1fr;
-  }
-
   .reporting-workspace-grid {
     grid-template-columns: minmax(14rem, 17rem) minmax(0, 1fr);
   }
 
-  .reporting-workspace-grid.has-technical-inspector {
+  .reporting-workspace-grid.has-inspector {
     grid-template-columns: minmax(14rem, 17rem) minmax(0, 1fr);
   }
 
   .reporting-right-rail {
     grid-column: 1 / -1;
     position: static;
-  }
-
-  .kb-reference-panel {
-    max-height: none;
-  }
-
-  .kb-reference-panel .card-body {
-    max-height: none;
   }
 }
 
@@ -5723,7 +4316,7 @@ onBeforeUnmount(() => {
   }
 
   .reporting-workspace-grid,
-  .reporting-workspace-grid.has-technical-inspector {
+  .reporting-workspace-grid.has-inspector {
     grid-template-columns: 1fr;
   }
 
@@ -5731,17 +4324,9 @@ onBeforeUnmount(() => {
   .workflow-panel {
     position: static;
   }
-
-  .context-quick-grid {
-    grid-template-columns: 1fr;
-  }
 }
 
 @media (max-width: 575.98px) {
-  .reporting-workspace-toolbar .btn {
-    width: 100%;
-  }
-
   .context-case-select .btn {
     width: 100%;
   }

@@ -41,6 +41,7 @@ describe('reportDraftApi', () => {
           selected_report_language: 'de',
           active_report_id: 88,
           report_text_mode: 'manual',
+          report_ai_model: 'clinical',
           rendered_text: 'Klinischer Freitext',
           payload: {}
         },
@@ -67,8 +68,21 @@ describe('reportDraftApi', () => {
       selectedReportLanguage: 'de',
       activeReportId: 88,
       reportTextMode: 'manual',
+      reportAiModel: 'clinical',
       renderedText: 'Klinischer Freitext'
     })
+  })
+
+  it.each([
+    { reportAiModel: 'clinical', reportTextMode: 'generated', renderedText: 'Text' },
+    { reportAiModel: 'clinical', reportTextMode: 'manual', renderedText: ' ' },
+    { reportAiModel: ' ', reportTextMode: 'manual', renderedText: 'Text' },
+    { reportAiModel: 1, reportTextMode: 'manual', renderedText: 'Text' }
+  ])('rejects invalid AI model attribution: %j', async (draft) => {
+    hoisted.axios.get.mockResolvedValue({
+      data: { patientExaminationId: 314, revision: 1, draft }
+    })
+    await expect(fetchPatientExaminationDraft(314)).rejects.toThrow('reportAiModel')
   })
 
   it('normalizes a missing draft to an empty draft', async () => {
@@ -168,6 +182,9 @@ describe('reportDraftApi', () => {
         draft: {
           module_name: 'report_template_examples',
           template_name: 'star_upper_gi_main',
+          reportTextMode: 'manual',
+          reportAiModel: 'clinical',
+          renderedText: 'Klinischer Freitext',
           payload: {
             patient: 'patient_42',
             examiners: ['dr_house'],
@@ -208,6 +225,7 @@ describe('reportDraftApi', () => {
       selectedReportLanguage: 'de',
       activeReportId: 88,
       reportTextMode: 'manual',
+      reportAiModel: 'clinical',
       renderedText: 'Klinischer Freitext',
       payload: {
         patient: 'patient_42',
@@ -241,6 +259,7 @@ describe('reportDraftApi', () => {
         selectedReportLanguage: 'de',
         activeReportId: 88,
         reportTextMode: 'manual',
+        reportAiModel: 'clinical',
         renderedText: 'Klinischer Freitext',
         payload: {
           patient: 'patient_42',

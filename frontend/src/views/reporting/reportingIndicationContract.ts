@@ -1,3 +1,5 @@
+import { toPositiveInteger as positiveInteger } from './reportingShellPresentation'
+import { isInterventionList } from './reportingRuntimeContract'
 import type { ReportingIndicationRow } from '@/stores/reportingFlowStore'
 
 export type ReportingIndicationChoiceOption = {
@@ -9,17 +11,13 @@ export type ReportingIndicationOption = {
   id: number
   label: string
   choices: ReportingIndicationChoiceOption[]
+  interventionNames?: string[]
 }
 
 const isRecord = (value: unknown): value is Record<string, unknown> =>
   value !== null && typeof value === 'object' && !Array.isArray(value)
 
 const asRecord = (value: unknown): Record<string, unknown> => (isRecord(value) ? value : {})
-
-const positiveInteger = (value: unknown): number | null => {
-  const parsed = Number(value)
-  return Number.isSafeInteger(parsed) && parsed > 0 ? parsed : null
-}
 
 const displayLabel = (value: unknown): string | null =>
   typeof value === 'string' && value.trim() ? value.trim() : null
@@ -86,7 +84,9 @@ function choicesFromClassifications(value: unknown): ReportingIndicationChoiceOp
       ...normalizeChoices(classification.classificationChoices),
       ...normalizeChoices(classification.classification_choices)
     ]
-    return nestedChoices.length ? nestedChoices : normalizeChoices(classification)
+    return nestedChoices.length || Array.isArray(classification.choices)
+      ? nestedChoices
+      : normalizeChoices(classification)
   })
 }
 
@@ -105,7 +105,9 @@ function normalizeIndication(value: unknown): ReportingIndicationOption | null {
     ...normalizeChoices(value.indication_choices),
     ...choicesFromClassifications(value.classifications)
   ]
+  const interventions = value.interventionNames
   return {
+    ...(isInterventionList(interventions) ? { interventionNames: interventions } : {}),
     id: indicationId,
     label,
     choices: Array.from(new Map(choices.map((choice) => [choice.id, choice])).values())
@@ -242,58 +244,24 @@ export function normalizeReportingIndicationOptions(
   return Array.from(optionsById.values())
 }
 
-function selectionCandidates(payload: unknown): unknown[] {
-  if (!isRecord(payload)) {
-    return []
-  }
-  const nested = isRecord(payload.examination) ? payload.examination : null
-  return [
-    payload.indications,
-    payload.examination_indications,
-    payload.examinationIndications,
-    nested?.indications,
-    nested?.examination_indications,
-    nested?.examinationIndications
-  ]
-}
-
-function normalizeSelection(entry: unknown): ReportingIndicationRow | null {
-  if (!isRecord(entry)) return null
-  const examinationIndicationId = indicationIdFromRecord(entry)
-  if (examinationIndicationId === null) return null
-  const choice = asRecord(entry.choice)
-  return {
-    examinationIndicationId,
-    indicationChoiceId:
-      positiveInteger(
-        entry.indicationChoiceId ??
-          entry.indication_choice_id ??
-          entry.choiceId ??
-          entry.choice_id ??
-          choice.id
-      ) ?? null
-  }
-}
-
-export function normalizeReportingIndicationSelections(payload: unknown): ReportingIndicationRow[] {
-  const rows: ReportingIndicationRow[] = []
-  for (const candidate of selectionCandidates(payload)) {
-    if (!Array.isArray(candidate)) {
-      continue
-    }
-    for (const entry of candidate) {
-      const row = normalizeSelection(entry)
-      if (row) rows.push(row)
-    }
-  }
-  if (!rows.length) {
+export function normalizeReportingIndicationSelections(
+  payload: Record<string, unknown>
+): ReportingIndicationRow[] {
+  const selections = payload.indications
+  if (selections === undefined || (Array.isArray(selections) && !selections.length)) {
     return [{ examinationIndicationId: null, indicationChoiceId: null }]
   }
-  const uniqueRows = new Map(
-    rows.map((row) => [
-      `${String(row.examinationIndicationId)}:${String(row.indicationChoiceId)}`,
-      row
-    ])
-  )
-  return Array.from(uniqueRows.values())
+  if (!Array.isArray(selections)) throw new Error('Die gespeicherten Indikationen sind ungültig.')
+  return selections.map((entry: unknown) => {
+    const row = asRecord(entry)
+    const examinationIndicationId = positiveInteger(
+      row.examinationIndicationId ?? row.examination_indication_id
+    )
+    const choice = 'indicationChoiceId' in row ? row.indicationChoiceId : row.indication_choice_id
+    const indicationChoiceId = positiveInteger(choice)
+    if (examinationIndicationId === null || (choice !== null && indicationChoiceId === null)) {
+      throw new Error('Die gespeicherte Indikationsauswahl ist ungültig.')
+    }
+    return { examinationIndicationId, indicationChoiceId }
+  })
 }

@@ -98,7 +98,7 @@ export async function checkReportLlmStatus(
 export async function generateLlmReport(
   request: LlmReportRequest,
   signal: AbortSignal
-): Promise<string> {
+): Promise<{ text: string; model: string }> {
   const response = await axiosInstance.post<unknown>(
     r('reporting/llm/generate/'),
     {
@@ -116,17 +116,19 @@ export async function generateLlmReport(
   )
   const data = response.data
   if (
-    !data ||
-    typeof data !== 'object' ||
-    !('text' in data) ||
+    !isRecord(data) ||
     typeof data.text !== 'string' ||
     !data.text.trim() ||
-    !('graphContextId' in data) ||
+    typeof data.model !== 'string' ||
+    !data.model.trim() ||
+    (request.llmModel !== undefined && data.model !== request.llmModel) ||
     data.graphContextId !== request.graph.contextId
   ) {
-    throw new Error('Die LLM-Antwort ist leer oder gehört zu einem anderen Untersuchungskontext.')
+    throw new Error(
+      'Die LLM-Antwort ist unvollständig oder passt nicht zur Untersuchung oder zum Modell.'
+    )
   }
-  return data.text.trim()
+  return { text: data.text.trim(), model: data.model.trim() }
 }
 
 export type ChatMessage = { role: 'user' | 'assistant'; content: string }

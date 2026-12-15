@@ -93,6 +93,7 @@ describe('ReportExportPage', () => {
     hoisted.flow.preferredReportFrame = null
     hoisted.flow.selectedReportFrames = null
     hoisted.flow.reportFrameSelectionStatus = 'idle'
+    hoisted.flow.activeReportId = null
     axiosGet.mockResolvedValue({
       data: [
         {
@@ -129,6 +130,36 @@ describe('ReportExportPage', () => {
         patientTimelineUrl: '/api/media/patients/9/timeline/'
       }
     })
+  })
+
+  it('directs structured Excel export to studies without passing patient context', async () => {
+    const wrapper = mount(ReportExportPage, { global: { stubs: { RouterLink: true } } })
+    await flushPromises()
+    const note = wrapper.get('[data-testid="study-excel"]')
+    expect(note.get('router-link-stub').attributes('to')).toBe('/studies')
+    expect(note.text()).toContain('Bericht abschließen')
+  })
+
+  it('keeps the report that owns the selected segment evidence when another report is newer', async () => {
+    hoisted.flow.activeReportId = 88
+    axiosGet.mockResolvedValue({
+      data: [
+        { id: 89, status: 'draft', version: 1, updatedAt: '2026-08-05T10:05:00Z' },
+        { id: 88, status: 'draft', version: 3, updatedAt: '2026-08-04T10:05:00Z' }
+      ]
+    })
+    const wrapper = mount(ReportExportPage, { global: { stubs: { RouterLink: true } } })
+    await flushPromises()
+
+    const inputs = wrapper.findAll('input')
+    await inputs[0].setValue('Ada')
+    await inputs[1].setValue('Lovelace')
+    await inputs[2].setValue('1815-12-10')
+    await wrapper.findAll('button')
+      .find((button) => button.text().includes('PDF-Bericht erstellen'))?.trigger('click')
+    await flushPromises()
+
+    expect(makeReport).toHaveBeenCalledWith(expect.objectContaining({ reportId: 88 }))
   })
 
   it.each(['default', 'preferred', 'multiple', 'empty'])(
@@ -298,6 +329,52 @@ describe('ReportExportPage', () => {
     expect(clickedDownloadName).toBe('Befundbericht_88.txt')
     expect(revokeObjectUrl).toHaveBeenCalledWith('blob:report-text')
     expect(wrapper.text()).toContain('Der TXT-Bericht wurde heruntergeladen.')
+  })
+
+  it('downloads the examination FHIR bundle for the routed examination', async () => {
+    const wrapper = mount(ReportExportPage, {
+      global: { stubs: { RouterLink: true } }
+    })
+    await flushPromises()
+    const fhirBlob = new Blob(['{"resourceType":"Bundle"}'], { type: 'application/fhir+json' })
+    axiosGet.mockResolvedValueOnce({ data: fhirBlob })
+
+    await wrapper.get('[data-testid="download-fhir-bundle"]').trigger('click')
+    await flushPromises()
+
+    expect(axiosGet).toHaveBeenLastCalledWith('api/patient-examinations/17/fhir/', {
+      responseType: 'blob',
+      headers: { Accept: 'application/fhir+json, application/json' }
+    })
+    expect(createObjectUrl).toHaveBeenCalledWith(fhirBlob)
+    expect(clickedDownloadName).toBe('untersuchung-17-fhir.json')
+    expect(wrapper.text()).toContain('Das FHIR-Bundle wurde heruntergeladen.')
+  })
+
+  it('shows the server reason from a Blob error body without saving a file', async () => {
+    const wrapper = mount(ReportExportPage, {
+      global: { stubs: { RouterLink: true } }
+    })
+    await flushPromises()
+    axiosGet.mockRejectedValueOnce(
+      Object.assign(new Error('Request failed with status code 422'), {
+        isAxiosError: true,
+        response: {
+          status: 422,
+          data: new Blob([
+            JSON.stringify({ detail: 'Export verletzt den FHIR-Vertrag.' })
+          ])
+        }
+      })
+    )
+
+    await wrapper.get('[data-testid="download-fhir-bundle"]').trigger('click')
+    // The error body is read through FileReader, which settles in a later task.
+    await vi.waitFor(() => {
+      expect(wrapper.text()).toContain('Export verletzt den FHIR-Vertrag.')
+    })
+
+    expect(createObjectUrl).not.toHaveBeenCalled()
   })
 
   it('disables text export when no persisted rendered text exists', async () => {

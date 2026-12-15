@@ -1,0 +1,47 @@
+{
+  "version": "report_condition_v1",
+  "operands": {
+    "eq": "scalar",
+    "ne": "scalar",
+    "gt": "number",
+    "gte": "number",
+    "lt": "number",
+    "lte": "number",
+    "in": "list",
+    "not_in": "list"
+  },
+  "languages": {
+    "de": {
+      "start": "Wenn",
+      "then": "ist, dann verlange",
+      "or": "oder",
+      "and": "und",
+      "comparisons": {
+        "eq": "gleich",
+        "ne": "ungleich",
+        "gt": "größer als",
+        "gte": "größer oder gleich",
+        "lt": "kleiner als",
+        "lte": "kleiner oder gleich",
+        "in": "einer der Werte",
+        "not_in": "keiner der Werte"
+      }
+    },
+    "en": {
+      "start": "If",
+      "then": "then require",
+      "or": "or",
+      "and": "and",
+      "comparisons": {
+        "eq": "is equal to",
+        "ne": "is not equal to",
+        "gt": "is greater than",
+        "gte": "is greater than or equal to",
+        "lt": "is less than",
+        "lte": "is less than or equal to",
+        "in": "is one of",
+        "not_in": "is none of"
+      }
+    }
+  }
+}

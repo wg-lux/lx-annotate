@@ -1,6 +1,7 @@
-import axiosInstance, { dtypesApi } from '@/api/axiosInstance'
+import axiosInstance, { dtypesApi, endoregApi } from '@/api/axiosInstance'
 import {
   normalizeFindingChoice,
+  normalizeFindingTag,
   normalizeFindings,
   normalizeFindingClassification,
   normalizePatientFindingRow,
@@ -282,16 +283,68 @@ export function parseFindingsApiError(error: unknown): FindingsApiError {
   return buildFindingsApiError('unknown', errorMessage, context)
 }
 
+const CATALOG_PAGE_SIZE = 100
+
+function readCatalogPage(data: unknown, offset: number, expectedCount?: number) {
+  if (
+    !isRecord(data) ||
+    data.offset !== offset ||
+    typeof data.count !== 'number' ||
+    !Number.isSafeInteger(data.count) ||
+    data.count < offset ||
+    (expectedCount !== undefined && expectedCount !== data.count)
+  ) {
+    throw new TypeError('Invalid or inconsistent finding catalog page.')
+  }
+  const rows = normalizeFindings(data)
+  if (rows.length !== Math.min(CATALOG_PAGE_SIZE, data.count - offset)) {
+    throw new TypeError('Incomplete finding catalog page.')
+  }
+  return { rows, count: data.count }
+}
+
+async function loadPinnedCatalog(
+  path: string,
+  context: FindingsCatalogContext
+): Promise<Finding[]> {
+  const params = { ...findingsCatalogParams(context), limit: CATALOG_PAGE_SIZE }
+  const findings: Finding[] = []
+  let count: number | undefined
+  do {
+    const offset = findings.length
+    const { data } = await axiosInstance.get<unknown>(path, { params: { ...params, offset } })
+    // Releases predating pagination ignore limit and return the entire array.
+    if (!offset && Array.isArray(data)) return normalizeFindings(data)
+    const page = readCatalogPage(data, offset, count)
+    count = page.count
+    for (const row of page.rows) {
+      if (row.id <= (findings.at(-1)?.id ?? 0)) {
+        throw new TypeError('Finding catalog IDs must increase across pages.')
+      }
+      findings.push(row)
+    }
+  } while (findings.length < count)
+  return findings
+}
+
 export const findingsApi = {
+  async assignTag(findingId: number, name: string) {
+    const response = await axiosInstance.post<unknown>(
+      endoregApi(`findings/${String(findingId)}/tags/`),
+      { name }
+    )
+    return normalizeFindingTag(response.data, 'assignment')
+  },
+
   async getExaminationFindings(
     examinationId: number,
     context?: FindingsCatalogContext
   ): Promise<Finding[]> {
     const validExaminationId = requirePositiveRequestId(examinationId, 'examinationId')
     const path = DTYPES_PATHS.examinationFindings(validExaminationId)
-    const response = context
-      ? await axiosInstance.get<unknown>(path, { params: findingsCatalogParams(context) })
-      : await axiosInstance.get<unknown>(path)
+    if (context) return loadPinnedCatalog(path, context)
+    // Discovery has no pinned identity and must resolve the active catalog only once.
+    const response = await axiosInstance.get<unknown>(path)
     return normalizeFindings(response.data)
   },
 
@@ -333,13 +386,19 @@ export const findingsApi = {
     )
   },
 
-  async listPatientFindings(patientExaminationId: number): Promise<PatientFindingRow[]> {
+  async listPatientFindings(
+    patientExaminationId: number,
+    reportingFields = false
+  ): Promise<PatientFindingRow[]> {
     const validPatientExaminationId = requirePositiveRequestId(
       patientExaminationId,
       'patientExaminationId'
     )
     const response = await axiosInstance.get<unknown>(DTYPES_PATHS.patientFindings, {
-      params: { patient_examination: validPatientExaminationId }
+      params: {
+        patient_examination: validPatientExaminationId,
+        ...(reportingFields ? { reporting_fields: true } : {})
+      }
     })
     return normalizePatientFindingRows(response.data)
   },

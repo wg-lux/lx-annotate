@@ -5,6 +5,7 @@ import CaseExaminationRecordsPage from '../CaseExaminationRecordsPage.vue'
 
 const mocks = vi.hoisted(() => ({
   cases: vi.fn(),
+  reports: vi.fn(),
   list: vi.fn(),
   selections: vi.fn(),
   create: vi.fn(),
@@ -64,6 +65,7 @@ describe('examination alternatives', () => {
         patientLabValues: []
       }
     ])
+    mocks.reports.mockResolvedValue([])
     mocks.list.mockResolvedValue([structuredClone(record)])
     mocks.selections.mockResolvedValue([])
     mocks.create.mockResolvedValue(record)
@@ -85,6 +87,41 @@ describe('examination alternatives', () => {
     })
     const close = wrapper.findAll('button').find((button) => button.text() === 'Fall schließen')
     expect(close?.attributes('disabled')).toBeDefined()
+  })
+
+  it('pins the displayed report version and distinguishes its author and source documents', async () => {
+    mocks.reports.mockResolvedValue([
+      {
+        id: 14,
+        patientExaminationId: 5,
+        title: 'Befund',
+        status: 'final',
+        version: 3,
+        updatedById: 9,
+        authorProfession: 'physician',
+        authorAcademicTitles: ['bsc', 'doctorate'],
+        sourceDocumentIds: [21, 22]
+      }
+    ])
+    const wrapper = mount(CaseExaminationRecordsPage)
+    await flushPromises()
+
+    expect(mocks.reports).toHaveBeenCalledWith(5)
+    await wrapper.get('#revision-report').setValue(14)
+    expect(wrapper.text()).toContain('Autor-ID 9')
+    expect(wrapper.text()).toContain('Selbstauskunft')
+    expect(wrapper.text()).toContain('Doktor')
+    expect(wrapper.text()).toContain('21, 22')
+    await wrapper.get('form').trigger('submit')
+    expect(mocks.create).toHaveBeenCalledWith(
+      5,
+      'Untersuchungsfassung',
+      expect.objectContaining({
+        reportId: 14,
+        reportVersion: 3
+      })
+    )
+    wrapper.unmount()
   })
 
   it('edits a persisted lab value using the expected revision version', async () => {

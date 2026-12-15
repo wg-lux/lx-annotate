@@ -28,9 +28,10 @@ const firstNonEmptyString = (...values: unknown[]): string | null => {
   return null
 }
 
-const toPositiveInteger = (value: unknown): number | null => {
+export const toPositiveInteger = (value: unknown): number | null => {
+  if (typeof value !== 'number' && typeof value !== 'string') return null
   const parsed = Number(value)
-  return Number.isFinite(parsed) && parsed > 0 ? parsed : null
+  return Number.isSafeInteger(parsed) && parsed > 0 ? parsed : null
 }
 
 export const isVideoArtifactKind = (
@@ -141,14 +142,13 @@ const examinationDateLabel = (record: Record<string, unknown>): string => {
   return raw ? new Date(raw).toLocaleDateString('de-DE') : ''
 }
 
-const patientIdFromExamination = (
-  record: Record<string, unknown>,
-  patient: Record<string, unknown>
-): number | null => {
-  const patientData = readRecord(record.patient_data)
-  const camelPatientData = readRecord(record.patientData)
+export function extractPatientId(record: Record<string, unknown>): number | null {
   return toPositiveInteger(
-    patient.id ?? patientData.id ?? camelPatientData.id ?? record.patient_id ?? record.patientId
+    readRecord(record.patientData ?? record.patient_data).id ??
+      readRecord(record.patient).id ??
+      record.patient_id ??
+      record.patientId ??
+      record.patient
   )
 }
 
@@ -177,7 +177,6 @@ export const normalizePatientExaminationOption = (
   }
   const examinationRecord = raw as Record<string, unknown>
   const examination = readRecord(examinationRecord.examination)
-  const patient = readRecord(examinationRecord.patient)
   const patientExaminationId = toPositiveInteger(examinationRecord.id)
   if (patientExaminationId === null) {
     return null
@@ -191,6 +190,8 @@ export const normalizePatientExaminationOption = (
     ) || 'Untersuchung'
   const examinationDisplayName =
     firstNonEmptyString(
+      examinationRecord.examinationNameDe,
+      examinationRecord.examination_name_de,
       examination.nameDe,
       examination.name_de,
       examination.nameEn,
@@ -204,7 +205,7 @@ export const normalizePatientExaminationOption = (
     label: dateLabel ? `${examinationDisplayName} · ${dateLabel}` : examinationDisplayName,
     examinationName,
     examinationDisplayName,
-    patientId: patientIdFromExamination(examinationRecord, patient),
+    patientId: extractPatientId(examinationRecord),
     examinationId: toPositiveInteger(
       examination.id ?? examinationRecord.examination_id ?? examinationRecord.examinationId
     ),

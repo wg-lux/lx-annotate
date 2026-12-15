@@ -56,6 +56,29 @@ describe('reportingFlowStore template draft state', () => {
     })
   })
 
+  it('restores draft attribution from the browser and gives server updates precedence', async () => {
+    const flow = useReportingFlowStore()
+    flow.bindAuthSubject('oidc:user-1')
+    flow.setPatientExaminationContext({ patientExaminationId: PATIENT_EXAMINATION_ID })
+    flow.setRenderedReportText('Entwurf', 'manual', 'clinical')
+    await vi.advanceTimersByTimeAsync(AUTOSAVE_SETTLE_MS)
+    setActivePinia(createPinia())
+    const restored = useReportingFlowStore()
+    restored.bindAuthSubject('oidc:user-1')
+    expect(restored.reportAiModel).toBe('clinical')
+    restored.applyBackendDraftDocument({
+      renderedText: 'Entwurf',
+      reportTextMode: 'manual',
+      reportAiModel: 'updated'
+    })
+    expect(restored.reportAiModel).toBe('updated')
+    restored.applyBackendDraftDocument({ renderedText: 'Neu', reportTextMode: 'manual' })
+    expect(restored.reportAiModel).toBeNull()
+    restored.setRenderedReportText('Entwurf', 'manual', 'clinical')
+    restored.setPatientExaminationContext({ patientExaminationId: OTHER_PATIENT_EXAMINATION_ID })
+    expect(restored.reportAiModel).toBeNull()
+  })
+
   it('persists intervention changes per finding instance without duplicates', async () => {
     const flow = useReportingFlowStore()
     flow.bindAuthSubject('oidc:user-1')
@@ -126,6 +149,31 @@ describe('reportingFlowStore template draft state', () => {
     expect(interventions).toHaveLength(2)
     expect(interventions?.[0]).toEqual(original)
     expect(interventions?.[1].localId).not.toBe(original?.localId)
+  })
+
+  it('retains recovered edits and prevents navigation autosave until the server revision is checked', async () => {
+    sessionStorage.setItem('reportingFlowState.v2', JSON.stringify({
+      ownerSub: 'oidc:user-1', expiresAt: Date.now() + 60_000,
+      state: {
+        patientExaminationId: PATIENT_EXAMINATION_ID, pendingLocalEdits: true,
+        renderedReportText: 'Ungespeicherte Notiz',
+        runtimeDraftsByPatientExaminationId: {
+          [PATIENT_EXAMINATION_ID]: {
+            draftId: 'cached', patientExaminationId: PATIENT_EXAMINATION_ID,
+            moduleName: '', templateName: null, revision: 2, persistencePolicy: 'persistable',
+            hydratedFrom: 'draft_api', updatedAt: '2026-03-19T14:00:00.000Z',
+            payload: { patient: 'patient_7', examiners: [], examination: 'colonoscopy', patientFindings: [] }
+          }
+        }
+      }
+    }))
+    const flow = useReportingFlowStore()
+    flow.bindAuthSubject('oidc:user-1')
+    expect(flow.hasUnpersistedDraftChanges).toBe(true)
+    await expect(flow.flushDraftAutosave()).rejects.toThrow('Serverstand')
+    await vi.advanceTimersByTimeAsync(2000)
+    expect(hoisted.reportDraftApi.savePatientExaminationDraft).not.toHaveBeenCalled()
+    expect(flow.renderedReportText).toBe('Ungespeicherte Notiz')
   })
 
   it('does not invent a knowledge-base module before terminology is active', () => {
@@ -305,7 +353,10 @@ describe('reportingFlowStore template draft state', () => {
       updatedAt: '2026-03-19T13:55:00.000Z'
     })
     flow.markDraftPersistenceHydrated('2026-03-19T14:00:00.000Z', 5)
-    flow.addFinding({ findingName: 'colon_polyp' })
+    const localId = 'c7189748-1128-46e7-917e-359dcf4ea185'
+    expect(flow.addFinding({ findingName: 'colon_polyp', localId })).toBe(localId)
+    expect(flow.addFinding({ findingName: 'colon_polyp', localId })).toBeNull()
+    expect(flow.currentRuntimeDraft?.payload.patientFindings).toHaveLength(1)
 
     await vi.advanceTimersByTimeAsync(AUTOSAVE_SETTLE_MS)
 
@@ -345,7 +396,7 @@ describe('reportingFlowStore template draft state', () => {
     })
     flow.setReportLanguage('en')
     flow.setActiveReportId(ACTIVE_REPORT_ID)
-    flow.setRenderedReportText('Klinischer Freitext', 'manual')
+    flow.setRenderedReportText('Klinischer Freitext', 'manual', 'clinical')
 
     expect(flow.hasUnpersistedDraftChanges).toBe(true)
     await vi.advanceTimersByTimeAsync(AUTOSAVE_SETTLE_MS)
@@ -368,6 +419,7 @@ describe('reportingFlowStore template draft state', () => {
         selectedReportLanguage: 'en',
         activeReportId: ACTIVE_REPORT_ID,
         reportTextMode: 'manual',
+        reportAiModel: 'clinical',
         renderedText: 'Klinischer Freitext'
       })
     )
@@ -442,8 +494,8 @@ describe('reportingFlowStore template draft state', () => {
     flow.addFinding({ findingName: 'colon_adenoma' })
     await flow.persistCurrentRuntimeDraft()
 
-    expect(flow.currentRuntimeDraft?.persistencePolicy).toBe('persistable')
-    expect(hoisted.reportDraftApi.savePatientExaminationDraft).toHaveBeenCalledTimes(1)
+    expect(flow.currentRuntimeDraft?.persistencePolicy).toBe('blocked_until_verified')
+    expect(hoisted.reportDraftApi.savePatientExaminationDraft).not.toHaveBeenCalled()
   })
 
   it('blocks a cached draft from autosave until the new context verifies it', async () => {
@@ -529,6 +581,63 @@ describe('reportingFlowStore template draft state', () => {
     expect(flow.hasUnpersistedDraftChanges).toBe(false)
     expect(flow.draftPersistenceStatus).toBe('saved')
   })
+
+  it.each(['success', 'conflict', 'network error'] as const)(
+    'ignores a late %s after reopening an examination with a newer server revision',
+    async (outcome) => {
+      const api = hoisted.reportDraftApi.savePatientExaminationDraft
+      const oldRequest = deferred<Awaited<ReturnType<SavePatientExaminationDraft>>>()
+      const newRequest = deferred<Awaited<ReturnType<SavePatientExaminationDraft>>>()
+      api.mockReturnValueOnce(oldRequest.promise).mockReturnValueOnce(newRequest.promise)
+      const flow = useReportingFlowStore()
+      const draft = {
+        patientExaminationId: PATIENT_EXAMINATION_ID,
+        draftId: 'draft_42',
+        moduleName: 'report_template_examples',
+        templateName: null,
+        hydratedFrom: 'draft_api' as const,
+        updatedAt: '2026-03-19T14:00:00Z',
+        payload: { patient: 'patient_7', examination: 'colonoscopy', examiners: [], patientFindings: [] }
+      }
+      flow.setPatientExaminationContext(draft)
+      flow.setRuntimeDraft({ ...draft, revision: 3 })
+      flow.markDraftPersistenceHydrated(draft.updatedAt, 3)
+      flow.setRenderedReportText('Earlier edit', 'manual')
+      const first = flow.flushDraftAutosave()
+
+      flow.setPatientExaminationContext({ patientExaminationId: OTHER_PATIENT_EXAMINATION_ID })
+      flow.setPatientExaminationContext(draft)
+      flow.setRuntimeDraft({ ...draft, revision: 8, persistencePolicy: 'persistable' })
+      flow.markDraftPersistenceHydrated(draft.updatedAt, 8)
+      flow.setRenderedReportText('Current edit', 'manual')
+      const second = flow.flushDraftAutosave()
+      expect(api.mock.calls.map(([request]) => request.expectedRevision)).toEqual([3, 8])
+
+      if (outcome === 'success') {
+        oldRequest.resolve({ patientExaminationId: PATIENT_EXAMINATION_ID, revision: 4, draft: {} })
+        await first
+      } else {
+        const failure = outcome === 'conflict'
+          ? { response: { status: 409, data: { current_revision: 7 } } }
+          : new Error('Request interrupted')
+        oldRequest.reject(failure)
+        await expect(first).rejects.toBe(failure)
+      }
+      expect(flow.currentRuntimeDraft?.revision).toBe(8)
+      expect(flow.draftPersistenceStatus).toBe('saving')
+      expect(flow.draftPersistenceError).toBeNull()
+      expect(flow.draftConflict).toBeNull()
+      expect(flow.renderedReportText).toBe('Current edit')
+
+      newRequest.resolve({ patientExaminationId: PATIENT_EXAMINATION_ID, revision: 9, draft: {} })
+      await second
+      await vi.advanceTimersByTimeAsync(AUTOSAVE_SETTLE_MS)
+      expect(flow.currentRuntimeDraft?.revision).toBe(9)
+      expect(flow.hasUnpersistedDraftChanges).toBe(false)
+      expect(flow.draftPersistenceStatus).toBe('saved')
+      expect(api).toHaveBeenCalledTimes(2)
+    }
+  )
 
   it('flushes pending autosave immediately when navigation requires a sync', async () => {
     const flow = useReportingFlowStore()

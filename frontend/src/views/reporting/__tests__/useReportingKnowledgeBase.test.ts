@@ -32,7 +32,7 @@ describe('useReportingKnowledgeBase', () => {
     hoisted.terminology.activeBundle = null
   })
 
-  it('pins catalog resolution to the runtime payload before all other identities', () => {
+  it('pins catalog resolution to the persisted examination even with a stale runtime draft', () => {
     // Arrange
     hoisted.flow.currentRuntimeDraft = {
       payload: {
@@ -44,7 +44,7 @@ describe('useReportingKnowledgeBase', () => {
         knowledgeBaseVersion: '3.0.0'
       }
     }
-    hoisted.terminology.activeBundle = { moduleName: 'runtime_module', version: '4.0.0' }
+    hoisted.terminology.activeBundle = { moduleName: 'detail_module', version: '2.0.0' }
     const detail = ref({
       knowledgeBaseModule: 'detail_module',
       knowledgeBaseVersion: '2.0.0'
@@ -55,24 +55,24 @@ describe('useReportingKnowledgeBase', () => {
 
     // Assert
     expect(reportingKnowledgeBase.pinnedIdentity.value).toEqual({
-      moduleName: 'runtime_module',
-      moduleVersion: '4.0.0'
+      moduleName: 'detail_module',
+      moduleVersion: '2.0.0'
     })
     expect(reportingKnowledgeBase.getCatalogContext()).toEqual({
-      moduleName: 'runtime_module',
-      moduleVersion: '4.0.0',
+      moduleName: 'detail_module',
+      moduleVersion: '2.0.0',
       patientExaminationId: 314
     })
   })
 
-  it('falls back from payload to template identity and then reactive detail identity', () => {
+  it('uses a draft template in nested editors that have no examination detail', () => {
     // Arrange
     hoisted.flow.currentRuntimeDraft = {
       payload: {},
       templateIdentity: { moduleName: 'template_module', knowledgeBaseVersion: '3.0.0' }
     }
     const detail = ref({ knowledge_base_module: 'detail_module', knowledge_base_version: '2.0.0' })
-    const reportingKnowledgeBase = useReportingKnowledgeBase(detail)
+    const reportingKnowledgeBase = useReportingKnowledgeBase()
 
     // Act
     const fromTemplate = reportingKnowledgeBase.pinnedIdentity.value

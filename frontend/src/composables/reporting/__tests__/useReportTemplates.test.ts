@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { nextTick, ref } from 'vue'
 
 import { useReportTemplates } from '@/composables/reporting/useReportTemplates'
 
@@ -267,5 +268,47 @@ describe('useReportTemplates', () => {
     expect(catalog.validatorDescriptors.value).toHaveLength(2)
     expect(catalog.validatorDescriptors.value[0].relatedSections).toEqual(['examination_baseline'])
     expect(catalog.validatorDescriptors.value[1].relatedSections).toEqual(['examination_baseline'])
+  })
+
+  it('follows an owner-controlled template without ever clearing or replacing it', async () => {
+    const template = (name: string) => ({
+      name,
+      examination: 'colonoscopy',
+      knowledgeBaseModule: 'coloreg',
+      knowledgeBaseVersion: '1.0.0',
+      reportSections: [],
+      validators: { examinationValidators: [], findingsValidators: [] }
+    })
+    apiMocks.get.mockResolvedValue({ data: [template('colon_main'), template('colon_short')] })
+    const owner = ref<string | null>('colon_main')
+    const catalog = useReportTemplates({
+      initialModuleName: 'coloreg',
+      initialModuleVersion: '1.0.0',
+      templateName: owner
+    })
+
+    await catalog.fetchTemplatesByExamination('colonoscopy')
+    expect(catalog.selectedTemplate.value?.name).toBe('colon_main')
+
+    // A terminology/context reload must not drop the owner's selection.
+    catalog.setModuleName('coloreg', '1.1.0')
+    expect(catalog.selectedTemplateName.value).toBe('colon_main')
+    expect(catalog.selectedTemplate.value).toBeNull()
+    catalog.applyTemplateOptions([])
+    expect(catalog.selectedTemplateName.value).toBe('colon_main')
+
+    await expect(catalog.selectTemplateByName('colon_short')).rejects.toThrow(
+      'im Reporting-Kontext festgelegt'
+    )
+    expect(catalog.selectedTemplateName.value).toBe('colon_main')
+
+    catalog.applyTemplateOptions([
+      template('colon_main'),
+      template('colon_short')
+    ] as unknown as Parameters<typeof catalog.applyTemplateOptions>[0])
+    owner.value = 'colon_short'
+    await nextTick()
+    expect(catalog.selectedTemplateName.value).toBe('colon_short')
+    expect(catalog.selectedTemplate.value?.name).toBe('colon_short')
   })
 })

@@ -1,7 +1,8 @@
-import { flushPromises, mount } from '@vue/test-utils'
+import { flushPromises, mount, RouterLinkStub } from '@vue/test-utils'
 import { beforeEach, afterEach, describe, expect, it, vi } from 'vitest'
 import { computed, reactive, ref } from 'vue'
 
+import { classificationReviewKey } from '../useFindingRecommendations'
 import FindingsCapturePage from '../FindingsCapturePage.vue'
 import { reportTemplateSelectionContextKey } from '../reportTemplateSelectionContext'
 import type {
@@ -44,6 +45,7 @@ const hoisted = vi.hoisted(() => {
     findingSelectorsRef: new FixtureRef<ReturnType<typeof buildFindingSelectors>>(
       'finding selectors'
     ),
+    catalog: vi.fn(),
     validateRuntime: vi.fn(),
     selectTemplate: vi.fn().mockResolvedValue(undefined),
     fetchExaminationReportingContext: vi.fn(),
@@ -65,6 +67,13 @@ const hoisted = vi.hoisted(() => {
     }
   }
 })
+
+vi.mock('@/api/axiosInstance', () => ({
+  default: { get: hoisted.catalog },
+  dtypesApi: (path: string) => path,
+  endoregApi: (path: string) => path,
+  r: (path: string) => path
+}))
 
 vi.mock('@/stores/reportingFlowStore', () => ({
   useReportingFlowStore: () => hoisted.flowRef.current
@@ -251,6 +260,9 @@ function buildFlowStore() {
       flow.lastTemplateValidation = result
     }),
     persistCurrentRuntimeDraft: vi.fn().mockResolvedValue(undefined),
+    setPatientInterventions(names: string[]) {
+      Object.assign(flow.currentRuntimeDraft.payload, { patientInterventions: names })
+    },
     setFindingIntervention: vi.fn(),
     addFinding: vi.fn(({ findingName }: { findingName: string }) => {
       const localId: string = `finding_${String(flow.currentRuntimeDraft.payload.patientFindings.length + 1)}`
@@ -374,15 +386,23 @@ function buildFindingSelectors() {
   }
 }
 
-function mountPage() {
+function mountPage(attachTo?: HTMLElement, review?: ReturnType<typeof vi.fn>) {
   return mount(FindingsCapturePage, {
+    attachTo,
     global: {
       provide: {
+        ...(review ? { [classificationReviewKey as symbol]: {
+          suggestions: (id: string, _finding: string, name: string) =>
+            id === 'finding_1' && name === 'size_mm' ? ['size_mm', 'unknown'] : [],
+          busy: ref(false),
+          review
+        } } : {}),
         [reportTemplateSelectionContextKey as symbol]: {
           selectTemplate: hoisted.selectTemplate
         }
       },
       stubs: {
+        RouterLink: RouterLinkStub,
         MedicalBlock: {
           template: '<div><slot /></div>'
         },
@@ -390,8 +410,7 @@ function mountPage() {
           props: ['findingAnchors', 'result'],
           template:
             '<div data-testid="validation-panel-stub">{{ findingAnchors.esophagus_polyp }}</div>'
-        },
-        ReportingMediaPreviewCards: true
+        }
       }
     }
   })
@@ -401,6 +420,7 @@ describe('FindingsCapturePage runtime draft flow', () => {
   beforeEach(() => {
     vi.useFakeTimers()
     vi.clearAllMocks()
+    hoisted.catalog.mockResolvedValue({ data: [] })
     hoisted.templateControls.annotationOnly = false
     hoisted.terminologyStore.activeBundle = {
       moduleName: 'report_template_examples',
@@ -429,6 +449,83 @@ describe('FindingsCapturePage runtime draft flow', () => {
 
   afterEach(() => {
     vi.useRealTimers()
+  })
+
+  it('offers indications and standalone interventions before adding any findings', async () => {
+    hoisted.catalog.mockImplementation((path: string) => Promise.resolve({
+      data: path.endsWith('/interventions/')
+        ? [{ name: 'biopsy', nameDe: 'Biopsie', findings: ['esophagus_polyp'] }]
+        : [{ id: 7, nameDe: 'Vorsorge', interventionNames: ['biopsy'], classifications: [{ id: 2, name: 'reason', choices: [] }] }]
+    }))
+    const wrapper = mountPage()
+    await flushPromises()
+    expect(wrapper.text()).toContain('Vorsorge')
+    expect(wrapper.text()).toContain('Passend zur Indikation')
+    expect(wrapper.text()).not.toContain('reason')
+    await wrapper.get('input[value="biopsy"]').setValue(true)
+    const payload = hoisted.flowRef.current.currentRuntimeDraft.payload
+    expect(payload).toMatchObject({ patientInterventions: ['biopsy'], patientFindings: [] })
+    await wrapper.get('[data-concept-kind="intervention"] button').trigger('click')
+    expect(payload.patientFindings[0]?.finding).toBe('esophagus_polyp')
+    wrapper.unmount()
+  })
+
+  it('reveals off-page evidence and section links without changing the draft', async () => {
+    const payload = hoisted.flowRef.current.currentRuntimeDraft.payload
+    payload.patientFindings = Array.from({ length: 10 }, (_, index) => ({
+      localId: `saved_${String(index)}`,
+      patientFindingId: index + 1,
+      finding: `saved_${String(index)}`,
+      classificationChoices: []
+    }))
+    const before = JSON.stringify(payload)
+    const previous = window.location.href
+    window.history.replaceState(null, '', '#patient-finding-10')
+    const wrapper = mountPage(document.body)
+    try {
+      await flushPromises()
+      expect(document.activeElement?.id).toBe('patient-finding-10')
+      const pager = wrapper.get('nav[aria-label="Befunderfassung"]')
+      expect(pager.text()).toContain('Seite 2 von 2')
+      expect(wrapper.find('#finding-esophagus_polyp').exists()).toBe(false)
+      await pager.get('button').trigger('click')
+      expect(wrapper.find('#finding-esophagus_polyp').exists()).toBe(true)
+      expect(document.activeElement).toBe(pager.element)
+      for (const id of ['finding-saved_9', 'report-section-examination_baseline']) {
+        window.history.replaceState(null, '', '#' + id)
+        window.dispatchEvent(new Event('hashchange'))
+        await flushPromises()
+        expect(document.activeElement?.id).toBe(id)
+      }
+      expect(JSON.stringify(payload)).toBe(before)
+      await pager.findAll('button')[1].trigger('click')
+      payload.patientFindings.splice(1)
+      await flushPromises()
+      expect(wrapper.find('nav[aria-label="Befunderfassung"]').exists()).toBe(false)
+      expect(wrapper.find('#finding-esophagus_polyp').exists()).toBe(true)
+    } finally {
+      wrapper.unmount()
+      window.history.replaceState(null, '', previous)
+    }
+  })
+
+  it('opens video evidence selection for the exact saved finding', async () => {
+    hoisted.flowRef.current.currentRuntimeDraft.payload.patientFindings = [
+      {
+        localId: 'finding_1',
+        patientFindingId: 502,
+        finding: 'esophagus_polyp',
+        classificationChoices: []
+      }
+    ]
+    const wrapper = mountPage()
+    await flushPromises()
+
+    const evidenceLink = wrapper.get('#patient-finding-502').getComponent(RouterLinkStub)
+    expect(evidenceLink.props('to')).toEqual({
+      path: '/reporting/42/frame-selector',
+      query: { finding: 502 }
+    })
   })
 
   it('renders template-driven findings and adds a finding to the local draft', async () => {
@@ -622,7 +719,7 @@ describe('FindingsCapturePage runtime draft flow', () => {
     const wrapper = mountPage()
     await flushPromises()
 
-    const selects = wrapper.findAll('select')
+    const selects = wrapper.findAll('.runtime-finding-instance select')
     expect(selects.length).toBeGreaterThan(0)
 
     await selects[0].setValue('size_mm')
@@ -667,6 +764,11 @@ describe('FindingsCapturePage runtime draft flow', () => {
         ]
       }
     ]
+    hoisted.flowRef.current.currentRuntimeDraft.payload.patientFindings.push({
+      localId: 'finding_2',
+      finding: 'esophagus_polyp',
+      classificationChoices: []
+    })
     const result: ReportTemplateRuntimeValidationResult = {
       templateName: 'star_upper_gi_main',
       ok: false,
@@ -728,6 +830,17 @@ describe('FindingsCapturePage runtime draft flow', () => {
     await flushPromises()
 
     const finding = wrapper.get('#finding-esophagus_polyp')
+    const instances = finding.findAll('.runtime-finding-instance')
+    expect(instances).toHaveLength(2)
+    expect(instances[0].text()).toContain('Oesophagus Polyp 1')
+    expect(instances[1].text()).toContain('Oesophagus Polyp 2')
+    expect(finding.text()).not.toContain('finding_1')
+    const hints = finding.get('details')
+    expect(hints.attributes('open')).toBeUndefined()
+    expect(hints.get('summary').text()).toContain('Prüfhinweise (2)')
+    expect(
+      instances[1].element.compareDocumentPosition(hints.element) & Node.DOCUMENT_POSITION_FOLLOWING
+    ).toBeTruthy()
     expect(finding.text()).toContain('Polyp size must be recorded.')
     expect(finding.text()).toContain('Klassifikation "LST" prüfen.')
     expect(finding.text()).not.toContain('Unrelated finding issue.')
@@ -739,6 +852,9 @@ describe('FindingsCapturePage runtime draft flow', () => {
     ).trigger('click')
     await flushPromises()
     expect(finding.text()).not.toContain('Polyp size must be recorded.')
+    expect(instances[0].get('select').classes()).not.toContain('is-invalid')
+    expect(instances[1].get('select').classes()).toContain('is-invalid')
+    expect(instances[1].text()).toContain('Bitte wählen Sie eine Angabe aus.')
     expect(finding.text()).not.toContain('Klassifikation "LST" prüfen.')
   })
 
@@ -765,6 +881,27 @@ describe('FindingsCapturePage runtime draft flow', () => {
     )
   })
 
+  it('offers only allowed choices and applies one only after an explicit click and confirmation', async () => {
+    const flow = hoisted.flowRef.current
+    flow.currentRuntimeDraft.payload.patientFindings = [
+      { localId: 'finding_1', finding: 'esophagus_polyp', classificationChoices: [] }
+    ]
+    const review = vi.fn<(id: string, finding: string, classification: string, choice: string, apply?: () => void) => void>()
+    const wrapper = mountPage(undefined, review)
+    await flushPromises()
+    const chips = wrapper.findAll('[data-testid="classification-suggestion"]')
+    expect(chips).toHaveLength(1)
+    await chips[0].trigger('click')
+    expect(flow.updateClassificationValue).not.toHaveBeenCalled()
+    expect(review).toHaveBeenCalledWith('finding_1', 'esophagus_polyp', 'size_mm', 'size_mm', expect.any(Function))
+    requireDefined(review.mock.calls[0][4], 'confirmation callback')()
+    await flushPromises()
+    expect(flow.updateClassificationValue).toHaveBeenCalledOnce()
+    expect(wrapper.find('[data-testid="classification-suggestion"]').exists()).toBe(false)
+    await wrapper.findAll('.runtime-finding-instance select')[0].setValue('')
+    expect(review).toHaveBeenLastCalledWith('finding_1', 'esophagus_polyp', 'size_mm', '')
+  })
+
   it('renders and records numeric descriptors supplied by the compiled template', async () => {
     hoisted.flowRef.current.currentRuntimeDraft.payload.patientFindings = [
       {
@@ -777,7 +914,8 @@ describe('FindingsCapturePage runtime draft flow', () => {
     const wrapper = mountPage()
     await flushPromises()
 
-    await wrapper.findAll('select')[0].setValue('size_mm')
+    expect(wrapper.find('[data-concept-kind="descriptor"]').exists()).toBe(false)
+    await wrapper.findAll('.runtime-finding-instance select')[0].setValue('size_mm')
     await flushPromises()
 
     const descriptorInput = wrapper.get('input[type="number"]')
@@ -818,7 +956,7 @@ describe('FindingsCapturePage runtime draft flow', () => {
     const wrapper = mountPage()
     await flushPromises()
 
-    await wrapper.findAll('select')[2].setValue('medication_administration_time_recorded')
+    await wrapper.findAll('.runtime-finding-instance select')[2].setValue('medication_administration_time_recorded')
     await flushPromises()
 
     const descriptorInput = wrapper.get('.runtime-finding-instance input[type="text"]')

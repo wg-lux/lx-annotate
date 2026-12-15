@@ -53,7 +53,9 @@ describe('reporting shell presentation', () => {
     })
     expect(option?.label).toBe('Koloskopie · 3.8.2026')
     expect(option?.label).not.toContain('44')
-    expect(normalizePatientExaminationOption({ id: 0 })).toBeNull()
+    for (const id of [0, true, 1.5, Number.MAX_SAFE_INTEGER + 1]) {
+      expect(normalizePatientExaminationOption({ id })).toBeNull()
+    }
   })
 
   it('recognizes governed gastroenterology examination names', () => {

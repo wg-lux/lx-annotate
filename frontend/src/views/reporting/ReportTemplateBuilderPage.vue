@@ -167,8 +167,11 @@
             >
               <div class="d-flex justify-content-between align-items-center flex-wrap gap-2 mb-2">
                 <div>
-                  <strong>{{ selectedTemplate.name }}</strong>
-                  <div class="small text-muted">{{ selectedTemplate.examination }}</div>
+                  <strong>{{ getReportTemplateDisplayName(selectedTemplate, 'de') }}</strong>
+                  <div class="small text-muted">
+                    {{ conceptLabel(selectedTemplate.examination) }} ·
+                    <code>{{ selectedTemplate.name }}</code>
+                  </div>
                 </div>
                 <span class="badge text-bg-secondary">
                   {{ selectedTemplate.reportSections.length }} Sektion(en)
@@ -181,7 +184,10 @@
                   class="list-group-item px-0"
                 >
                   <div class="d-flex justify-content-between gap-2">
-                    <span>{{ section.position }}. {{ section.name }}</span>
+                    <span
+                      >{{ section.position }}.
+                      {{ getReportTemplateSectionDisplayName(section, 'de') }}</span
+                    >
                     <span class="text-muted">{{ section.findings.length }} Befunde</span>
                   </div>
                 </li>
@@ -483,135 +489,14 @@
       </div>
 
       <div class="col-xl-7">
-        <div class="card shadow-sm h-100">
-          <div class="card-header">
-            <h6 class="mb-0">Ergebnis der Eingabeprüfung</h6>
-          </div>
-          <div class="card-body">
-            <div
-              v-if="!runtimeValidationResult"
-              class="text-muted small"
-            >
-              Noch keine Eingabeprüfung ausgeführt.
-            </div>
-            <template v-else>
-              <div class="d-flex flex-wrap gap-2 align-items-center mb-3">
-                <span
-                  class="badge"
-                  :class="runtimeValidationResult.ok ? 'text-bg-success' : 'text-bg-danger'"
-                >
-                  {{ runtimeValidationResult.ok ? 'Validiert' : 'Fehlgeschlagen' }}
-                </span>
-                <span class="text-muted small">
-                  {{ runtimeValidationResult.evaluatedFindingsCount }} Befund(e) geprüft
-                </span>
-              </div>
-
-              <div
-                v-if="runtimeValidationResult.issues.length"
-                class="mb-3"
-              >
-                <h6 class="text-uppercase text-muted small mb-2">Hinweise</h6>
-                <ul class="list-group list-group-flush small">
-                  <li
-                    v-for="(issue, index) in runtimeValidationResult.issues"
-                    :key="`rt-issue-${index}`"
-                    class="list-group-item px-0"
-                  >
-                    <div class="d-flex justify-content-between gap-2">
-                      <span>{{ issue.message }}</span>
-                      <span
-                        class="badge"
-                        :class="issue.level === 'warning' ? 'text-bg-warning' : 'text-bg-danger'"
-                      >
-                        {{ issue.code }}
-                      </span>
-                    </div>
-                    <div
-                      v-if="issue.validatorName"
-                      class="text-muted"
-                    >
-                      {{
-                        issue.validatorKind === 'template'
-                          ? 'Vorlage'
-                          : issue.validatorKind === 'examination_validator'
-                            ? 'Untersuchungsregel'
-                            : 'Befundregel'
-                      }}: {{ issue.validatorName }}
-                    </div>
-                  </li>
-                </ul>
-              </div>
-
-              <div class="row g-3">
-                <div class="col-md-6">
-                  <h6 class="text-uppercase text-muted small mb-2">Befundregeln</h6>
-                  <div
-                    v-if="!runtimeValidationResult.findingsValidators.length"
-                    class="text-muted small"
-                  >
-                    Keine Befundregeln ausgewertet.
-                  </div>
-                  <div
-                    v-for="validator in runtimeValidationResult.findingsValidators"
-                    :key="validator.name"
-                    class="border rounded p-2 mb-2 small"
-                  >
-                    <div class="d-flex justify-content-between gap-2">
-                      <strong>{{ validator.name }}</strong>
-                      <span
-                        class="badge"
-                        :class="validator.ok ? 'text-bg-success' : 'text-bg-danger'"
-                      >
-                        {{ validator.ok ? 'OK' : 'Fehler' }}
-                      </span>
-                    </div>
-                    <div class="text-muted">
-                      {{ validator.finding }} · {{ validator.operator }} · Treffer
-                      {{ validator.matchedOccurrences }}
-                    </div>
-                    <div
-                      v-if="validator.missingRequiredClassifications.length"
-                      class="text-danger"
-                    >
-                      Fehlende Klassifikationen:
-                      {{ validator.missingRequiredClassifications.join(', ') }}
-                    </div>
-                  </div>
-                </div>
-
-                <div class="col-md-6">
-                  <h6 class="text-uppercase text-muted small mb-2">Untersuchungsregeln</h6>
-                  <div
-                    v-if="!runtimeValidationResult.examinationValidators.length"
-                    class="text-muted small"
-                  >
-                    Keine Untersuchungsregeln ausgewertet.
-                  </div>
-                  <div
-                    v-for="validator in runtimeValidationResult.examinationValidators"
-                    :key="validator.name"
-                    class="border rounded p-2 mb-2 small"
-                  >
-                    <div class="d-flex justify-content-between gap-2">
-                      <strong>{{ validator.name }}</strong>
-                      <span
-                        class="badge"
-                        :class="validator.ok ? 'text-bg-success' : 'text-bg-danger'"
-                      >
-                        {{ validator.ok ? 'OK' : 'Fehler' }}
-                      </span>
-                    </div>
-                    <div class="text-muted">
-                      {{ validator.findingValidatorStatus.length }} Befundabhängigkeiten /
-                      {{ validator.examinationValidatorStatus.length }} Untersuchungsabhängigkeiten
-                    </div>
-                  </div>
-                </div>
-              </div>
-            </template>
-          </div>
-        </div>
+        <ReportTemplateValidationPanel
+          class="h-100"
+          title="Ergebnis der Eingabeprüfung"
+          subtitle="Auswertung der Vorlagenregeln für die eingegebenen Befunde"
+          :loading="runtimeLoading"
+          :result="runtimeValidationResult"
+          :display-labels="conceptDisplayLabels"
+        />
       </div>
     </div>
 
@@ -657,6 +542,7 @@
           v-model:sections="sections"
           :template-name="templateName"
           :examination="examination"
+          :display-labels="conceptDisplayLabels"
         />
 
         <ReportTemplateSectionsEditor
@@ -821,11 +707,13 @@ import { strToU8, zipSync } from 'fflate'
 import { saveDownload } from '@/utils/saveDownload'
 import ReportTemplateSectionsEditor from '@/components/Reporting/ReportTemplateSectionsEditor.vue'
 import ReportTemplateBrandingEditor from '@/components/Reporting/ReportTemplateBrandingEditor.vue'
+import ReportTemplateValidationPanel from '@/components/Reporting/ReportTemplateValidationPanel.vue'
 import {
   fetchReportTemplateByName,
   fetchReportTemplatePreviewByName,
   fetchBuilderReportTemplatesByExamination,
   getReportTemplateDisplayName,
+  getReportTemplateSectionDisplayName,
   validateReportTemplateDefinition,
   validateReportTemplateRuntime
 } from '@/api/reportTemplatesApi'
@@ -966,11 +854,56 @@ const findingOptions = computed(() =>
     .map((entry) => ({ name: entry.name.trim(), label: getCoreConceptLocalizedName(entry, 'de') }))
 )
 
-const classificationOptions = computed(() =>
-  (coreConcepts.value?.classification || [])
+const classificationOptions = computed(() => {
+  const localize = (
+    entry:
+      | CoreConceptCollection['classificationChoice'][number]
+      | CoreConceptCollection['classification'][number]
+  ) => ({
+    name: entry.name.trim(),
+    label: getCoreConceptLocalizedName(entry, 'de'),
+    englishLabel: getCoreConceptLocalizedName(entry, 'en')
+  })
+  const choices = new Map(
+    (coreConcepts.value?.classificationChoice ?? []).map((item) => [item.name, localize(item)])
+  )
+  return (coreConcepts.value?.classification ?? [])
     .filter((entry) => entry.name.trim())
-    .map((entry) => ({ name: entry.name.trim(), label: getCoreConceptLocalizedName(entry, 'de') }))
-)
+    .map((entry) => ({
+      ...localize(entry),
+      choices: entry.classificationChoices.map((name) => choices.get(name) ?? { name, label: name })
+    }))
+})
+
+const conceptDisplayLabels = computed<Record<string, string>>(() => {
+  const labels: Record<string, string> = {}
+  for (const kind of [
+    'examination',
+    'finding',
+    'classification',
+    'classificationChoice',
+    'classificationChoiceDescriptor',
+    'intervention',
+    'unit'
+  ] as const) {
+    for (const concept of coreConcepts.value?.[kind] ?? []) {
+      labels[concept.name] = getCoreConceptLocalizedName(concept, 'de')
+    }
+  }
+  return labels
+})
+
+function conceptLabel(name: string): string {
+  return conceptDisplayLabels.value[name] || name
+}
+
+function templateLabel(name: string): string {
+  const template =
+    selectedTemplate.value?.name === name
+      ? selectedTemplate.value
+      : templateOptions.value.find((entry) => entry.name === name)
+  return template ? getReportTemplateDisplayName(template, 'de') : name
+}
 
 const canSave = computed(
   () =>
@@ -1335,7 +1268,7 @@ async function runDefinitionValidation() {
       return
     }
     definitionValidationResult.value = result
-    successMessage.value = `Strukturprüfung für "${identity.templateName}" abgeschlossen.`
+    successMessage.value = `Strukturprüfung für "${templateLabel(identity.templateName)}" abgeschlossen.`
   } catch (error: unknown) {
     if (
       requestGeneration !== definitionRequestGeneration ||
@@ -1415,7 +1348,7 @@ async function publishTemplate() {
     }
     lifecycleStatus.value = result.lifecycleStatus
     builderReadiness.value = result.readiness
-    successMessage.value = `Vorlage "${identity.templateName}" wurde veröffentlicht.`
+    successMessage.value = `Vorlage "${templateLabel(identity.templateName)}" wurde veröffentlicht.`
     await refreshTemplateOptions()
     await lifecycleContext?.notifyLifecycleChanged({
       moduleName: identity.moduleName,
@@ -1458,7 +1391,7 @@ async function unpublishTemplate() {
     }
     lifecycleStatus.value = result.lifecycleStatus
     builderReadiness.value = result.readiness
-    successMessage.value = `Vorlage "${identity.templateName}" wurde entveröffentlicht.`
+    successMessage.value = `Vorlage "${templateLabel(identity.templateName)}" wurde entveröffentlicht.`
     await lifecycleContext?.notifyLifecycleChanged({
       moduleName: identity.moduleName,
       moduleVersion: identity.moduleVersion,
@@ -1504,7 +1437,7 @@ async function runRuntimeValidation() {
       return
     }
     runtimeValidationResult.value = result
-    successMessage.value = `Eingabeprüfung für "${identity.templateName}" abgeschlossen.`
+    successMessage.value = `Eingabeprüfung für "${templateLabel(identity.templateName)}" abgeschlossen.`
   } catch (error: unknown) {
     if (
       requestGeneration !== runtimeRequestGeneration ||

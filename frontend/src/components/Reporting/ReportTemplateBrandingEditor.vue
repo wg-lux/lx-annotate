@@ -121,7 +121,9 @@
             </div>
             <div class="report-patient-field">
               <span class="report-patient-label">Untersuchung</span
-              ><strong class="report-patient-value">{{ examination || 'Nicht gewählt' }}</strong>
+              ><strong class="report-patient-value">{{
+                examination ? conceptLabel(examination) : 'Nicht gewählt'
+              }}</strong>
             </div>
             <div class="report-patient-field">
               <span class="report-patient-label">Datum</span
@@ -157,7 +159,8 @@
                     :key="finding.finding"
                     class="report-section-paragraph"
                   >
-                    <b>{{ finding.finding || 'Befund' }}</b> · Beispielhafte Befundbeschreibung
+                    <b>{{ finding.finding ? conceptLabel(finding.finding) : 'Befund' }}</b> · Beispielhafte
+                    Befundbeschreibung
                   </p>
                 </template>
                 <p
@@ -193,11 +196,20 @@ import type { ReportTemplateBuilderSection } from '@/api/reportTemplateBuilderAp
 const MAX_LOGO_BYTES = 1024 * 1024
 const SUPPORTED_LOGO_TYPES = new Set(['image/png', 'image/jpeg', 'image/webp'])
 
-const props = defineProps<{
-  sections: ReportTemplateBuilderSection[]
-  templateName: string
-  examination: string
-}>()
+const props = withDefaults(
+  defineProps<{
+    sections: ReportTemplateBuilderSection[]
+    templateName: string
+    examination: string
+    /** German knowledge-base names keyed by concept identifier. */
+    displayLabels?: Record<string, string>
+  }>(),
+  { displayLabels: () => ({}) }
+)
+
+function conceptLabel(name: string): string {
+  return props.displayLabels[name] || name
+}
 
 const emit = defineEmits<{
   'update:sections': [sections: ReportTemplateBuilderSection[]]

@@ -1,6 +1,7 @@
 import axiosInstance, { r } from '@/api/axiosInstance'
 import type { components } from '@/types/generated/dtypes-api'
 import type { components as EndoregComponents } from '@/types/generated/endoreg-api'
+import { endpoints } from '@/types/api/endpoints'
 import type { Camelize } from '@/types/api/openapi'
 import type { PatientMedicationCreatePayload, LabValueNormalRange } from '@/api/patientService'
 
@@ -26,8 +27,13 @@ export interface ExaminationRevision {
     }
   }
 }
+export type RevisionReport = Camelize<
+  EndoregComponents['schemas']['PatientExaminationReportSchema']
+>
+
 export interface RevisionSelection {
   reportId: number | null
+  reportVersion?: number
   videoId: number | null
   annotator: string | null
   medicationIds: number[]
@@ -47,6 +53,19 @@ export const examinationRevisions = {
         sourceRevisionId: record.id
       })
     ).data
+  },
+  async reports(patientExaminationId: number): Promise<RevisionReport[]> {
+    const { data } = await axiosInstance.get<RevisionReport[]>(
+      r(endpoints.report.patientExaminationReportsByPatientExamination(patientExaminationId)),
+      { params: { is_active: true } }
+    )
+    if (
+      !Array.isArray(data) ||
+      data.some((report) => report.patientExaminationId !== patientExaminationId)
+    ) {
+      throw new Error('Die Berichte konnten der ausgewählten Untersuchung nicht zugeordnet werden.')
+    }
+    return data
   },
   async list(patientExaminationId: number): Promise<ExaminationRevision[]> {
     return (

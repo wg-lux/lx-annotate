@@ -20,6 +20,7 @@ export type ReportDraftBlob = {
   activeReportId?: number | null
   active_report_id?: unknown
   reportTextMode?: ReportDraftTextMode
+  reportAiModel?: string
   report_text_mode?: unknown
   renderedText?: string
   rendered_text?: unknown
@@ -203,6 +204,25 @@ function field(record: Record<string, unknown>, camel: string, snake: string): u
   return record[camel] ?? record[snake]
 }
 
+function draftAiAttribution(
+  model: unknown,
+  mode: unknown,
+  text: unknown
+): { reportAiModel?: string } {
+  if (model === undefined) return {}
+  if (
+    typeof model !== 'string' ||
+    !model.trim() ||
+    model.length > 200 ||
+    mode !== 'manual' ||
+    typeof text !== 'string' ||
+    !text.trim()
+  ) {
+    throw new TypeError('Report draft contains invalid reportAiModel attribution')
+  }
+  return { reportAiModel: model.trim() }
+}
+
 function normalizeReportDraftBlob(value: unknown): ReportDraftBlob {
   if (value === undefined || value === null) {
     return {}
@@ -232,6 +252,11 @@ function normalizeReportDraftBlob(value: unknown): ReportDraftBlob {
     activeReportId: optionalNullablePositiveNumber(rawActiveReportId, 'draft.activeReportId'),
     active_report_id: value.active_report_id,
     reportTextMode: normalizeReportTextMode(rawReportTextMode),
+    ...draftAiAttribution(
+      field(value, 'reportAiModel', 'report_ai_model'),
+      rawReportTextMode,
+      rawRenderedText
+    ),
     report_text_mode: value.report_text_mode,
     renderedText: optionalString(rawRenderedText, 'draft.renderedText'),
     rendered_text: value.rendered_text,
@@ -318,6 +343,7 @@ export async function savePatientExaminationDraft(params: {
   selectedReportLanguage: ReportLanguageCode
   activeReportId: number | null
   reportTextMode: ReportDraftTextMode
+  reportAiModel?: string
   renderedText: string
   payload: ReportTemplateRuntimePayload
 }): Promise<ReportDraftResponse> {
@@ -335,13 +361,18 @@ export async function savePatientExaminationDraft(params: {
       selectedReportLanguage: params.selectedReportLanguage,
       activeReportId: params.activeReportId,
       reportTextMode: params.reportTextMode,
+      ...draftAiAttribution(params.reportAiModel, params.reportTextMode, params.renderedText),
       renderedText: params.renderedText,
       payload: params.payload
     }
   )
-  return normalizeReportDraftResponse(
+  const saved = normalizeReportDraftResponse(
     response.data,
     params.patientExaminationId,
     params.expectedRevision
   )
+  if (saved.draft.reportAiModel !== params.reportAiModel) {
+    throw new TypeError('Report draft response does not acknowledge the generation model')
+  }
+  return saved
 }

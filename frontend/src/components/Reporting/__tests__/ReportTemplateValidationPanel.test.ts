@@ -156,4 +156,39 @@ describe('ReportTemplateValidationPanel', () => {
       expect(wrapper.text()).not.toContain(name)
     }
   })
+  it('shows the localised backend message instead of composing text from identifiers', () => {
+    const result = buildRuntimeResult()
+    result.issues = [
+      {
+        code: 'missing_data_requirement',
+        level: 'warning',
+        message: 'Für „Ösophaguspolyp“ fehlt die Angabe „Größe“.',
+        validatorName: 'size_mm_unit_when_large',
+        validatorKind: 'unit_validator',
+        details: { missingConditionClassifications: ['size_mm'] }
+      },
+      {
+        code: 'missing_required_intervention',
+        level: 'error',
+        message: 'Für „Ösophaguspolyp“ ist die Intervention „Biopsie“ erforderlich.',
+        validatorName: 'biopsy_required_when_large',
+        validatorKind: 'intervention_validator'
+      }
+    ]
+    const wrapper = mount(ReportTemplateValidationPanel, {
+      props: {
+        result,
+        displayLabels: { esophagus_polyp: 'Ösophaguspolyp', size_mm: 'Größe', biopsy: 'Biopsie' }
+      }
+    })
+    const text = wrapper.text()
+    expect(text).toContain('Für „Ösophaguspolyp“ fehlt die Angabe „Größe“.')
+    expect(text).toContain('Für „Ösophaguspolyp“ ist die Intervention „Biopsie“ erforderlich.')
+    expect(text).toContain('Nachzutragen: Größe')
+    expect(text).toContain('Interventionsregel: Ösophaguspolyp')
+    expect(text).not.toContain('Interventionsregel: Interventionsregel')
+    for (const name of ['size_mm', 'biopsy_required_when_large', 'esophagus_polyp']) {
+      expect(text).not.toContain(name)
+    }
+  })
 })

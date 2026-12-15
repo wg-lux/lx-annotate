@@ -78,22 +78,28 @@ describe('report LLM API boundary', () => {
 
   it.each([
     { text: '', graphContextId: 'context-a' },
-    { text: 'Wrong examination', graphContextId: 'context-b' },
+    { text: 'Wrong examination', model: 'clinical', graphContextId: 'context-b' },
+    { text: 'Missing model', graphContextId: 'context-a' },
+    { text: 'Blank model', model: ' ', graphContextId: 'context-a' },
+    { text: 'Unexpected model', model: 'other', graphContextId: 'context-a' },
     { text: 42, graphContextId: 'context-a' }
   ])('rejects incomplete or mismatched report responses: %j', async (data) => {
     transport.post.mockResolvedValue({ data })
-    await expect(generateLlmReport(request(), new AbortController().signal)).rejects.toThrow(
-      'LLM-Antwort'
-    )
+    await expect(
+      generateLlmReport({ ...request(), llmModel: 'clinical' }, new AbortController().signal)
+    ).rejects.toThrow('LLM-Antwort')
   })
 
-  it('returns report text only for the requested graph context', async () => {
+  it('returns report text and generation model only for the requested graph context', async () => {
     transport.post.mockResolvedValue({
-      data: { text: ' Befund: Erosion. ', graphContextId: 'context-a' }
+      data: { text: ' Befund: Erosion. ', model: 'clinical', graphContextId: 'context-a' }
     })
     const signal = new AbortController().signal
     const payload = request()
-    await expect(generateLlmReport(payload, signal)).resolves.toBe('Befund: Erosion.')
+    await expect(generateLlmReport(payload, signal)).resolves.toEqual({
+      text: 'Befund: Erosion.',
+      model: 'clinical'
+    })
     expect(transport.post).toHaveBeenCalledWith(
       '/endoreg-api/reporting/llm/generate/',
       {

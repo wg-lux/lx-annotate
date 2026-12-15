@@ -22,10 +22,10 @@
           {{ errorMessage }}
         </div>
         <div
-          v-if="successMessage"
+          v-if="latestReport"
           class="alert alert-success py-2"
         >
-          {{ successMessage }}
+          Der abgeschlossene Bericht wurde geladen.
         </div>
 
         <div
@@ -35,12 +35,12 @@
           Lade Abschlussdaten …
         </div>
         <div
-          v-else-if="!latestReport"
+          v-else-if="!latestReport && !errorMessage"
           class="alert alert-info mb-0"
         >
-          Kein Bericht für diese Patientenuntersuchung gefunden.
+          Für diese Patientenuntersuchung liegt noch kein abgeschlossener Bericht vor.
         </div>
-        <template v-else>
+        <template v-else-if="latestReport">
           <div class="row g-3 mb-3">
             <div class="col-md-3">
               <div class="small text-muted">Status</div>
@@ -120,7 +120,8 @@
 </template>
 
 <script setup lang="ts">
-import { computed, onMounted, ref } from 'vue'
+import { computed, ref, watch, onMounted } from 'vue'
+import { useStudyVocabularyStore } from '@/stores/studyVocabularyStore'
 import { useRoute } from 'vue-router'
 import axiosInstance, { endoregApi } from '@/api/axiosInstance'
 import { useReportingFlowStore } from '@/stores/reportingFlowStore'
@@ -137,6 +138,8 @@ import {
 
 type ReportDetailRow = {
   id: number
+  status: string
+  patientExaminationId: number
   documentType?: string | null
   document_type?: string | null
   persistedArtifacts?: {
@@ -151,11 +154,12 @@ type ReportDetailRow = {
 }
 
 const flow = useReportingFlowStore()
+const vocabulary = useStudyVocabularyStore()
+onMounted(() => { void vocabulary.load() })
 const route = useRoute()
 
 const loading = ref(false)
 const errorMessage = ref<string | null>(null)
-const successMessage = ref<string | null>(null)
 
 const latestReport = ref<ReportListRow | null>(null)
 const latestReportDetail = ref<ReportDetailRow | null>(null)
@@ -182,12 +186,13 @@ function firstNonBlankString(values: unknown[]): string | null {
 }
 
 const reportDocumentType = computed<string | null>(() => {
-  return firstNonBlankString([
+  const type = firstNonBlankString([
     persistedArtifacts.value?.documentType,
     persistedArtifacts.value?.document_type,
     latestReportDetail.value?.documentType,
     latestReportDetail.value?.document_type
   ])
+  return vocabulary.label('document_type', type, flow.selectedReportLanguage)
 })
 
 const fallbackPdfId = computed<number | null>(() => {
@@ -243,44 +248,60 @@ const patientTimelineUrl = computed(() => {
   return null
 })
 
+function matchesFinalReport(
+  detail: ReportDetailRow | null,
+  reportId: number,
+  examinationId: number
+): detail is ReportDetailRow {
+  return (
+    detail?.id === reportId &&
+    detail.patientExaminationId === examinationId &&
+    detail.status === 'final'
+  )
+}
+
+let loadGeneration = 0
+
 async function loadLatestFinalizedState() {
-  if (!patientExaminationId.value) {
+  const generation = ++loadGeneration
+  const examinationId = patientExaminationId.value
+  latestReport.value = null
+  latestReportDetail.value = null
+  loading.value = Boolean(examinationId)
+  if (!examinationId) {
     errorMessage.value = 'Keine Patientenuntersuchung ausgewählt.'
     return
   }
 
-  loading.value = true
   errorMessage.value = null
-  successMessage.value = null
-  latestReport.value = null
-  latestReportDetail.value = null
-
   try {
     const listRes = await axiosInstance.get<unknown>(
-      endoregApi(endpoints.report.patientExaminationReportsByPatientExamination(patientExaminationId.value))
+      endoregApi(endpoints.report.patientExaminationReportsByPatientExamination(examinationId)),
+      { params: { status: 'final' } }
     )
-    const items = parseReportListPayload(listRes.data)
-    if (!items.length) {
-      successMessage.value = 'Es ist noch kein Bericht vorhanden.'
-      return
+    if (generation !== loadGeneration) return
+    const report = parseReportListPayload(listRes.data).find((row) => row.status === 'final')
+    if (!report) return
+
+    const { data } = await axiosInstance.get<ReportDetailRow | null>(
+      endoregApi(endpoints.report.patientExaminationReportById(report.id))
+    )
+    if (generation !== loadGeneration) return
+    if (!matchesFinalReport(data, report.id, examinationId)) {
+      throw new Error(
+        'Der abgeschlossene Bericht konnte für diese Patientenuntersuchung nicht bestätigt werden.'
+      )
     }
-
-    latestReport.value = items[0]
-    flow.setActiveReportId(items[0].id)
-
-    const detailRes = await axiosInstance.get(
-      endoregApi(endpoints.report.patientExaminationReportById(items[0].id))
-    )
-    latestReportDetail.value = (detailRes.data || null) as ReportDetailRow | null
-    successMessage.value = 'Der abgeschlossene Bericht wurde geladen.'
+    latestReport.value = report
+    latestReportDetail.value = data
   } catch (e: unknown) {
-    errorMessage.value = reportingApiErrorMessage(e, 'Fehler beim Laden der Finalisierungsdaten.')
+    if (generation === loadGeneration) {
+      errorMessage.value = reportingApiErrorMessage(e, 'Fehler beim Laden der Finalisierungsdaten.')
+    }
   } finally {
-    loading.value = false
+    if (generation === loadGeneration) loading.value = false
   }
 }
 
-onMounted(async () => {
-  await loadLatestFinalizedState()
-})
+watch(patientExaminationId, loadLatestFinalizedState, { immediate: true })
 </script>

@@ -15,7 +15,7 @@
       class="form-select concept-input"
       data-concept-kind="report_template"
       :disabled="loading || !templates.length || disabled"
-      @change="bundleKey = ''"
+      @change="manualBundleKey = null"
     >
       <option value="">{{ loading ? 'Vorlagen werden geladen…' : 'Bitte Vorlage wählen' }}</option>
       <option
@@ -115,11 +115,19 @@ import {
 } from '@/api/terminologyApi'
 import { reportingApiErrorMessage } from '@/views/reporting/reportingError'
 
-const props = defineProps<{ examination: string; language: 'de' | 'en'; disabled: boolean }>()
-const emit = defineEmits<{ select: [choice: TerminologyReportTemplateChoice | null] }>()
+const props = defineProps<{
+  examination: string
+  language: 'de' | 'en'
+  disabled: boolean
+  preferredBundleKey?: string
+}>()
+const emit = defineEmits<{
+  select: [choice: TerminologyReportTemplateChoice | null]
+  'choose-package': [bundleKey: string]
+}>()
 const bundles = ref<TerminologyReportTemplateBundle[]>([])
 const templateName = ref('')
-const bundleKey = ref('')
+const manualBundleKey = ref<string | null>(null)
 const loading = ref(false)
 const error = ref<string | null>(null)
 let generation = 0
@@ -134,6 +142,17 @@ const providers = computed(() =>
     bundle.templates.some((template) => template.name === templateName.value)
   )
 )
+const bundleKey = computed({
+  get: () => {
+    if (manualBundleKey.value !== null) return manualBundleKey.value
+    const preferred = props.preferredBundleKey
+    return preferred && providers.value.some((bundle) => key(bundle) === preferred) ? preferred : ''
+  },
+  set: (value: string) => {
+    manualBundleKey.value = value
+    if (providers.value.some((bundle) => key(bundle) === value)) emit('choose-package', value)
+  }
+})
 const failedBundles = computed(() => bundles.value.filter((bundle) => bundle.error))
 
 watch([templateName, bundleKey], () => {
@@ -148,7 +167,7 @@ watch([templateName, bundleKey], () => {
 async function load() {
   const request = ++generation
   templateName.value = ''
-  bundleKey.value = ''
+  manualBundleKey.value = null
   bundles.value = []
   error.value = null
   emit('select', null)

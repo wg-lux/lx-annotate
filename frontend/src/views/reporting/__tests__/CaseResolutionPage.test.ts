@@ -1,6 +1,7 @@
 import { flushPromises, mount } from '@vue/test-utils'
 import { reactive } from 'vue'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { useStudyVocabularyStore } from '@/stores/studyVocabularyStore'
 
 import CaseResolutionPage from '../CaseResolutionPage.vue'
 
@@ -93,6 +94,9 @@ type PatientStoreStub = {
   } | null
   fetchPatients: ReturnType<typeof vi.fn>
   fetchCenters: ReturnType<typeof vi.fn>
+  fetchGenders: ReturnType<typeof vi.fn>
+  genderCohort: number | null
+  genders: Array<{ name: string }>
   createPatient: ReturnType<typeof vi.fn>
 }
 
@@ -156,6 +160,12 @@ function buildFlowStore() {
 describe('CaseResolutionPage workflow linking', () => {
   beforeEach(() => {
     vi.clearAllMocks()
+    useStudyVocabularyStore().$patch({
+      groups: [{
+        group: 'gender',
+        options: [{ value: 'female', de: 'Weiblich', en: 'Female', selectable: true, aliases: ['w'] }]
+      }]
+    })
     hoisted.routeRef.current = {
       query: {
         fileId: '5',
@@ -181,6 +191,9 @@ describe('CaseResolutionPage workflow linking', () => {
           : null,
       fetchPatients: vi.fn().mockResolvedValue(undefined),
       fetchCenters: vi.fn().mockResolvedValue(undefined),
+      fetchGenders: vi.fn().mockResolvedValue(true),
+      genderCohort: null,
+      genders: [{ name: 'female' }],
       createPatient: vi.fn()
     }
     hoisted.examinationStoreRef.current = {
@@ -269,13 +282,14 @@ describe('CaseResolutionPage workflow linking', () => {
     ).toBe(false)
   })
 
-  it('resolves center names to center keys before creating a patient from metadata', async () => {
+  it.each([true, false])('requires a stored gender for a configured alias (available %s)', async (available) => {
+    if (!available) hoisted.patientStoreRef.current.genders = []
     hoisted.anonymizationStoreRef.current.current = {
       id: 5,
       patientFirstName: 'Clara',
       patientLastName: 'Keyed',
       patientDob: '1992-07-12',
-      patientGenderName: 'female',
+      patientGenderName: 'w',
       centerName: 'Center A'
     }
 
@@ -295,6 +309,11 @@ describe('CaseResolutionPage workflow linking', () => {
     await createButton.trigger('click')
     await flushPromises()
 
+    if (!available) {
+      expect(hoisted.patientStoreRef.current.createPatient).not.toHaveBeenCalled()
+      expect(wrapper.text()).toContain('Das Geschlecht ist nicht in der aktuellen Auswahlliste verfügbar')
+      return
+    }
     expect(hoisted.patientStoreRef.current.fetchCenters).toHaveBeenCalledTimes(1)
     expect(hoisted.patientStoreRef.current.createPatient).toHaveBeenCalledWith({
       firstName: 'Clara',

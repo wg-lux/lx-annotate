@@ -13,7 +13,10 @@ export function useReportingKnowledgeBase(detailRef?: MaybeRef<Record<string, un
   const terminology = useTerminologyStore()
 
   const pinnedIdentity = computed<ReportingKnowledgeBaseIdentity | null>(() => {
-    // 1. Check runtime draft payload in store
+    const examinationBinding = readReportingKnowledgeBaseIdentity(unref(detailRef))
+    if (examinationBinding) return examinationBinding
+
+    // Nested editors may only have a validated runtime draft.
     const runtimeDraft = flow.currentRuntimeDraft
     const payload = runtimeDraft ? runtimeDraft.payload : null
     if (payload && payload.knowledgeBaseModule && payload.knowledgeBaseVersion) {
@@ -23,7 +26,6 @@ export function useReportingKnowledgeBase(detailRef?: MaybeRef<Record<string, un
       }
     }
 
-    // 2. Check draft template identity in store
     const templateIdentity = runtimeDraft ? runtimeDraft.templateIdentity : null
     if (templateIdentity && templateIdentity.moduleName && templateIdentity.knowledgeBaseVersion) {
       return {
@@ -32,9 +34,7 @@ export function useReportingKnowledgeBase(detailRef?: MaybeRef<Record<string, un
       }
     }
 
-    // 3. Fall back to reading passed-in component detail state
-    const detail = unref(detailRef)
-    return readReportingKnowledgeBaseIdentity(detail)
+    return null
   })
 
   function getCatalogContext(): FindingsCatalogContext | undefined {

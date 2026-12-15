@@ -34,6 +34,8 @@ vi.mock('@/api/reportTemplatesApi', () => ({
   fetchBuilderReportTemplatesByExamination: hoisted.fetchBuilderByExamination,
   getReportTemplateDisplayName: (template: { name: string; nameDe?: string }) =>
     template.nameDe || template.name,
+  getReportTemplateSectionDisplayName: (section: { name: string; titleDe?: string }) =>
+    section.titleDe || section.name,
   validateReportTemplateDefinition: hoisted.validateDefinition,
   validateReportTemplateRuntime: hoisted.validateRuntime
 }))
@@ -87,7 +89,15 @@ describe('ReportTemplateBuilderPage publication integration', () => {
           { name: 'colonoscopy', nameDe: 'Koloskopie', displayName: 'Koloskopie', tags: [] }
         ],
         finding: [{ name: 'colon_polyp', nameDe: 'Kolonpolyp', tags: [] }],
-        classification: [{ name: 'polyp_size', nameDe: 'Polypengröße', tags: [] }],
+        classification: [
+          {
+            name: 'polyp_size',
+            nameDe: 'Polypengröße',
+            tags: [],
+            classificationChoices: [],
+            classificationTypes: []
+          }
+        ],
         classificationChoice: [],
         classificationChoiceDescriptor: [],
         findingType: [],
@@ -290,6 +300,88 @@ describe('ReportTemplateBuilderPage publication integration', () => {
       examination: 'colonoscopy',
       lifecycleStatus: 'published'
     })
+  })
+
+  it('renders template, section and runtime validation concepts with German names', async () => {
+    hoisted.fetchPreviewByName.mockResolvedValue({
+      ...draftTemplate,
+      reportSections: [
+        {
+          name: 'colon_findings',
+          titleDe: 'Kolonbefunde',
+          titleEn: 'Colon findings',
+          position: 1,
+          sectionKind: 'findings',
+          fields: [],
+          types: [],
+          findings: []
+        }
+      ]
+    })
+    hoisted.validateRuntime.mockResolvedValue({
+      templateName: 'custom_colonoscopy',
+      ok: false,
+      evaluatedFindingsCount: 1,
+      issues: [
+        {
+          code: 'missing_required_classification',
+          level: 'error',
+          message: 'Für den Befund „Kolonpolyp“ fehlt die Angabe „Polypengröße“.',
+          validatorName: 'colon_polyp_requires_size',
+          validatorKind: 'findings_validator'
+        }
+      ],
+      classificationValidators: [],
+      interventionValidators: [],
+      findingsValidators: [
+        {
+          name: 'colon_polyp_requires_size',
+          ok: false,
+          operator: 'condition',
+          finding: 'colon_polyp',
+          matchedOccurrences: 1,
+          triggeredOccurrences: 1,
+          missingRequiredClassifications: ['polyp_size'],
+          issues: []
+        }
+      ],
+      examinationValidators: [],
+      unitValidators: []
+    })
+    const wrapper = mount(ReportTemplateBuilderPage, {
+      global: {
+        provide: {
+          [reportTemplateLifecycleContextKey as symbol]: {
+            activeModuleName: computed(() => 'report_template_examples'),
+            activeModuleVersion: computed(() => '1.0.0'),
+            activeExaminationName: computed(() => 'colonoscopy'),
+            notifyLifecycleChanged: vi.fn()
+          }
+        }
+      }
+    })
+    await flushPromises()
+
+    expect(wrapper.text()).toContain('Koloskopie-Demovorlage')
+    expect(wrapper.text()).toContain('Koloskopie ·')
+    expect(wrapper.text()).toContain('1. Kolonbefunde')
+    expect(wrapper.text()).not.toContain('colon_findings')
+
+    const runButton = wrapper
+      .findAll('button')
+      .find((button) => button.text().trim() === 'Eingabe prüfen')
+    if (!runButton) throw new Error('Runtime validation button not found.')
+    await runButton.trigger('click')
+    await flushPromises()
+
+    const text = wrapper.text()
+    expect(text).toContain('Eingabeprüfung für "Koloskopie-Demovorlage" abgeschlossen.')
+    expect(text).toContain('Für den Befund „Kolonpolyp“ fehlt die Angabe „Polypengröße“.')
+    expect(text).toContain('Befundregel: Kolonpolyp')
+    expect(text).toContain('Fehlende Pflicht-Klassifikationen: Polypengröße')
+    for (const identifier of ['colon_polyp', 'polyp_size', 'missing_required_classification']) {
+      expect(text).not.toContain(identifier)
+    }
   })
 
   it('discards a delayed publication result after the terminology version changes', async () => {

@@ -1,3 +1,5 @@
+import { validate as isUuid } from 'uuid'
+import type { components } from '@/types/generated/endoreg-api'
 import {
   getCoreConceptDisplayName,
   getCoreConceptLocalizedName,
@@ -207,7 +209,18 @@ export interface FindingClassification extends Partial<
   choices: FindingChoice[]
 }
 
+export type FindingTag = components['schemas']['FindingTagOutput']
+
+export function normalizeFindingTag(input: unknown, path: string): FindingTag {
+  const tag = requireRecord(input, path)
+  if (tag.source !== 'human' && tag.source !== 'system') {
+    throw contractError(path, 'a human or system tag source')
+  }
+  return { name: requireName(tag.name, path), source: tag.source }
+}
+
 export interface Finding extends Pick<FindingCore, 'name'> {
+  tagAssignments?: FindingTag[]
   id: number
   description: string
   nameDe?: string
@@ -231,10 +244,12 @@ export interface PatientFindingClassification {
   classificationChoiceName?: string
   subcategories: JsonMap
   numericalDescriptors: JsonMap
+  storedDescriptors?: Array<{ classificationChoiceDescriptor: string; descriptorValue: unknown }>
   isActive: boolean
 }
 
 export interface PatientFindingIntervention {
+  interventionName?: string
   intervention?: number
   interventionId?: number
   state?: string | null
@@ -245,6 +260,7 @@ export interface PatientFindingIntervention {
 
 export interface PatientFindingRow {
   id: number
+  instanceId?: string
   patientExamination: number
   finding: number | { id: number }
   isActive: boolean
@@ -392,7 +408,14 @@ export const normalizeFinding = (input: unknown, path = 'finding'): Finding => {
       ? []
       : normalizeFindingClassificationList(legacyRaw, `${path}.FindingClassifications`)
 
+  const tags = readKey(source, 'tagAssignments', 'tag_assignments')
+  if (tags !== undefined && !Array.isArray(tags)) {
+    throw contractError(path, 'an array of tag assignments')
+  }
   const baseFinding: Omit<Finding, 'FindingClassifications'> = {
+    tagAssignments: tags?.map((tag, index) =>
+      normalizeFindingTag(tag, `${path}.tagAssignments[${String(index)}]`)
+    ),
     id: requirePositiveIntegerValue(readKey(source, 'id', 'id'), `${path}.id`),
     name,
     nameDe,
@@ -450,6 +473,25 @@ export const normalizeFindings = (input: unknown): Finding[] => {
   )
 }
 
+function normalizeStoredDescriptors(
+  input: unknown,
+  path: string
+): PatientFindingClassification['storedDescriptors'] {
+  if (input === undefined) return undefined
+  return requireArray(input, path).map((value) => {
+    const item = requireRecord(value, path)
+    const descriptorValue = readKey(item, 'descriptorValue', 'descriptor_value')
+    if (descriptorValue === undefined) throw contractError(path, 'a stored descriptor value')
+    return {
+      classificationChoiceDescriptor: requireName(
+        readKey(item, 'classificationChoiceDescriptor', 'classification_choice_descriptor'),
+        path
+      ),
+      descriptorValue
+    }
+  })
+}
+
 export const normalizePatientFindingClassification = (
   input: unknown,
   path = 'patientFindingClassification'
@@ -464,6 +506,10 @@ export const normalizePatientFindingClassification = (
     classificationChoice: requirePositiveIntegerValue(
       readKey(source, 'classificationChoice', 'classification_choice'),
       `${path}.classificationChoice`
+    ),
+    storedDescriptors: normalizeStoredDescriptors(
+      readKey(source, 'storedDescriptors', 'stored_descriptors'),
+      path
     ),
     classificationName: optionalName(
       readKey(source, 'classificationName', 'classification_name'),
@@ -494,6 +540,10 @@ function normalizePatientFindingIntervention(
   }
   const source = requireRecord(input, path)
   return {
+    interventionName: optionalName(
+      readKey(source, 'interventionName', 'intervention_name'),
+      `${path}.interventionName`
+    ),
     intervention: optionalPositiveIntegerValue(source.intervention, `${path}.intervention`),
     interventionId: optionalPositiveIntegerValue(
       readKey(source, 'interventionId', 'intervention_id'),
@@ -527,9 +577,17 @@ export const normalizePatientFindingRow = (
     `${path}.classifications`
   )
   const rawInterventions = readKey(source, 'interventions', 'interventions')
+  const instanceId = optionalString(
+    readKey(source, 'instanceId', 'instance_id'),
+    `${path}.instanceId`
+  )
+  if (instanceId !== undefined && !isUuid(instanceId)) {
+    throw contractError(`${path}.instanceId`, 'a UUID')
+  }
 
   return {
     id: requirePositiveIntegerValue(readKey(source, 'id', 'id'), `${path}.id`),
+    instanceId,
     patientExamination: requirePositiveIntegerValue(
       readKey(source, 'patientExamination', 'patient_examination'),
       `${path}.patientExamination`

@@ -130,6 +130,20 @@
           >
             TXT herunterladen
           </button>
+          <button
+            class="btn btn-outline-primary"
+            type="button"
+            :disabled="!patientExaminationId || downloadingFhir"
+            data-testid="download-fhir-bundle"
+            title="Pseudonymisiertes FHIR-R4-Bundle dieser Untersuchung"
+            @click="onDownloadFhirBundle"
+          >
+            <span
+              v-if="downloadingFhir"
+              class="spinner-border spinner-border-sm me-1"
+            />
+            FHIR herunterladen
+          </button>
           <RouterLink
             v-if="patientExaminationId"
             class="btn btn-outline-secondary"
@@ -173,6 +187,15 @@
               >UTF-8-Text mit Patientenkontext und dem gespeicherten Berichtstext.</span
             >
           </div>
+        </div>
+        <div class="mt-3" data-testid="study-excel">
+          <RouterLink to="/studies">Strukturierte Befunde als Studien-Excel exportieren</RouterLink>
+          <p class="small text-muted mb-0">
+            Bericht abschließen und die Untersuchung in die Kohorte aufnehmen.
+            Im Studienprotokoll die Berufsgruppe als Berichtsquelle wählen, die Kohorte speichern
+            und in Schritt 5 den Ledger sichern. Die Excel-Datei enthält gespeicherte Beobachtungen
+            der gesamten Studie. Entwürfe und reine Freitextangaben werden nicht zu Befundwerten.
+          </p>
         </div>
         <details
           class="mt-3 small text-muted"
@@ -233,7 +256,9 @@
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useRoute } from 'vue-router'
 import axiosInstance, { r } from '@/api/axiosInstance'
+import { fetchPatientExaminationFhirBundle } from '@/api/fhirExportApi'
 import { makeReport, type PersistedReportArtifacts } from '@/api/reportExportApi'
+import { saveDownload } from '@/utils/saveDownload'
 import { isVerifiedRuntimeDraftForBundle, useReportingFlowStore } from '@/stores/reportingFlowStore'
 import { useTerminologyStore } from '@/stores/terminologyStore'
 import { endpoints } from '@/types/api/endpoints'
@@ -252,6 +277,7 @@ const terminology = useTerminologyStore()
 
 const loadingReport = ref(false)
 const generating = ref(false)
+const downloadingFhir = ref(false)
 const errorMessage = ref<string | null>(null)
 const successMessage = ref<string | null>(null)
 const warnings = ref<string[]>([])
@@ -325,6 +351,27 @@ function clearMessages() {
   warnings.value = []
 }
 
+async function onDownloadFhirBundle() {
+  const examinationId = patientExaminationId.value
+  if (!examinationId) {
+    return
+  }
+  clearMessages()
+  downloadingFhir.value = true
+  try {
+    const download = await fetchPatientExaminationFhirBundle(examinationId)
+    saveDownload(download.blob, download.filename)
+    successMessage.value = 'Das FHIR-Bundle wurde heruntergeladen.'
+  } catch (error: unknown) {
+    errorMessage.value = reportingApiErrorMessage(
+      error,
+      'Das FHIR-Bundle konnte nicht heruntergeladen werden.'
+    )
+  } finally {
+    downloadingFhir.value = false
+  }
+}
+
 function onDownloadTextReport() {
   const report = latestReport.value
   const renderedText = report?.renderedText?.trim()
@@ -390,7 +437,8 @@ async function loadLatestReport() {
       return
     }
     const items = parseReportListPayload(response.data)
-    latestReport.value = items.at(0) ?? null
+    latestReport.value =
+      items.find((report) => report.id === flow.activeReportId) ?? items.at(0) ?? null
     if (latestReport.value !== null) {
       flow.setActiveReportId(latestReport.value.id)
     }

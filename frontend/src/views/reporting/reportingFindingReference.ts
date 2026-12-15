@@ -1,3 +1,4 @@
+import { computed, ref, watch, type ComputedRef } from 'vue'
 import { uniqBy } from 'lodash-es'
 import {
   getFindingCatalogLocalizedName,
@@ -10,7 +11,38 @@ import type {
   ReportTemplateRuntimeClassificationChoiceInput,
   ReportTemplateRuntimePatientFindingInput
 } from '@/types/reportTemplate'
-import { formatKnowledgeName, normalizeKnowledgeKey } from './reportingShellPresentation'
+import {
+  type FindingStatus,
+  formatKnowledgeName,
+  normalizeKnowledgeKey
+} from './reportingShellPresentation'
+
+export type FindingStatusRow = {
+  key: string
+  normalizedKey: string
+  tags: string[]
+  findingName: string
+  label: string
+  sectionKey: string
+  sectionTitle: string
+  anchorId: string
+  required: boolean
+  instanceCount: number
+  status: FindingStatus
+  statusLabel: string
+  iconClass: string
+  messages: string[]
+  templateFinding: ReportTemplateFinding | null
+}
+
+export type KbAdviceRow = {
+  key: string
+  kind: string
+  title: string
+  detail: string
+  ok: boolean
+  messages: string[]
+}
 
 export function indexFindingInstances(
   instances: ReportTemplateRuntimePatientFindingInput[]
@@ -145,4 +177,26 @@ export function groupFindingSections<
     sections.set(row.sectionKey, section)
   }
   return Array.from(sections.values())
+}
+
+export function findingAnchorId(name: string): string {
+  return `finding-${normalizeKnowledgeKey(name)}`
+}
+
+export function sectionAnchorId(name: string): string {
+  return `report-section-${name}`
+}
+
+// Page only the displayed definitions. Occurrences, validation and export use the whole draft.
+export function useFindingPages<Row>(rows: ComputedRef<Row[]>, size: number) {
+  const page = ref(1)
+  const pages = computed(() => Math.max(1, Math.ceil(rows.value.length / size)))
+  const visible = computed(() => rows.value.slice((page.value - 1) * size, page.value * size))
+  watch(pages, (count) => {
+    page.value = Math.min(page.value, count)
+  })
+  function reveal(index: number) {
+    page.value = Math.floor(index / size) + 1
+  }
+  return { page, pages, visible, reveal }
 }

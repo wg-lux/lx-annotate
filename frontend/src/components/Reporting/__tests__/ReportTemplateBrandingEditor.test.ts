@@ -38,6 +38,38 @@ function latestSections(wrapper: ReturnType<typeof mount>): ReportTemplateBuilde
 }
 
 describe('ReportTemplateBrandingEditor', () => {
+  it('previews examination and findings with German names', () => {
+    const findings = section('findings')
+    findings.findings = [
+      {
+        finding: 'colon_polyp',
+        required: true,
+        multipleAllowed: false,
+        classifications: [],
+        validator: {
+          enabled: false,
+          name: '',
+          operator: 'exists',
+          condition: { classification: '', comparator: 'eq', value: '', thenRequires: [] }
+        }
+      }
+    ]
+    const wrapper = mount(ReportTemplateBrandingEditor, {
+      props: {
+        sections: [findings],
+        templateName: 'Koloskopie Standard',
+        examination: 'colonoscopy',
+        displayLabels: { colonoscopy: 'Koloskopie', colon_polyp: 'Kolonpolyp' }
+      }
+    })
+
+    const preview = wrapper.get('[data-testid="branded-report-preview"]').text()
+    expect(preview).toContain('Koloskopie')
+    expect(preview).toContain('Kolonpolyp')
+    expect(preview).not.toContain('colonoscopy')
+    expect(preview).not.toContain('colon_polyp')
+  })
+
   it('renders hospital identity and editable report sections in the page preview', () => {
     const findings = section('findings', 'Klinischer Befundtext')
     findings.name = 'Ösophagus und Magen'
