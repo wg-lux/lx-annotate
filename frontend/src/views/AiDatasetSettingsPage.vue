@@ -229,6 +229,16 @@
               />
               <span>Unbekannte als negativ trainieren</span>
             </label>
+            <small
+              role="status"
+              :class="{ 'text-danger': form.treatUnlabeledAsNegative }"
+            >
+              {{
+                form.treatUnlabeledAsNegative
+                  ? 'Achtung: Auch ungeprüfte Befunde zählen als negativ.'
+                  : 'Unbekannte Labels werden ignoriert.'
+              }}
+            </small>
             <label class="check-row">
               <input
                 v-model="form.checkFrameFormat"
@@ -239,16 +249,7 @@
               />
               <span>Frame-Format prüfen</span>
             </label>
-            <label class="check-row">
-              <input
-                v-model="form.includeFilePaths"
-                class="form-check-input"
-                type="checkbox"
-                data-test="include-file-paths-checkbox"
-                :disabled="isBusy"
-              />
-              <span>Lokale Dateipfade einschließen</span>
-            </label>
+            <small>Das Manifest enthält keine lokalen Dateipfade.</small>
           </div>
         </div>
 
@@ -347,6 +348,36 @@
             </div>
           </dl>
 
+          <section
+            aria-labelledby="frequencies-title"
+            class="my-3"
+          >
+            <h3
+              id="frequencies-title"
+              class="h6"
+            >
+              Positive Anteile je Label
+            </h3>
+            <template v-if="frequencies.length">
+              <div
+                v-for="row in frequencies"
+                :key="row.label"
+                class="d-flex align-items-center gap-2 text-break"
+              >
+                <span class="flex-grow-1">{{ row.label }}</span>
+                <meter
+                  :aria-label="row.label"
+                  min="0"
+                  max="1"
+                  :value="row.value"
+                ></meter>
+                <span class="text-nowrap">{{ trainingPercent(row.value) }}</span>
+              </div>
+              <small>0 % kann auch bedeuten, dass keine bewerteten Beispiele vorliegen.</small>
+            </template>
+            <p v-else>Keine eindeutig zuordenbaren Häufigkeiten.</p>
+          </section>
+
           <details class="manifest-json">
             <summary class="manifest-json__disclosure">lx-ai-core-Payload</summary>
             <pre
@@ -357,11 +388,15 @@
         </template>
       </section>
     </div>
-    <DatasetManager ref="dataset_manager" @changed="loadOptions" />
+    <DatasetManager
+      ref="dataset_manager"
+      @changed="loadOptions"
+    />
   </div>
 </template>
 
 <script setup lang="ts">
+import { alignedLabels, trainingPercent } from '@/trainingMetrics'
 import DatasetManager from '@/components/AiDataset/DatasetManager.vue'
 import DatasetStudyCohorts from '@/components/AiDataset/DatasetStudyCohorts.vue'
 import {
@@ -380,7 +415,7 @@ import {
   type AiDatasetTrainingManifestPreview
 } from '@/api/aiDatasetApi'
 import { isAxiosError } from 'axios'
-import { computed, onMounted, reactive, ref } from 'vue'
+import { computed, onMounted, reactive, ref, watch } from 'vue'
 import { createRuntimeLogger } from '@/utils/runtimeLogger'
 
 const logger = createRuntimeLogger('ai-dataset-settings')
@@ -446,6 +481,30 @@ const form = reactive<AiDatasetTrainingManifestConfig>({
   recommendedModelInputStrategy: 'crop_to_endoscope_roi',
   informationSourceNames: null
 })
+
+const frequencies = computed(() => {
+  const preview = manifestPreview.value
+  const labels = preview?.lxAiCoreManifest.labels
+  const values = preview?.summary.classFrequencies
+  if (
+    !Array.isArray(values) ||
+    values.length !== preview?.summary.labelCount ||
+    !alignedLabels(labels, values.length) ||
+    values.some((value) => !Number.isFinite(value) || value < 0 || value > 1)
+  )
+    return []
+  return values.map((value, index) => ({ label: labels[index], value }))
+})
+
+let previewVersion = 0
+watch([selectedDatasetId, () => form.labelSetId, informationSourceInput], () => {
+  form.treatUnlabeledAsNegative = false
+})
+watch(selectedDatasetId, () => {
+  attachmentMessage.value = ''
+  attachmentResult.value = null
+})
+watch([selectedDatasetId, form, informationSourceInput], resetManifest, { deep: true })
 
 const createDatasetLabel = computed(() =>
   creatingDataset.value ? 'Datensatz wird erstellt...' : 'Datensatz erstellen'
@@ -555,6 +614,7 @@ function normalizedInformationSourceNames(): string[] | null {
 }
 
 async function loadOptions(): Promise<void> {
+  resetManifest()
   loadingOptions.value = true
   errorMessage.value = ''
   try {
@@ -654,37 +714,50 @@ async function attachExistingAnnotations(): Promise<void> {
   }
 }
 
+function manifestErrorMessage(error: unknown): string {
+  const errors = aiDatasetValidationErrors(error)
+  return (
+    errors.manifest ||
+    errors.labelSetId ||
+    errors.preprocessingStrategy ||
+    errors.recommendedModelInputStrategy ||
+    'Das Manifest konnte mit dieser Konfiguration nicht erstellt werden.'
+  )
+}
+
 async function buildManifest(): Promise<void> {
-  if (!selectedDatasetId.value) {
+  if (!selectedDatasetId.value || isBusy.value) {
     return
   }
 
+  const version = ++previewVersion
   buildingManifest.value = true
   errorMessage.value = ''
   createdDatasetMessage.value = ''
   attachmentMessage.value = ''
   manifestPreview.value = null
   try {
-    manifestPreview.value = await buildAiDatasetTrainingManifest(selectedDatasetId.value, {
+    const preview = await buildAiDatasetTrainingManifest(selectedDatasetId.value, {
       ...form,
+      includeFilePaths: false,
       labelSetId: form.labelSetId || null,
       informationSourceNames: normalizedInformationSourceNames()
     })
+    if (version !== previewVersion) return
+    if (String(preview.datasetId) !== selectedDatasetId.value)
+      throw new Error('Unexpected dataset identifier')
+    manifestPreview.value = preview
   } catch (error: unknown) {
+    if (version !== previewVersion) return
     logger.error('manifest-build-failed', error)
-    const errors = aiDatasetValidationErrors(error)
-    errorMessage.value =
-      errors.manifest ||
-      errors.labelSetId ||
-      errors.preprocessingStrategy ||
-      errors.recommendedModelInputStrategy ||
-      'Das Manifest konnte mit dieser Konfiguration nicht erstellt werden.'
+    errorMessage.value = manifestErrorMessage(error)
   } finally {
     buildingManifest.value = false
   }
 }
 
 function resetManifest(): void {
+  previewVersion++
   manifestPreview.value = null
   errorMessage.value = ''
 }

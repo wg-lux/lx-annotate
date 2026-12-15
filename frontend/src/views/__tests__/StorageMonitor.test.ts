@@ -1,4 +1,4 @@
-import { flushPromises, mount, type VueWrapper } from '@vue/test-utils'
+import { flushPromises, mount, RouterLinkStub, type VueWrapper } from '@vue/test-utils'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import StorageMonitor from '../StorageMonitor.vue'
 const { fetch_inventory, delete_entry } = vi.hoisted(() => ({
@@ -42,9 +42,37 @@ function button(wrapper: VueWrapper, text: string) {
   if (!found) throw new Error(`Missing button: ${text}`)
   return found
 }
+function mount_monitor(): VueWrapper {
+  return mount(StorageMonitor, { global: { stubs: { RouterLink: RouterLinkStub } } })
+}
 describe('storage monitor', () => {
+  it('links to media workflows and opens the cleanup inventory for review', async () => {
+    const wrapper = mount_monitor()
+    await flushPromises()
+    const guidance = wrapper.get('section[aria-labelledby="storage-next-steps"]')
+    expect(
+      wrapper.findAllComponents(RouterLinkStub).map((link) => [link.text(), link.props('to')])
+    ).toEqual([
+      ['Zum Registerexport', '/hub-export'],
+      ['Zur Videogrößenreduzierung', '/anonymisierung/uebersicht'],
+      ['Zur Anonymisierungsübersicht', '/anonymisierung/uebersicht']
+    ])
+    expect(guidance.text()).toContain('Nach bestätigter Übertragung lokal entfernen')
+    expect(guidance.text()).toContain('Technische Details')
+    await wrapper.get('input[placeholder]').setValue('report.txt')
+    await wrapper.get('select').setValue('report')
+    await button(wrapper, 'Bereinigungseinträge anzeigen').trigger('click')
+    expect(fetch_inventory).toHaveBeenLastCalledWith(
+      { search: '', kind: 'cleanup', state: '', offset: 0, limit: 100 },
+      expect.any(AbortSignal)
+    )
+    expect(delete_entry).not.toHaveBeenCalled()
+    await flushPromises()
+    wrapper.unmount()
+  })
+
   it('shows unindexed files and requires explicit confirmation before deletion', async () => {
-    const wrapper = mount(StorageMonitor)
+    const wrapper = mount_monitor()
     await flushPromises()
     expect(wrapper.text()).toContain('ohne Datenbankzuordnung')
     expect(wrapper.text()).toContain('1 KiB')
@@ -60,7 +88,7 @@ describe('storage monitor', () => {
   })
   it('retains visible failure feedback after rejected deletion', async () => {
     delete_entry.mockRejectedValue(new Error('changed'))
-    const wrapper = mount(StorageMonitor)
+    const wrapper = mount_monitor()
     await flushPromises()
     await wrapper.get('input[type="checkbox"]').setValue(true)
     await button(wrapper, 'Auswahl löschen').trigger('click')
@@ -77,14 +105,14 @@ describe('storage monitor', () => {
       states: [],
       administrator: false
     })
-    const wrapper = mount(StorageMonitor)
+    const wrapper = mount_monitor()
     await flushPromises()
     expect(wrapper.find('input[type="checkbox"]').exists()).toBe(false)
     expect(wrapper.text()).not.toContain('Auswahl löschen')
     wrapper.unmount()
   })
   it('clears stale entries when inventory refresh fails', async () => {
-    const wrapper = mount(StorageMonitor)
+    const wrapper = mount_monitor()
     await flushPromises()
     fetch_inventory.mockRejectedValue(new Error('unavailable'))
     await button(wrapper, 'Aktualisieren').trigger('click')
@@ -126,7 +154,7 @@ describe('storage monitor', () => {
       states: [],
       administrator: true
     })
-    const wrapper = mount(StorageMonitor)
+    const wrapper = mount_monitor()
     await flushPromises()
     expect(wrapper.text()).toContain('Verwaistes Importverzeichnis')
     expect(wrapper.text()).toContain('Freigebbar: 2 KiB')

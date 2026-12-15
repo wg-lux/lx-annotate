@@ -18,6 +18,80 @@
     </div>
     <OverviewStorageSummary :key="capacity_revision" />
     <section
+      class="card p-3 mb-3"
+      aria-labelledby="storage-next-steps"
+    >
+      <h2
+        id="storage-next-steps"
+        class="h5"
+      >
+        Speicher freigeben
+      </h2>
+      <p class="text-muted">
+        Bei sehr wenig freiem Speicher zuerst Bereinigung und Hub-Übertragung prüfen. Die
+        Videoverarbeitung benötigt vorübergehend zusätzlichen Platz.
+      </p>
+      <ul class="row g-3 list-unstyled mb-0">
+        <li class="col-12 col-lg-6">
+          <h3 class="h6">Bereinigung prüfen</h3>
+          <p class="small mb-2">
+            Im Inventar sehen Sie freigebbare Dateigrößen und Gründe für Löschsperren.
+          </p>
+          <button
+            type="button"
+            class="btn btn-sm btn-outline-primary mb-0"
+            :disabled="loading || deleting"
+            @click="show_cleanup"
+          >
+            Bereinigungseinträge anzeigen
+          </button>
+        </li>
+        <li class="col-12 col-lg-6">
+          <h3 class="h6">Anonymisierte Videos an den Hub übertragen</h3>
+          <p class="small mb-2">
+            Wenn ein Hub eingerichtet ist, wählen Sie für neue Übertragungen „Nach bestätigter
+            Übertragung lokal entfernen“. Nach geprüfter Übernahme wird die lokale anonymisierte
+            Kopie samt Wiedergabedateien entfernt. Für die lokale Wiedergabe ist eine
+            Rückübertragung nötig.
+          </p>
+          <RouterLink
+            to="/hub-export"
+            class="btn btn-sm btn-outline-primary mb-0"
+          >
+            Zum Registerexport
+          </RouterLink>
+        </li>
+        <li class="col-12 col-lg-6">
+          <h3 class="h6">Verarbeitete Videos verkleinern</h3>
+          <p class="small mb-2">
+            Öffnen Sie „Technische Details“ und wählen Sie unter „Videogröße reduzieren“ ein
+            geeignetes Video. Die verarbeitete Datei kann durch eine kleinere Fassung ersetzt
+            werden. Das Rohvideo bleibt erhalten.
+          </p>
+          <RouterLink
+            to="/anonymisierung/uebersicht"
+            class="btn btn-sm btn-outline-primary mb-0"
+          >
+            Zur Videogrößenreduzierung
+          </RouterLink>
+        </li>
+        <li class="col-12 col-lg-6">
+          <h3 class="h6">Anonymisierung abschließen</h3>
+          <p class="small mb-2">
+            Lassen Sie ausstehende Videos anonymisieren und bestätigen Sie das Ergebnis. Bei der
+            Verarbeitung kann eine kleinere Fassung entstehen. Rohdateien belegen weiter Platz, bis
+            die Voraussetzungen für ihre Bereinigung erfüllt sind.
+          </p>
+          <RouterLink
+            to="/anonymisierung/uebersicht"
+            class="btn btn-sm btn-outline-primary mb-0"
+          >
+            Zur Anonymisierungsübersicht
+          </RouterLink>
+        </li>
+      </ul>
+    </section>
+    <section
       class="card p-3"
       aria-label="Speicherinventar"
     >
@@ -435,6 +509,12 @@ async function refresh(): Promise<void> {
 function search_inventory(): void {
   offset.value = 0
   void refresh()
+}
+function show_cleanup(): void {
+  search.value = ''
+  kind.value = 'cleanup'
+  state.value = ''
+  search_inventory()
 }
 function change_page(direction: number): void {
   offset.value += direction * limit

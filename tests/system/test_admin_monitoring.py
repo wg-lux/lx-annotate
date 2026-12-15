@@ -41,6 +41,8 @@ def healthy(monkeypatch, tmp_path):
         systemctl_path="/nix/store/test-systemd/bin/systemctl",
     )
     monkeypatch.setattr(service, "load_configuration", lambda: (config, True))
+    monkeypatch.setattr(service, "gpu_check", lambda now: check("hardware.gpu"))
+    monkeypatch.setattr(service, "cpu_check", lambda now: check("hardware.cpu"))
     monkeypatch.setattr(service, "installed_version", lambda _: "1.2.3")
     monkeypatch.setattr(service, "runtime_configuration_messages", lambda: [])
     monkeypatch.setattr(
@@ -85,7 +87,7 @@ def test_healthy_snapshot(healthy):
     assert (
         MonitoringSnapshot.model_validate_json(snapshot.model_dump_json()) == snapshot
     )
-    assert len(snapshot.checks) == 14
+    assert len(snapshot.checks) == 16
 
 
 @pytest.mark.parametrize(
@@ -484,3 +486,69 @@ def test_command_uses_canonical_snapshot(monkeypatch, status, exit_code):
     else:
         call_command("monitoring_status", stdout=output)
     assert MonitoringSnapshot.model_validate_json(output.getvalue()) == snapshot
+
+
+def test_resource_samples(monkeypatch):
+    ticks = iter([(100, 25), (200, 65)])
+    monkeypatch.setattr(runtime, "_cpu_ticks", lambda: next(ticks))
+    assert runtime.cpu_check(timezone.now()).metadata["usage_percent"] == 60
+    run = MagicMock(return_value=SimpleNamespace(stdout="0\n97\n"))
+    monkeypatch.setattr(runtime.subprocess, "run", run)
+    assert runtime.gpu_check(timezone.now()).metadata["usage_percent"] == [0, 97]
+    assert run.call_args.kwargs["timeout"] == 2
+    assert run.call_args.args[0][0].startswith("/")
+
+
+@pytest.mark.parametrize("output", ["", "101", "-1", "N/A", "private"])
+def test_invalid_gpu_is_unknown_without_driver_output(monkeypatch, output):
+    monkeypatch.setattr(
+        runtime.subprocess, "run", lambda *a, **kw: SimpleNamespace(stdout=output)
+    )
+    result = service.resource_checks(MonitoringConfiguration(), timezone.now())[1]
+    assert result.status == "unknown"
+    assert "private" not in result.model_dump_json()
+
+
+def test_site_observations(monkeypatch, tmp_path):
+    times = iter([1, 1.25, 2, 2.5])
+    monkeypatch.setattr(
+        runtime,
+        "time",
+        SimpleNamespace(monotonic=lambda: next(times), sleep=lambda _: None),
+    )
+    monkeypatch.setattr(runtime.os, "sysconf", lambda _: 100)
+    traffic = iter([{b"eth0": (0, 0)}, {b"eth0": (1024, 512)}])
+    monkeypatch.setattr(runtime, "_traffic", lambda: next(traffic))
+
+    def sample(pid, name, ticks, start=1):
+        stat = tmp_path / str(pid) / "stat"
+        stat.parent.mkdir(exist_ok=True)
+        stat.write_text(
+            f"{pid} ({name}) S " + "0 " * 10 + f"{ticks} " + "0 " * 7 + str(start)
+        )
+
+    monkeypatch.setattr(runtime, "Path", lambda _: tmp_path)
+    sample(1, "ffmpeg", 10)
+    sample(2, "private ) data", 0)
+    sample(3, "celery", 0)
+
+    def advance(_):
+        sample(1, "ffmpeg", 35)
+        sample(2, "private ) data", 60)
+        sample(3, "celery", 90, 2)
+
+    network = runtime.network_check(timezone.now())
+    assert network.metadata == {"rx_kib_s": 4, "tx_kib_s": 2}
+    monkeypatch.setattr(runtime.time, "sleep", advance)
+    processes = runtime.process_check(timezone.now())
+    assert processes.summary == "other (PID 2) 120.0% · ffmpeg (PID 1) 50.0%"
+
+
+def test_site_probe_failure_is_local(healthy, monkeypatch):
+    monkeypatch.setattr(service, "resource_checks", lambda *_: [check("hardware.cpu")])
+    monkeypatch.setattr(runtime, "_traffic", lambda: {})
+    monkeypatch.setattr(runtime, "_process_ticks", lambda: {})
+    monkeypatch.setattr(
+        runtime, "time", SimpleNamespace(monotonic=lambda: 1, sleep=lambda _: None)
+    )
+    assert [c.status for c in service.site_resources()] == ["ok", "unknown", "unknown"]

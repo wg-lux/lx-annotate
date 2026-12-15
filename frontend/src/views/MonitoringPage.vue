@@ -55,6 +55,7 @@
           </div>
         </div>
       </section>
+      <a class="btn btn-outline-primary mb-3" href="/hub-export">Review storage and start hub transfers</a>
       <section
         v-for="group in groups"
         :key="group.name"
@@ -138,6 +139,7 @@ const categories: Record<string, string> = {
   database: 'Database and migrations',
   resources: 'Knowledge base and terminology',
   storage: 'Storage and disk',
+  hardware: 'CPU and GPU usage',
   processing: 'Media ingestion and processing',
   services: 'System services',
   monitoring: 'Monitoring configuration'

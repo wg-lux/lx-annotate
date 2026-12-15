@@ -2,15 +2,16 @@
   <div class="training-page container-fluid py-4 px-3 px-lg-4">
     <section class="training-hero">
       <div>
-        <p class="training-eyebrow">AI Training</p>
-        <h1 class="training-title">Model Training Control Pane</h1>
+        <p class="training-eyebrow">Künstliche Intelligenz</p>
+        <h1 class="training-title">Modelltraining</h1>
         <p class="training-intro">
-          Start image classification runs or train the lx-anonymizer PHI-region detector from the
-          frontend.
+          Bildklassifikation oder Erkennung personenbezogener Daten trainieren und gespeicherte
+          Läufe auswerten.
         </p>
       </div>
       <div
         class="training-status-chip"
+        role="status"
         :class="statusChipClass"
       >
         {{ statusChipLabel }}
@@ -22,15 +23,13 @@
         <section class="training-card">
           <div class="card-header-row">
             <div>
-              <h2 class="card-header-row__title">Training Run</h2>
-              <p class="card-header-row__description">
-                Pick the training target and parameters for the next backend job.
-              </p>
+              <h2 class="card-header-row__title">Neuer Trainingslauf</h2>
+              <p class="card-header-row__description">Trainingsziel und Parameter auswählen.</p>
             </div>
             <button
               type="button"
               class="btn btn-outline-secondary btn-sm"
-              :disabled="loading || runPolling"
+              :disabled="loading || submitting"
               @click="loadPage"
             >
               Neu laden
@@ -54,7 +53,7 @@
             <div
               class="training-target-control"
               role="group"
-              aria-label="Training target"
+              aria-label="Trainingsziel"
             >
               <button
                 v-for="option in trainingTargetOptions"
@@ -63,6 +62,7 @@
                 class="training-target-button"
                 :class="{ 'training-target-button-active': form.trainingTarget === option.value }"
                 :disabled="runPolling"
+                :aria-pressed="form.trainingTarget === option.value"
                 @click="setTrainingTarget(option.value)"
               >
                 <span>{{ option.label }}</span>
@@ -79,7 +79,7 @@
 
             <template v-if="form.trainingTarget === 'image_multilabel'">
               <label class="training-field">
-                <span>AI Dataset</span>
+                <span>KI-Datensatz</span>
                 <select
                   v-model="form.datasetId"
                   class="form-select"
@@ -103,11 +103,11 @@
               </label>
 
               <div class="training-field">
-                <span>Annotation Source</span>
+                <span>Annotationsquelle</span>
                 <div
                   class="annotation-source-control"
                   role="group"
-                  aria-label="Annotation source"
+                  aria-label="Annotationsquelle"
                 >
                   <button
                     v-for="option in annotationSourceOptions"
@@ -119,6 +119,7 @@
                     }"
                     :data-test="`annotation-source-${option.value}`"
                     :disabled="runPolling"
+                    :aria-pressed="form.annotationSourceScope === option.value"
                     @click="form.annotationSourceScope = option.value"
                   >
                     {{ option.label }}
@@ -134,7 +135,9 @@
                 <div class="dataset-summary-heading">
                   <span>{{ selectedDataset?.label ?? 'AI Dataset' }}</span>
                   <span v-if="datasetSummaryLoading">Lade Datensatz...</span>
-                  <span v-else>{{ effectiveTrainingFrameCount }} Trainingsframes</span>
+                  <span v-else-if="datasetSummaryReady"
+                    >{{ effectiveTrainingFrameCount }} Frames in der Auswahl</span
+                  >
                 </div>
                 <div
                   v-if="datasetSummaryError"
@@ -160,7 +163,7 @@
                     }}</strong>
                   </div>
                   <div class="dataset-summary-grid__item">
-                    <span class="dataset-summary-grid__label">Frame-Frames</span>
+                    <span class="dataset-summary-grid__label">Direkt annotiert</span>
                     <strong class="dataset-summary-grid__value">{{
                       datasetSummary.summary.annotationFrameCount
                     }}</strong>
@@ -191,16 +194,23 @@
                   </div>
                 </div>
                 <div
+                  v-if="datasetSummaryReady"
+                  class="small mb-2"
+                >
+                  Die Auswahl kann unbestätigte Vorhersagen enthalten. Der Server prüft die Eignung
+                  erst beim Start.
+                </div>
+                <div
                   v-if="selectedScopeHasNoFrames"
                   class="dataset-summary-error"
                   role="alert"
                 >
-                  Der ausgewählte Annotation Source enthält keine trainierbaren Frames.
+                  Der ausgewählte Annotationsquelle enthält keine trainierbaren Frames.
                 </div>
               </div>
 
               <label class="training-field">
-                <span>Model Backbone</span>
+                <span>Basismodell</span>
                 <select
                   v-model="form.backboneName"
                   class="form-select"
@@ -219,7 +229,7 @@
               </label>
 
               <label class="training-field">
-                <span>Feature Strategy</span>
+                <span>Merkmalsextraktion</span>
                 <select
                   v-model="form.featureMode"
                   class="form-select"
@@ -239,10 +249,11 @@
 
               <div class="training-grid">
                 <label class="training-field">
-                  <span>Epochs</span>
+                  <span>Epochen</span>
                   <input
                     v-model.number="form.epochs"
                     type="number"
+                    required
                     min="1"
                     class="form-control"
                     data-test="training-epochs-input"
@@ -251,10 +262,11 @@
                 </label>
 
                 <label class="training-field">
-                  <span>Batch Size</span>
+                  <span>Batchgröße</span>
                   <input
                     v-model.number="form.batchSize"
                     type="number"
+                    required
                     min="1"
                     class="form-control"
                     data-test="training-batch-size-input"
@@ -263,10 +275,11 @@
                 </label>
 
                 <label class="training-field">
-                  <span>LabelSet Version</span>
+                  <span>Version des Labelsets</span>
                   <input
                     v-model.number="form.labelsetVersion"
                     type="number"
+                    required
                     min="1"
                     class="form-control"
                     data-test="training-labelset-version-input"
@@ -276,7 +289,7 @@
               </div>
 
               <label class="training-field">
-                <span>Backbone Checkpoint</span>
+                <span>Checkpoint des Basismodells</span>
                 <input
                   v-model="form.backboneCheckpoint"
                   type="text"
@@ -286,7 +299,7 @@
                   placeholder="/absolute/path/to/checkpoint.pth"
                 />
                 <small class="text-muted mt-1">
-                  Optional. Used only if the chosen backbone supports checkpoint loading.
+                  Optional. Nur für Basismodelle mit Checkpoint-Unterstützung.
                 </small>
               </label>
 
@@ -294,6 +307,7 @@
                 <input
                   id="treat-unlabeled-as-negative"
                   v-model="form.treatUnlabeledAsNegative"
+                  aria-describedby="label-policy"
                   class="form-check-input"
                   type="checkbox"
                   :disabled="runPolling"
@@ -302,8 +316,20 @@
                   class="form-check-label"
                   for="treat-unlabeled-as-negative"
                 >
-                  Treat unlabeled entries as negatives
+                  Fehlende Labels als negativ werten
                 </label>
+                <p
+                  id="label-policy"
+                  role="status"
+                  class="mb-0 small"
+                  :class="{ 'text-danger': form.treatUnlabeledAsNegative }"
+                >
+                  {{
+                    form.treatUnlabeledAsNegative
+                      ? 'Achtung: Auch ungeprüfte Befunde zählen als negativ. Das kann das Training verzerren.'
+                      : 'Fehlende Labels werden beim Training ignoriert.'
+                  }}
+                </p>
               </div>
             </template>
 
@@ -321,7 +347,7 @@
               </label>
 
               <label class="training-field">
-                <span>Base Detector</span>
+                <span>Basismodell</span>
                 <select
                   v-model="form.baseModel"
                   class="form-select"
@@ -341,10 +367,11 @@
 
               <div class="training-grid">
                 <label class="training-field">
-                  <span>Epochs</span>
+                  <span>Epochen</span>
                   <input
                     v-model.number="form.epochs"
                     type="number"
+                    required
                     min="1"
                     class="form-control"
                     data-test="phi-epochs-input"
@@ -353,10 +380,11 @@
                 </label>
 
                 <label class="training-field">
-                  <span>Batch Size</span>
+                  <span>Batchgröße</span>
                   <input
                     v-model.number="form.batchSize"
                     type="number"
+                    required
                     min="1"
                     class="form-control"
                     data-test="phi-batch-size-input"
@@ -365,7 +393,7 @@
                 </label>
 
                 <label class="training-field">
-                  <span>Input Size</span>
+                  <span>Eingabegröße</span>
                   <input
                     v-model.number="form.inputSize"
                     type="number"
@@ -380,7 +408,7 @@
 
               <div class="training-grid">
                 <label class="training-field">
-                  <span>Device</span>
+                  <span>Gerät</span>
                   <input
                     v-model="form.device"
                     type="text"
@@ -392,7 +420,7 @@
                 </label>
 
                 <label class="training-field">
-                  <span>Workers</span>
+                  <span>Arbeitsprozesse</span>
                   <input
                     v-model.number="form.workers"
                     type="number"
@@ -418,7 +446,7 @@
 
               <div class="training-grid">
                 <label class="training-field">
-                  <span>Confidence</span>
+                  <span>Konfidenz</span>
                   <input
                     v-model.number="form.confidenceThreshold"
                     type="number"
@@ -446,7 +474,7 @@
                 </label>
 
                 <label class="training-field">
-                  <span>Class IDs</span>
+                  <span>Klassen-IDs</span>
                   <input
                     v-model="form.classIds"
                     type="text"
@@ -459,7 +487,7 @@
               </div>
 
               <label class="training-field">
-                <span>Output Directory</span>
+                <span>Ausgabeverzeichnis</span>
                 <input
                   v-model="form.outputDir"
                   type="text"
@@ -471,7 +499,7 @@
               </label>
 
               <label class="training-field">
-                <span>Run Name</span>
+                <span>Laufname</span>
                 <input
                   v-model="form.runName"
                   type="text"
@@ -495,18 +523,17 @@
                   class="form-check-label"
                   for="phi-export-onnx"
                 >
-                  Export ONNX for lx-anonymizer
+                  ONNX für lx-anonymizer exportieren
                 </label>
               </div>
             </template>
 
             <div class="actions-row">
               <button
-                type="button"
+                type="submit"
                 class="btn btn-primary"
                 data-test="start-training-run"
                 :disabled="runPolling || !canStartTraining"
-                @click="startTraining"
               >
                 {{ startTrainingLabel }}
               </button>
@@ -529,6 +556,7 @@
                 type="button"
                 class="recent-run-row"
                 :class="{ 'recent-run-row-active': currentRun?.runId === run.runId }"
+                :aria-pressed="currentRun?.runId === run.runId"
                 @click="selectRun(run)"
               >
                 <span class="recent-run-row__label">{{ runDatasetLabel(run) }}</span>
@@ -541,20 +569,38 @@
       </div>
 
       <div class="col-12 col-xl-5">
+        <div
+          v-if="monitoringError"
+          class="alert alert-warning"
+          role="alert"
+        >
+          {{ monitoringError }}
+        </div>
+        <TrainingEvaluation
+          v-if="
+            currentRun?.status === 'completed' &&
+            currentRun.trainingTarget !== 'phi_region_detector'
+          "
+          :key="currentRun.runId"
+          :result="currentRun.result"
+          :dataset="runDatasetLabel(currentRun)"
+          :epochs="currentRun.epochs"
+          :run-id="currentRun.runId"
+        />
         <aside class="training-card training-card-contrast">
-          <h2 class="training-card-contrast__title">Run Status</h2>
-          <p class="status-intro">Current state of the latest run started from this page.</p>
+          <h2 class="training-card-contrast__title">Ausgewählter Lauf</h2>
+          <p class="status-intro">Gespeicherte Angaben zum Trainingslauf</p>
 
           <dl
             v-if="currentRun"
             class="training-summary"
           >
             <div class="training-summary__item">
-              <dt class="training-summary__term">Run ID</dt>
+              <dt class="training-summary__term">Lauf-ID</dt>
               <dd class="training-summary__value">{{ currentRun.runId }}</dd>
             </div>
             <div class="training-summary__item">
-              <dt class="training-summary__term">Target</dt>
+              <dt class="training-summary__term">Trainingsziel</dt>
               <dd class="training-summary__value">
                 {{ trainingTargetLabel(currentRun.trainingTarget) }}
               </dd>
@@ -564,16 +610,35 @@
               <dd class="training-summary__value">{{ runStatusLabel(currentRun.status) }}</dd>
             </div>
             <div class="training-summary__item">
-              <dt class="training-summary__term">Dataset</dt>
+              <dt class="training-summary__term">Datensatz</dt>
               <dd class="training-summary__value">{{ runDatasetLabel(currentRun) }}</dd>
             </div>
             <div
               v-if="currentRun.trainingTarget !== 'phi_region_detector'"
               class="training-summary__item"
             >
-              <dt class="training-summary__term">Annotation Source</dt>
+              <dt class="training-summary__term">Annotationsquelle</dt>
               <dd class="training-summary__value">
-                {{ annotationSourceLabel(currentRun.annotationSourceScope ?? 'all') }}
+                {{
+                  currentRun.annotationSourceScope
+                    ? annotationSourceLabel(currentRun.annotationSourceScope)
+                    : 'Nicht dokumentiert'
+                }}
+              </dd>
+            </div>
+            <div
+              v-if="currentRun.trainingTarget !== 'phi_region_detector'"
+              class="training-summary__item"
+            >
+              <dt class="training-summary__term">Fehlende Labels</dt>
+              <dd class="training-summary__value">
+                {{
+                  currentRun.treatUnlabeledAsNegative === true
+                    ? 'Als negativ gewertet'
+                    : currentRun.treatUnlabeledAsNegative === false
+                      ? 'Ignoriert'
+                      : 'Nicht dokumentiert'
+                }}
               </dd>
             </div>
             <div class="training-summary__item">
@@ -581,32 +646,32 @@
               <dd class="training-summary__value">{{ currentRun.backboneName }}</dd>
             </div>
             <div class="training-summary__item">
-              <dt class="training-summary__term">Feature Mode</dt>
+              <dt class="training-summary__term">Merkmalsextraktion</dt>
               <dd class="training-summary__value">{{ currentRun.featureMode }}</dd>
             </div>
             <div class="training-summary__item">
-              <dt class="training-summary__term">Created</dt>
+              <dt class="training-summary__term">Erstellt</dt>
               <dd class="training-summary__value">{{ formatTimestamp(currentRun.createdAt) }}</dd>
             </div>
             <div
               v-if="currentRun.finishedAt"
               class="training-summary__item"
             >
-              <dt class="training-summary__term">Finished</dt>
+              <dt class="training-summary__term">Beendet</dt>
               <dd class="training-summary__value">{{ formatTimestamp(currentRun.finishedAt) }}</dd>
             </div>
             <div
               v-if="currentRun.result?.modelPath"
               class="training-summary__item"
             >
-              <dt class="training-summary__term">Model Path</dt>
+              <dt class="training-summary__term">Modellpfad</dt>
               <dd class="training-summary__value">{{ currentRun.result.modelPath }}</dd>
             </div>
             <div
               v-if="currentRun.result?.metaPath"
               class="training-summary__item"
             >
-              <dt class="training-summary__term">Meta Path</dt>
+              <dt class="training-summary__term">Metadatenpfad</dt>
               <dd class="training-summary__value">{{ currentRun.result.metaPath }}</dd>
             </div>
             <div
@@ -620,7 +685,7 @@
           </dl>
           <p
             v-else
-            class="text-muted mb-0"
+            class="mb-0"
           >
             Noch kein Training gestartet.
           </p>
@@ -637,16 +702,11 @@
         <aside class="training-card mt-4">
           <div class="card-header-row">
             <div>
-              <h2 class="card-header-row__title">Output Log</h2>
-              <p class="card-header-row__description">
-                Captured command output from the current run.
-              </p>
+              <h2 class="card-header-row__title">Protokoll</h2>
+              <p class="card-header-row__description">Ausgabe des ausgewählten Laufs.</p>
             </div>
           </div>
-          <details
-            class="training-log-details"
-            open
-          >
+          <details class="training-log-details">
             <summary class="training-log-details__disclosure">Ausgabe anzeigen</summary>
             <pre
               class="training-log"
@@ -678,14 +738,19 @@ import {
   type ModelTrainingRunRecord
 } from '@/api/modelTrainingApi'
 import { useToastStore } from '@/stores/toastStore'
-import { computed, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
+import TrainingEvaluation from '@/components/TrainingEvaluation.vue'
+import { usePolling } from '@/composables/usePolling'
+import { computed, onBeforeUnmount, reactive, ref, watch } from 'vue'
 import { createRuntimeLogger } from '@/utils/runtimeLogger'
 
 const toast = useToastStore()
 const logger = createRuntimeLogger('model-training')
 
 const loading = ref(true)
-const runPolling = ref(false)
+const submitting = ref(false)
+const monitoringError = ref('')
+const optionsReady = ref(false)
+let generation = 0
 const errorMessage = ref('')
 const runErrorMessage = ref('')
 const currentRun = ref<ModelTrainingRunRecord | null>(null)
@@ -697,7 +762,7 @@ const featureModeOptions = ref<ModelTrainingOption[]>([])
 const phiBaseModelOptions = ref<ModelTrainingOption[]>([])
 const imageDefaults = ref<ModelTrainingOptionsResponse['defaults'] | null>(null)
 const phiDefaults = ref<PhiRegionDetectorTrainingDefaults | null>(null)
-const pollTimer = ref<number | null>(null)
+const runPolling = computed(() => submitting.value || recentRuns.value.some(isRunActive))
 const datasetSummary = ref<AiDatasetFrameBucketDistribution | null>(null)
 const datasetSummaryLoading = ref(false)
 const datasetSummaryError = ref('')
@@ -738,7 +803,7 @@ const form = reactive({
   classIds: '',
   labelsetVersion: 2,
   backboneCheckpoint: '',
-  treatUnlabeledAsNegative: true
+  treatUnlabeledAsNegative: false
 })
 
 const startTrainingLabel = computed(() =>
@@ -795,15 +860,17 @@ const selectedScopeHasNoFrames = computed(
 const imageTrainingReady = computed(
   () => datasetSummaryReady.value && effectiveTrainingFrameCount.value > 0
 )
-const canStartTraining = computed(() =>
-  form.trainingTarget === 'phi_region_detector'
-    ? Boolean(form.datasetYaml.trim())
-    : imageTrainingReady.value
+const canStartTraining = computed(
+  () =>
+    optionsReady.value &&
+    (form.trainingTarget === 'phi_region_detector'
+      ? Boolean(form.datasetYaml.trim())
+      : imageTrainingReady.value)
 )
 
 const statusChipLabel = computed(() => {
   if (!currentRun.value) {
-    return loading.value ? 'Lade Optionen' : 'Bereit'
+    return loading.value ? 'Lade Optionen' : optionsReady.value ? 'Bereit' : 'Laden fehlgeschlagen'
   }
   return runStatusLabel(currentRun.value.status)
 })
@@ -832,7 +899,7 @@ const runOutputLog = computed(() => {
   const output = [currentRun.value?.stdout, currentRun.value?.stderr]
     .filter((value) => value && value.trim())
     .join('\n')
-  return output || 'No output yet.'
+  return output || 'Noch keine Ausgabe.'
 })
 
 function isRunActive(run: ModelTrainingRunRecord): boolean {
@@ -879,7 +946,7 @@ function runDatasetLabel(run: ModelTrainingRunRecord): string {
   if (run.datasetId) {
     return `ID ${String(run.datasetId)}`
   }
-  return 'External dataset'
+  return 'Externer Datensatz'
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -920,13 +987,6 @@ function artifactLabel(key: string): string {
     .replace(/\b\w/g, (match) => match.toUpperCase())
 }
 
-function stopPolling(): void {
-  if (pollTimer.value !== null) {
-    window.clearInterval(pollTimer.value)
-    pollTimer.value = null
-  }
-}
-
 function applyDefaults(): void {
   const preferredDataset =
     trainingDatasetOptions.value.find((dataset) => dataset.isActive) ??
@@ -934,8 +994,8 @@ function applyDefaults(): void {
   const currentDatasetIsTrainable = trainingDatasetOptions.value.some(
     (dataset) => String(dataset.id) === form.datasetId
   )
-  if ((!form.datasetId || !currentDatasetIsTrainable) && preferredDataset) {
-    form.datasetId = String(preferredDataset.id)
+  if (!currentDatasetIsTrainable) {
+    form.datasetId = preferredDataset ? String(preferredDataset.id) : ''
   }
 }
 
@@ -952,6 +1012,7 @@ async function loadDatasetSummary(datasetId: string): Promise<void> {
   try {
     const summary = await fetchAiDatasetFrameBucketDistribution(datasetId)
     if (requestId === datasetSummaryRequestId) {
+      if (String(summary.datasetId) !== datasetId) throw new Error('Unexpected dataset identifier')
       datasetSummary.value = summary
     }
   } catch (error) {
@@ -973,7 +1034,7 @@ function applyImageTrainingDefaults(defaults: ModelTrainingOptionsResponse['defa
   form.batchSize = defaults.batchSize
   form.labelsetVersion = defaults.labelsetVersion
   form.backboneCheckpoint = defaults.backboneCheckpoint ?? ''
-  form.treatUnlabeledAsNegative = defaults.treatUnlabeledAsNegative
+  form.treatUnlabeledAsNegative = false
 }
 
 function applyPhiDefaults(
@@ -1014,14 +1075,17 @@ async function loadPage(): Promise<void> {
   loading.value = true
   errorMessage.value = ''
   runErrorMessage.value = ''
-  stopPolling()
-
+  const request = ++generation
+  optionsReady.value = false
   try {
     const [options, runs] = await Promise.all([
       fetchModelTrainingOptions(),
       fetchModelTrainingRuns()
     ])
+    if (request !== generation) return
+    monitoringError.value = ''
     applyLoadedOptions(options)
+    optionsReady.value = true
     applyLoadedRuns(runs)
   } catch (error) {
     logger.error('page-load-failed', error)
@@ -1041,8 +1105,9 @@ function applyLoadedOptions(options: ModelTrainingOptionsResponse): void {
   imageDefaults.value = options.defaults
   phiDefaults.value = options.phiRegionDetector.defaults
   applyImageTrainingDefaults(options.defaults)
+  const previousDataset = form.datasetId
   applyDefaults()
-  if (form.trainingTarget === 'image_multilabel') {
+  if (form.datasetId === previousDataset && form.trainingTarget === 'image_multilabel') {
     void loadDatasetSummary(form.datasetId)
   }
   applyPhiDefaults(options.phiRegionDetector.defaults)
@@ -1056,109 +1121,90 @@ function loadedRunError(run: ModelTrainingRunRecord | null): string {
 
 function applyLoadedRuns(runs: ModelTrainingRunRecord[]): void {
   recentRuns.value = runs
-  const activeRun = runs.find(isRunActive) ?? runs.at(0) ?? null
-  currentRun.value = activeRun
-  runErrorMessage.value = loadedRunError(activeRun)
-  if (!activeRun || !isRunActive(activeRun)) {
-    runPolling.value = false
-    return
-  }
-  runPolling.value = true
-  startPolling(activeRun.runId)
+  const selected = runs.find((run) => run.runId === currentRun.value?.runId)
+  currentRun.value = selected ?? runs.find(isRunActive) ?? runs.at(0) ?? null
+  runErrorMessage.value = loadedRunError(currentRun.value)
 }
 
 async function refreshRun(runId: string): Promise<void> {
+  const request = generation
   try {
     const run = await fetchModelTrainingRun(runId)
-    currentRun.value = run
-    recentRuns.value = [run, ...recentRuns.value.filter((entry) => entry.runId !== run.runId)]
-
-    if (run.status === 'completed') {
-      runPolling.value = false
-      stopPolling()
-      toast.success({ text: 'Training abgeschlossen.' })
-    } else if (run.status === 'failed' || run.status === 'lost') {
-      runPolling.value = false
-      stopPolling()
-      runErrorMessage.value = run.error || 'Training fehlgeschlagen.'
-      toast.error({
-        text: run.status === 'lost' ? 'Trainingsergebnis verloren.' : 'Training fehlgeschlagen.'
-      })
-    }
+    if (request !== generation) return
+    if (run.runId !== runId) throw new Error('Unexpected training run identifier')
+    monitoringError.value = ''
+    recentRuns.value = recentRuns.value.map((entry) => (entry.runId === runId ? run : entry))
+    if (currentRun.value?.runId === runId) selectRun(run)
+    if (run.status === 'completed') toast.success({ text: 'Training abgeschlossen.' })
+    if (run.status === 'failed' || run.status === 'lost')
+      toast.error({ text: runStatusLabel(run.status) })
   } catch (error) {
+    if (request !== generation) return
     logger.error('run-refresh-failed', error)
-    runPolling.value = false
-    stopPolling()
-    runErrorMessage.value = 'Der Trainingsstatus konnte nicht aktualisiert werden.'
+    monitoringError.value =
+      'Trainingsstatus nicht aktuell. Die Abfrage wird automatisch wiederholt.'
   }
-}
-
-function startPolling(runId: string): void {
-  stopPolling()
-  runPolling.value = true
-  pollTimer.value = window.setInterval(() => {
-    void refreshRun(runId)
-  }, 2000)
 }
 
 function selectRun(run: ModelTrainingRunRecord): void {
   currentRun.value = run
-  runErrorMessage.value = run.error || ''
-  if (isRunActive(run)) {
-    startPolling(run.runId)
-  } else {
-    runPolling.value = false
-    stopPolling()
-  }
+  runErrorMessage.value = loadedRunError(run)
+}
+
+function trainingPayload(): ModelTrainingRunPayload {
+  return form.trainingTarget === 'phi_region_detector'
+    ? {
+        trainingTarget: form.trainingTarget,
+        datasetYaml: form.datasetYaml.trim(),
+        outputDir: form.outputDir.trim(),
+        baseModel: form.baseModel,
+        runName: form.runName.trim() || null,
+        epochs: form.epochs,
+        batchSize: form.batchSize,
+        inputSize: form.inputSize,
+        device: form.device.trim() || 'auto',
+        workers: form.workers,
+        patience: form.patience,
+        exportOnnx: form.exportOnnx,
+        confidenceThreshold: form.confidenceThreshold,
+        nmsThreshold: form.nmsThreshold,
+        classIds: form.classIds.trim()
+      }
+    : {
+        datasetId: Number(form.datasetId),
+        annotationSourceScope: form.annotationSourceScope,
+        backboneName: form.backboneName,
+        featureMode: form.featureMode,
+        epochs: form.epochs,
+        batchSize: form.batchSize,
+        labelsetVersion: form.labelsetVersion,
+        treatUnlabeledAsNegative: form.treatUnlabeledAsNegative,
+        backboneCheckpoint: form.backboneCheckpoint.trim() || null
+      }
 }
 
 async function startTraining(): Promise<void> {
+  if (loading.value || runPolling.value || !canStartTraining.value) return
+  submitting.value = true
+  const request = generation
   runErrorMessage.value = ''
   errorMessage.value = ''
 
   try {
-    const payload: ModelTrainingRunPayload =
-      form.trainingTarget === 'phi_region_detector'
-        ? {
-            trainingTarget: form.trainingTarget,
-            datasetYaml: form.datasetYaml.trim(),
-            outputDir: form.outputDir.trim(),
-            baseModel: form.baseModel,
-            runName: form.runName.trim() || null,
-            epochs: form.epochs,
-            batchSize: form.batchSize,
-            inputSize: form.inputSize,
-            device: form.device.trim() || 'auto',
-            workers: form.workers,
-            patience: form.patience,
-            exportOnnx: form.exportOnnx,
-            confidenceThreshold: form.confidenceThreshold,
-            nmsThreshold: form.nmsThreshold,
-            classIds: form.classIds.trim()
-          }
-        : {
-            datasetId: Number(form.datasetId),
-            annotationSourceScope: form.annotationSourceScope,
-            backboneName: form.backboneName,
-            featureMode: form.featureMode,
-            epochs: form.epochs,
-            batchSize: form.batchSize,
-            labelsetVersion: form.labelsetVersion,
-            treatUnlabeledAsNegative: form.treatUnlabeledAsNegative,
-            backboneCheckpoint: form.backboneCheckpoint.trim() || null
-          }
-    const run = await createModelTrainingRun(payload)
+    const run = await createModelTrainingRun(trainingPayload())
 
-    currentRun.value = run
+    if (request !== generation) return
+    selectRun(run)
     recentRuns.value = [run, ...recentRuns.value.filter((entry) => entry.runId !== run.runId)]
     toast.success({ text: 'Training gestartet.' })
-    startPolling(run.runId)
-    void refreshRun(run.runId)
+    if (isRunActive(run)) await refreshRun(run.runId)
   } catch (error) {
     logger.error('run-start-failed', error)
     const message = fieldErrorMessage(error, 'Der Trainingslauf konnte nicht gestartet werden.')
-    runErrorMessage.value = message
+    errorMessage.value = message
     toast.error({ text: message })
+  } finally {
+    submitting.value = false
   }
 }
 
@@ -1172,30 +1218,28 @@ function formatTimestamp(value: string | null): string {
   }).format(new Date(value))
 }
 
-watch(
-  () => form.datasetId,
-  (datasetId) => {
-    if (form.trainingTarget === 'image_multilabel') {
-      void loadDatasetSummary(datasetId)
-    }
-  }
-)
+watch([() => form.datasetId, () => form.trainingTarget], () => {
+  void loadDatasetSummary(form.trainingTarget === 'image_multilabel' ? form.datasetId : '')
+})
+watch([() => form.datasetId, () => form.annotationSourceScope, () => form.labelsetVersion], () => {
+  form.treatUnlabeledAsNegative = false
+})
 
-watch(
-  () => form.trainingTarget,
-  (trainingTarget) => {
-    if (trainingTarget === 'image_multilabel') {
-      void loadDatasetSummary(form.datasetId)
-    }
+usePolling({
+  intervalMs: 2000,
+  initialTask: loadPage,
+  task: async () => {
+    const active = recentRuns.value.find(isRunActive)
+    if (active && !submitting.value && !loading.value) await refreshRun(active.runId)
+  },
+  onError: (error) => {
+    logger.error('monitoring-failed', error)
   }
-)
-
-onMounted(() => {
-  void loadPage()
 })
 
 onBeforeUnmount(() => {
-  stopPolling()
+  generation++
+  datasetSummaryRequestId++
 })
 </script>
 

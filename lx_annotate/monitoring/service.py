@@ -31,7 +31,14 @@ from .database import (
     migration_check,
     processing_check,
 )
-from .runtime import service_checks, storage_check
+from .runtime import (
+    cpu_check,
+    gpu_check,
+    network_check,
+    process_check,
+    service_checks,
+    storage_check,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -196,6 +203,51 @@ def _guard(
         )
 
 
+def resource_checks(
+    config: MonitoringConfiguration, now: datetime
+) -> list[MonitoringCheck]:
+    checks = [
+        _guard("hardware.cpu", now, lambda: cpu_check(now), required=False),
+        _guard("hardware.gpu", now, lambda: gpu_check(now), required=False),
+    ]
+    for location in config.storage:
+        checks.append(
+            _guard(
+                f"storage.{location.key}",
+                now,
+                partial(storage_check, location, config, now),
+                required=location.required,
+            )
+        )
+    return checks
+
+
+def site_resources() -> list[MonitoringCheck]:
+    """Only hardware and storage observations, never service or database details."""
+    now = timezone.now()
+    try:
+        config, _ = load_configuration()
+    except (ValueError, OSError):
+        return [
+            MonitoringCheck(
+                key="storage.configuration",
+                status="error",
+                summary="Storage monitoring configuration is unavailable.",
+                observed_at=now,
+            )
+        ]
+    return [
+        *resource_checks(config, now),
+        _guard("hardware.network", now, lambda: network_check(now), required=False),
+        _guard(
+            "hardware.high_cpu_processes",
+            now,
+            lambda: process_check(now),
+            required=False,
+        ),
+    ]
+
+
 def build_monitoring_snapshot() -> MonitoringSnapshot:
     now = timezone.now()
     app_version = installed_version("lx-annotate")
@@ -263,15 +315,7 @@ def build_monitoring_snapshot() -> MonitoringSnapshot:
     checks.append(
         _guard("resources.knowledge_base", now, lambda: knowledge_base_check(now))
     )
-    for location in config.storage:
-        checks.append(
-            _guard(
-                f"storage.{location.key}",
-                now,
-                partial(storage_check, location, config, now),
-                required=location.required,
-            )
-        )
+    checks.extend(resource_checks(config, now))
     database_checks: list[MonitoringCheck] = []
     try:
         with diagnostic_connection() as connection:

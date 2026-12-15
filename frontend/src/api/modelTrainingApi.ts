@@ -80,6 +80,19 @@ export interface ModelTrainingRunPayload {
   backboneCheckpoint?: string | null
 }
 
+export interface TrainingScores {
+  precision: number | null
+  recall: number | null
+  f1: number | null
+}
+
+export interface TrainingEvaluationScores extends TrainingScores {
+  tp?: number
+  fp?: number
+  fn?: number
+  perLabel: Array<(TrainingScores & { support: number }) | null>
+}
+
 export interface ModelTrainingRunRecord {
   runId: string
   trainingTarget?: 'image_multilabel' | 'phi_region_detector'
@@ -102,6 +115,14 @@ export interface ModelTrainingRunRecord {
   finishedAt: string | null
   result: {
     modelPath?: string
+    trainingResult?: {
+      modelSpec?: { labels?: string[] }
+      metrics?: {
+        validation?: TrainingEvaluationScores
+        test?: TrainingEvaluationScores
+        classWeights?: number[]
+      }
+    }
     metaPath?: string
     history?: {
       trainLoss?: number[]

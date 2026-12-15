@@ -1,7 +1,8 @@
-import { flushPromises, mount } from '@vue/test-utils'
+import { enableAutoUnmount, flushPromises, mount } from '@vue/test-utils'
 import { createPinia, setActivePinia } from 'pinia'
-import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
+import { convertIncomingResponseData } from '@/api/axiosInstance'
 import ModelTrainingPage from '../ModelTrainingPage.vue'
 
 const hoisted = vi.hoisted(() => ({
@@ -32,7 +33,12 @@ vi.mock('@/stores/toastStore', () => ({
   })
 }))
 
+enableAutoUnmount(afterEach)
+
 describe('ModelTrainingPage', () => {
+  afterEach(() => {
+    vi.useRealTimers()
+  })
   beforeEach(() => {
     vi.clearAllMocks()
     setActivePinia(createPinia())
@@ -161,7 +167,7 @@ describe('ModelTrainingPage', () => {
       epochs: 10,
       batchSize: 32,
       labelsetVersion: 2,
-      treatUnlabeledAsNegative: true,
+      treatUnlabeledAsNegative: false,
       backboneCheckpoint: null,
       createdAt: '2026-04-17T10:00:00Z',
       startedAt: null,
@@ -181,7 +187,7 @@ describe('ModelTrainingPage', () => {
       epochs: 10,
       batchSize: 32,
       labelsetVersion: 2,
-      treatUnlabeledAsNegative: true,
+      treatUnlabeledAsNegative: false,
       backboneCheckpoint: null,
       createdAt: '2026-04-17T10:00:00Z',
       startedAt: '2026-04-17T10:00:01Z',
@@ -194,7 +200,7 @@ describe('ModelTrainingPage', () => {
       stdout: 'training finished'
     })
 
-    const wrapper = mount(ModelTrainingPage)
+    const wrapper = mount(ModelTrainingPage, { attachTo: document.body })
     await flushPromises()
 
     expect(hoisted.fetchModelTrainingOptions).toHaveBeenCalledTimes(1)
@@ -207,7 +213,7 @@ describe('ModelTrainingPage', () => {
     )
     expect(wrapper.text()).toContain('nicht als Frame-Annotationen gespeichert')
     expect(wrapper.get('[data-test="training-dataset-summary"]').text()).toContain(
-      '6 Trainingsframes'
+      '6 Frames in der Auswahl'
     )
 
     await wrapper.get('[data-test="start-training-run"]').trigger('click')
@@ -221,7 +227,7 @@ describe('ModelTrainingPage', () => {
       epochs: 10,
       batchSize: 32,
       labelsetVersion: 2,
-      treatUnlabeledAsNegative: true,
+      treatUnlabeledAsNegative: false,
       backboneCheckpoint: null
     })
     expect(hoisted.fetchModelTrainingRun).toHaveBeenCalledWith('run-1')
@@ -273,23 +279,48 @@ describe('ModelTrainingPage', () => {
       stdout: 'training finished'
     })
 
-    const wrapper = mount(ModelTrainingPage)
+    const wrapper = mount(ModelTrainingPage, { attachTo: document.body })
     await flushPromises()
 
+    const policy = wrapper.get<HTMLInputElement>('#treat-unlabeled-as-negative')
+    expect(policy.element.checked).toBe(false)
+    await policy.setValue(true)
     await wrapper.get('[data-test="annotation-source-segment_only"]').trigger('click')
+    expect(policy.element.checked).toBe(false)
+    await policy.setValue(true)
     await wrapper.get('[data-test="start-training-run"]').trigger('click')
     await flushPromises()
 
     expect(wrapper.get('[data-test="training-dataset-summary"]').text()).toContain(
-      '4 Trainingsframes'
+      '4 Frames in der Auswahl'
     )
     expect(hoisted.createModelTrainingRun).toHaveBeenCalledWith(
       expect.objectContaining({
         datasetId: 7,
+        treatUnlabeledAsNegative: true,
         annotationSourceScope: 'segment_only'
       })
     )
     expect(wrapper.text()).toContain('Nur Segmente')
+  })
+
+  it('uses native number validation before requesting a run', async () => {
+    const wrapper = mount(ModelTrainingPage, { attachTo: document.body })
+    await flushPromises()
+    expect(hoisted.fetchAiDatasetFrameBucketDistribution).toHaveBeenCalledTimes(1)
+    await wrapper.get('[data-test="training-epochs-input"]').setValue('0')
+    await wrapper.get('[data-test="start-training-run"]').trigger('click')
+    expect(hoisted.createModelTrainingRun).not.toHaveBeenCalled()
+  })
+
+  it('rejects a summary for a different dataset without displaying an invented zero', async () => {
+    hoisted.fetchAiDatasetFrameBucketDistribution.mockResolvedValueOnce({ datasetId: 99 })
+    const wrapper = mount(ModelTrainingPage, { attachTo: document.body })
+    await flushPromises()
+    const summary = wrapper.get('[data-test="training-dataset-summary"]')
+    expect(summary.get('[role="alert"]').text()).toContain('nicht geladen')
+    expect(summary.text()).not.toContain('0 Frames')
+    expect(wrapper.get('[data-test="start-training-run"]').attributes('disabled')).toBeDefined()
   })
 
   it('disables image training when selected annotation scope has no frames', async () => {
@@ -321,7 +352,7 @@ describe('ModelTrainingPage', () => {
       mergedFrameBuckets: []
     })
 
-    const wrapper = mount(ModelTrainingPage)
+    const wrapper = mount(ModelTrainingPage, { attachTo: document.body })
     await flushPromises()
 
     await wrapper.get('[data-test="annotation-source-segment_only"]').trigger('click')
@@ -343,7 +374,7 @@ describe('ModelTrainingPage', () => {
       }
     })
 
-    const wrapper = mount(ModelTrainingPage)
+    const wrapper = mount(ModelTrainingPage, { attachTo: document.body })
     await flushPromises()
 
     await wrapper.get('[data-test="start-training-run"]').trigger('click')
@@ -406,7 +437,7 @@ describe('ModelTrainingPage', () => {
       stdout: 'phi training finished'
     })
 
-    const wrapper = mount(ModelTrainingPage)
+    const wrapper = mount(ModelTrainingPage, { attachTo: document.body })
     await flushPromises()
 
     await wrapper.findAll('.training-target-button')[1].trigger('click')
@@ -433,6 +464,7 @@ describe('ModelTrainingPage', () => {
     })
     expect(wrapper.text()).toContain('PHI Region Detector')
     expect(wrapper.text()).toContain('/tmp/phi.onnx')
+    expect(wrapper.find('.evaluation').exists()).toBe(false)
   })
 
   it('restores recent persisted runs and renders lost state', async () => {
@@ -460,11 +492,189 @@ describe('ModelTrainingPage', () => {
       }
     ])
 
-    const wrapper = mount(ModelTrainingPage)
+    const wrapper = mount(ModelTrainingPage, { attachTo: document.body })
     await flushPromises()
 
     expect(wrapper.get('[data-test="training-runs-list"]').text()).toContain('Dataset A')
     expect(wrapper.text()).toContain('Ergebnis verloren')
     expect(wrapper.text()).toContain('Marked LOST after backend restart.')
+  })
+
+  it('distinguishes measured zero from missing scores and keeps split labels aligned', async () => {
+    const validation = {
+      tp: 0,
+      fp: 2,
+      fn: 5,
+      precision: 0,
+      recall: 0,
+      f1: 0,
+      perLabel: [
+        { support: 5, precision: 0, recall: 0, f1: 0 },
+        { support: 0, precision: null, recall: 0, f1: 0 }
+      ]
+    }
+    const test = { precision: 2, recall: null, f1: 0.0002, perLabel: [] }
+    hoisted.fetchModelTrainingRuns.mockResolvedValue([
+      {
+        runId: 'complete',
+        epochs: 4,
+        datasetName: 'Dataset A',
+        status: 'completed',
+        treatUnlabeledAsNegative: true,
+        result: {
+          history: { trainLoss: [1, 0.7, 0.38, 0.21], valLoss: [0.86, 0.62, 0.5, 0.69] },
+          trainingResult: {
+            modelSpec: { labels: ['blood', 'polyp'] },
+            metrics: { validation, test, classWeights: [1, 0] }
+          }
+        }
+      }
+    ])
+    const wrapper = mount(ModelTrainingPage, { attachTo: document.body })
+    await flushPromises()
+    expect(wrapper.text()).toContain('Als negativ gewertet')
+    const panel = wrapper.get('.evaluation')
+    expect(panel.get('.identity').text()).toContain('Dataset A · Lauf complete')
+    expect(panel.get('.counts').text()).toContain('Falsch negativ 5')
+    expect(panel.get('polyline').attributes('points')).toMatch(/^0,0 .* 300,79$/)
+    expect(panel.get('.epoch-values tbody tr:last-child').text()).toContain('0,210,69')
+    const rows = panel.findAll('.table-responsive tbody tr')
+    expect(rows[0]?.get('th').text()).toContain('blood')
+    expect(rows[0]?.get('small').text()).toBe('Positive Frames: 5')
+    expect(rows[0]?.findAll('td').map((cell) => cell.text().replace(/\s/g, ''))).toEqual([
+      '0%',
+      '0%',
+      '0%'
+    ])
+    expect(rows[1]?.get('th').text()).toContain('Trainingsgewicht 0')
+    expect(rows[1]?.findAll('td').map((cell) => cell.text())).toEqual(['—', '—', '—'])
+    await panel.get('button[aria-pressed="false"]').trigger('click')
+    expect(panel.get('h3').text()).toContain('Test')
+    expect(panel.find('.table-responsive').exists()).toBe(false)
+    expect(panel.find('.counts').exists()).toBe(false)
+    expect(panel.findAll('dd').map((el) => el.text())).toEqual(['—', '—', '< 0,1 %'])
+  })
+
+  it('preserves the reviewed run on reload and distinguishes undefined precision from zero recall', async () => {
+    const validation = { tp: 0, fp: 0, fn: 3, precision: 0, recall: 0, f1: 0, perLabel: [] }
+    const test = { ...validation, fn: 0, fp: -1 }
+    hoisted.fetchModelTrainingRuns.mockResolvedValue([
+      { runId: 'newer', status: 'completed', result: null },
+      {
+        runId: 'older',
+        status: 'completed',
+        result: {
+          trainingResult: { metrics: { validation, test } },
+          history: { trainLoss: [0], valLoss: [0] }
+        }
+      }
+    ])
+    const wrapper = mount(ModelTrainingPage, { attachTo: document.body })
+    await flushPromises()
+    await wrapper.get('.recent-run-row[aria-pressed="false"]').trigger('click')
+    await wrapper.get('.card-header-row button').trigger('click')
+    await flushPromises()
+    const panel = wrapper.get('.evaluation')
+    expect(panel.get('.identity').text()).toContain('older')
+    expect(panel.findAll('dd').map((el) => el.text().replace(/\s/g, ''))).toEqual(['—', '0%', '0%'])
+    expect(panel.find('svg').exists()).toBe(false)
+    expect(panel.get('details').element.open).toBe(true)
+    await panel.get('button[aria-pressed="false"]').trigger('click')
+    expect(panel.find('.counts').exists()).toBe(false)
+    expect(panel.findAll('dd').map((el) => el.text())).toEqual(['—', '—', '—'])
+  })
+
+  it('renders the server wire format through the shared response converter', async () => {
+    const validation = {
+      tp: 3,
+      fp: 1,
+      fn: 2,
+      precision: 0.75,
+      recall: 0.6,
+      f1: 0.66666,
+      per_label: [{ support: 5, precision: 0.75, recall: 0.6, f1: 0.66666 }]
+    }
+    const data = convertIncomingResponseData([
+      {
+        run_id: 'wire',
+        status: 'completed',
+        dataset_name: 'Dataset A',
+        epochs: 3,
+        training_target: 'image_multilabel',
+        treat_unlabeled_as_negative: false,
+        result: {
+          training_result: {
+            model_spec: { labels: ['polyp'] },
+            metrics: { validation, class_weights: [1] }
+          },
+          history: { train_loss: [0.2, 0.1], val_loss: [0.4, 0.35] }
+        }
+      }
+    ])
+    hoisted.fetchModelTrainingRuns.mockResolvedValue(data)
+    const wrapper = mount(ModelTrainingPage, { attachTo: document.body })
+    await flushPromises()
+    const panel = wrapper.get('.evaluation')
+    expect(panel.get('.identity').text()).toContain('Dataset A · Lauf wire')
+    expect(panel.get('tbody th').text()).toContain('polyp')
+    expect(panel.get('tbody td:last-child').text()).toMatch(/66,7\s*%/)
+    expect(panel.text()).toContain('Kein vollständiger Verlustverlauf')
+    expect(panel.find('svg').exists()).toBe(false)
+  })
+
+  it.each([
+    { valLoss: [1] },
+    { valLoss: [1, -2] },
+    { valLoss: [1, Number.NaN] },
+    { valLoss: [1, null] }
+  ])('rejects invalid loss history %j', async ({ valLoss }) => {
+    hoisted.fetchModelTrainingRuns.mockResolvedValue([
+      {
+        runId: 'partial',
+        status: 'completed',
+        result: { history: { trainLoss: [1, 0], valLoss } }
+      }
+    ])
+    const wrapper = mount(ModelTrainingPage, { attachTo: document.body })
+    await flushPromises()
+    expect(wrapper.find('.evaluation svg').exists()).toBe(false)
+    expect(wrapper.text()).toContain('Kein vollständiger Verlustverlauf')
+  })
+
+  it('blocks concurrent submission and retries a failed refresh while reviewing history', async () => {
+    vi.useFakeTimers()
+    hoisted.fetchModelTrainingRuns.mockResolvedValue([
+      { runId: 'previous', status: 'completed', result: null }
+    ])
+    hoisted.createModelTrainingRun.mockResolvedValue({ runId: 'new', status: 'queued' })
+    let complete!: () => void
+    hoisted.fetchModelTrainingRun
+      .mockRejectedValueOnce(new Error('offline'))
+      .mockImplementationOnce(
+        () =>
+          new Promise((resolve) => {
+            complete = () => {
+              resolve({ runId: 'new', status: 'completed', result: null })
+            }
+          })
+      )
+    const wrapper = mount(ModelTrainingPage, { attachTo: document.body })
+    await flushPromises()
+    const form = wrapper.get('form')
+    await Promise.all([form.trigger('submit'), form.trigger('submit')])
+    await flushPromises()
+    expect(hoisted.createModelTrainingRun).toHaveBeenCalledTimes(1)
+    expect(wrapper.text()).toContain('automatisch wiederholt')
+    await vi.advanceTimersByTimeAsync(2000)
+    await wrapper.get('.recent-run-row[aria-pressed="false"]').trigger('click')
+    expect(wrapper.get('[data-test="start-training-run"]').attributes('disabled')).toBeDefined()
+    await vi.advanceTimersByTimeAsync(4000)
+    expect(hoisted.fetchModelTrainingRun).toHaveBeenCalledTimes(2)
+    complete()
+    await flushPromises()
+    expect(wrapper.get('.training-summary').text()).toContain('previous')
+    expect(wrapper.text()).not.toContain('automatisch wiederholt')
+    expect(wrapper.get('[data-test="start-training-run"]').attributes('disabled')).toBeUndefined()
+    expect(wrapper.text()).toContain('Keine gespeicherten Kennzahlen')
   })
 })

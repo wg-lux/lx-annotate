@@ -300,8 +300,8 @@ function requireAiDatasetOption(value: unknown, index?: number): AiDatasetOption
   }
 }
 
-export async function fetchAiDatasetOptions(): Promise<AiDatasetOption[]> {
-  const { data } = await axiosInstance.get<unknown>(r(AI_DATASETS_DROPDOWN_PATH))
+export async function fetchAiDatasetOptions(...options: [config?: { signal: AbortSignal }]): Promise<AiDatasetOption[]> {
+  const { data } = await axiosInstance.get<unknown>(r(AI_DATASETS_DROPDOWN_PATH), ...options)
   if (!Array.isArray(data)) {
     throw new TypeError('AI dataset response must be an array')
   }

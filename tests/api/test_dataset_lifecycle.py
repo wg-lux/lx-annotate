@@ -210,7 +210,7 @@ def test_training_snapshot_survives_dataset_deletion(table_context):
     )
     assert response.status_code == 200, response.data
     plan.refresh_from_db()
-    assert plan.dataset_id is None
+    assert plan.dataset is None
     assert plan.snapshot == snapshot
 
 
@@ -286,18 +286,40 @@ def test_legacy_import_memberships_migrate_to_datasets(table_context):
 
 
 def test_video_memberships_survive_dataset_deletion(table_context):
+    from django.core.files.base import ContentFile
+    from django.utils import timezone
     from endoreg_db.models import (
         Frame,
         ImageClassificationAnnotation,
         Label,
         LabelVideoSegment,
     )
-
-    client, _, center, _, dataset = imported(table_context)
-    exam = dataset.examinations.get()
-    video = VideoFile.objects.create(
-        center=center, patient=exam.patient, examination=exam, joined_dataset=dataset
+    from endoreg_db.services.media.state import update_media_state
+    from endoreg_db.services.privacy.quality_evaluation import (
+        clear_sensitive_meta_direct_identifiers,
     )
+    from endoreg_db.utils.hashs import get_file_hash
+
+    from tests.hub_payload_helpers import hub_video_artifact
+
+    client, user, center, _, dataset = imported(table_context)
+    exam = dataset.examinations.get()
+    meta = SensitiveMeta.objects.get(pseudo_examination=exam)
+    meta.mark_names_verified()
+    meta.mark_dob_verified()
+    clear_sensitive_meta_direct_identifiers(meta)
+    raw_hash, content = hub_video_artifact()
+    video = VideoFile.objects.create(
+        center=center,
+        patient=exam.patient,
+        examination=exam,
+        joined_dataset=dataset,
+        sensitive_meta=meta,
+        raw_video_hash=raw_hash,
+        processed_file=ContentFile(content, name="membership.mp4"),
+    )
+    video.processed_video_hash = get_file_hash(video.processed_file)
+    video.save(update_fields=["processed_video_hash"])
     label = Label.objects.create(name="dataset-lifecycle-label")
     frame = Frame.objects.create(video=video, frame_number=0, timestamp=0)
     annotation = ImageClassificationAnnotation.objects.create(
@@ -308,6 +330,20 @@ def test_video_memberships_survive_dataset_deletion(table_context):
     )
     dataset.image_annotations.add(annotation)
     dataset.video_annotations.add(segment)
+    update_media_state(
+        video.get_or_create_state(),
+        changes={
+            "anonymized": True,
+            "anonymization_validated": True,
+            "segment_annotations_created": True,
+            "segment_annotations_validated": True,
+            "outside_segments_removed": True,
+            "ready_for_export": True,
+            "ready_for_export_by": user.username,
+            "ready_for_export_at": timezone.now(),
+            "processed_file_sha256": video.processed_video_hash,
+        },
+    )
     other = AIDataSet.objects.create(owner=dataset.owner, name="Another dataset")
     combined = client.post(
         f"{BASE}combine/",

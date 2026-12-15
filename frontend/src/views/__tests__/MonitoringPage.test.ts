@@ -63,6 +63,7 @@ describe('runtime monitoring', () => {
       'Storage and disk'
     ])
       expect(wrapper.text()).toContain(text)
+    expect(wrapper.get('a[href="/hub-export"]').text()).toContain('start hub transfers')
     expect(wrapper.get('time').attributes('datetime')).toBe(snapshot.observedAt)
     expect(wrapper.get('details').attributes('open')).toBeUndefined()
   })

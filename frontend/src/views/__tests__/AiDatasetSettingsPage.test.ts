@@ -3,7 +3,9 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 import AiDatasetSettingsPage from '../AiDatasetSettingsPage.vue'
 
-vi.mock('@/components/AiDataset/DatasetManager.vue', () => ({ default: { template: '<div />', methods: { reload: vi.fn() } } }))
+vi.mock('@/components/AiDataset/DatasetManager.vue', () => ({
+  default: { template: '<div />', methods: { reload: vi.fn() } }
+}))
 vi.mock('@/api/studyCohortApi', () => ({ fetchStudyCohorts: hoisted.fetchStudyCohorts }))
 
 const hoisted = vi.hoisted(() => ({
@@ -22,6 +24,10 @@ vi.mock('@/api/aiDatasetApi', () => ({
   attachAiDatasetAnnotations: hoisted.attachAiDatasetAnnotations,
   buildAiDatasetTrainingManifest: hoisted.buildAiDatasetTrainingManifest
 }))
+
+function mountPage() {
+  return mount(AiDatasetSettingsPage, { global: { stubs: { RouterLink: true } } })
+}
 
 describe('AiDatasetSettingsPage', () => {
   beforeEach(() => {
@@ -113,7 +119,7 @@ describe('AiDatasetSettingsPage', () => {
   })
 
   it('loads options and builds a configurable training manifest preview', async () => {
-    const wrapper = mount(AiDatasetSettingsPage)
+    const wrapper = mountPage()
     await flushPromises()
 
     expect(hoisted.fetchAiDatasetOptions).toHaveBeenCalledTimes(1)
@@ -123,8 +129,8 @@ describe('AiDatasetSettingsPage', () => {
     await wrapper
       .get('[data-test="preprocessing-strategy-select"]')
       .setValue('crop_to_endoscope_roi')
-    await wrapper.get('[data-test="unknowns-negative-checkbox"]').setValue(true)
     await wrapper.get('[data-test="information-source-input"]').setValue('manual_annotation')
+    await wrapper.get('[data-test="unknowns-negative-checkbox"]').setValue(true)
     await wrapper.get('[data-test="build-training-manifest"]').trigger('click')
     await flushPromises()
 
@@ -140,6 +146,30 @@ describe('AiDatasetSettingsPage', () => {
     expect(wrapper.get('[data-test="manifest-summary"]').text()).toContain('5')
     expect(wrapper.get('[data-test="frame-format-summary"]').text()).toContain('JPEG')
     expect(wrapper.get('[data-test="lx-ai-core-manifest-json"]').text()).toContain('blood')
+    expect(wrapper.find('[data-test="include-file-paths-checkbox"]').exists()).toBe(false)
+    expect(wrapper.get('meter[aria-label="blood"]').attributes('value')).toBe('0.2')
+    await wrapper.get('[data-test="information-source-input"]').setValue('other')
+    expect(wrapper.find('[data-test="manifest-summary"]').exists()).toBe(false)
+    expect(
+      wrapper.get<HTMLInputElement>('[data-test="unknowns-negative-checkbox"]').element.checked
+    ).toBe(false)
+  })
+
+  it('rejects a preview belonging to another dataset', async () => {
+    hoisted.buildAiDatasetTrainingManifest.mockResolvedValueOnce({ datasetId: 8 })
+    const wrapper = mountPage()
+    await flushPromises()
+    await wrapper.get('[data-test="build-training-manifest"]').trigger('click')
+    await flushPromises()
+    expect(hoisted.buildAiDatasetTrainingManifest).toHaveBeenCalledWith(
+      '7',
+      expect.objectContaining({
+        includeFilePaths: false,
+        treatUnlabeledAsNegative: false
+      })
+    )
+    expect(wrapper.find('[data-test="manifest-summary"]').exists()).toBe(false)
+    expect(wrapper.text()).toContain('nicht erstellt werden')
   })
 
   it('creates a named dataset and selects it', async () => {
@@ -167,7 +197,7 @@ describe('AiDatasetSettingsPage', () => {
         }
       ])
 
-    const wrapper = mount(AiDatasetSettingsPage)
+    const wrapper = mountPage()
     await flushPromises()
 
     await wrapper.get('[data-test="new-dataset-name-input"]').setValue('Neuer Datensatz')
@@ -187,7 +217,7 @@ describe('AiDatasetSettingsPage', () => {
   })
 
   it('attaches existing annotations to the selected dataset', async () => {
-    const wrapper = mount(AiDatasetSettingsPage)
+    const wrapper = mountPage()
     await flushPromises()
 
     await wrapper.get('[data-test="attach-annotations-form"]').trigger('submit')

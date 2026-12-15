@@ -51,7 +51,7 @@ def test_cancelled_sync_requests_do_not_freeze_asgi(
 async def _run_cancellation_probe(count: int, saturate_executor: bool) -> None:
     from asgiref.sync import async_to_sync
     from django.conf import settings
-    from django.http import HttpRequest, HttpResponse
+    from django.http import HttpRequest, HttpResponse, StreamingHttpResponse
     from django.urls import path
 
     # Deliberately minimal settings: exercise the application's actual ASGI
@@ -81,8 +81,20 @@ async def _run_cancellation_probe(count: int, saturate_executor: bool) -> None:
     async def fast_view(request: HttpRequest) -> HttpResponse:
         return HttpResponse("responsive")
 
+    async def stream_view(request: HttpRequest) -> StreamingHttpResponse:
+        async def chunks():
+            yield b"first"
+            await asyncio.sleep(0)
+            yield b"second"
+
+        return StreamingHttpResponse(chunks())
+
     global urlpatterns
-    urlpatterns = [path("slow/<int:index>/", slow_view), path("fast/", fast_view)]
+    urlpatterns = [
+        path("slow/<int:index>/", slow_view),
+        path("fast/", fast_view),
+        path("stream/", stream_view),
+    ]
 
     from lx_annotate.asgi import application
 
@@ -149,6 +161,13 @@ async def _run_cancellation_probe(count: int, saturate_executor: bool) -> None:
         print("server_cancellation_requested", flush=True)
         await asyncio.sleep(0.05)
         await fast_request()
+        stream, _, messages = request_task("/stream/")
+        await asyncio.wait_for(stream, timeout=3)
+        assert [msg["body"] for msg in messages if msg.get("body")] == [
+            b"first",
+            b"second",
+        ]
+        assert "streamlit" not in sys.modules
         assert not release.is_set()
         print("unrelated_request_completed_before_release", flush=True)
     finally:
