@@ -18,8 +18,99 @@
     </div>
     <div class="sidenav-body w-auto max-height-vh-100">
       <ul class="navbar-nav">
-        <li class="nav-section-title">Workflow</li>
-        <li class="nav-item"><router-link to="/speicher" class="nav-link" :class="{ active: route.path === '/speicher' }"><span class="nav-link-text ms-1">Speicherüberwachung</span></router-link></li>
+        <li class="nav-section-title">
+          Klinischer Ablauf
+          <small class="nav-section-hint">Schritt für Schritt vom Video zum Bericht</small>
+        </li>
+        <li class="nav-item">
+          <router-link
+            to="/anonymisierung/uebersicht"
+            class="nav-link workflow-step-link"
+            :class="{ active: isAnonymizationOverviewRoute }"
+            data-testid="workflow-step"
+          >
+            <div
+              class="icon icon-shape icon-sm workflow-step-number me-2 d-flex align-items-center justify-content-center"
+              aria-hidden="true"
+            >
+              1
+            </div>
+            <span class="nav-link-text nav-link-text-with-badge ms-1"
+              ><span class="visually-hidden">Schritt 1: </span>
+              Videos anonymisieren
+              <span
+                v-if="processingCount > 0"
+                class="workflow-badge workflow-badge-processing"
+                title="Dateien werden aktuell anonymisiert"
+              >
+                {{ processingCount }}
+              </span>
+            </span>
+          </router-link>
+        </li>
+        <li class="nav-item">
+          <router-link
+            :to="lastValidationTo"
+            class="nav-link workflow-step-link"
+            :class="{ active: isAnonymizationValidationRoute }"
+            data-testid="workflow-step"
+          >
+            <div
+              class="icon icon-shape icon-sm workflow-step-number me-2 d-flex align-items-center justify-content-center"
+              aria-hidden="true"
+            >
+              2
+            </div>
+            <span class="nav-link-text nav-link-text-with-badge ms-1"
+              ><span class="visually-hidden">Schritt 2: </span>
+              Anonymisierung validieren
+              <span
+                v-if="pendingValidationCount > 0"
+                class="workflow-badge"
+                title="Dateien warten auf Validierung"
+              >
+                {{ pendingValidationCount }}
+              </span>
+            </span>
+          </router-link>
+        </li>
+        <li class="nav-item">
+          <router-link
+            to="/video-untersuchung"
+            class="nav-link workflow-step-link"
+            :class="{ active: route.path === '/video-untersuchung' }"
+            data-testid="workflow-step"
+          >
+            <div
+              class="icon icon-shape icon-sm workflow-step-number me-2 d-flex align-items-center justify-content-center"
+              aria-hidden="true"
+            >
+              3
+            </div>
+            <span class="nav-link-text ms-1"
+              ><span class="visually-hidden">Schritt 3: </span>Videosegmente annotieren</span
+            >
+          </router-link>
+        </li>
+        <li class="nav-item">
+          <router-link
+            to="/reporting"
+            class="nav-link workflow-step-link"
+            :class="{ active: isReportingRoute }"
+            data-testid="workflow-step"
+          >
+            <div
+              class="icon icon-shape icon-sm workflow-step-number me-2 d-flex align-items-center justify-content-center"
+              aria-hidden="true"
+            >
+              4
+            </div>
+            <span class="nav-link-text ms-1"
+              ><span class="visually-hidden">Schritt 4: </span>Bericht erstellen</span
+            >
+          </router-link>
+        </li>
+        <li class="nav-section-title">Übersicht</li>
         <li class="nav-item">
           <router-link
             to="/"
@@ -32,34 +123,6 @@
               <i class="ni ni-tv-2 opacity-10"></i>
             </div>
             <span class="nav-link-text ms-1">Dashboard</span>
-          </router-link>
-        </li>
-        <li class="nav-item">
-          <router-link
-            to="/einstellungen"
-            class="nav-link"
-            :class="{ active: route.path === '/einstellungen' }"
-          >
-            <div
-              class="icon icon-shape icon-sm shadow border-radius-md text-center me-2 d-flex align-items-center justify-content-center"
-            >
-              <i class="ni ni-settings-gear-65 opacity-10"></i>
-            </div>
-            <span class="nav-link-text ms-1">Einstellungen</span>
-          </router-link>
-        </li>
-        <li class="nav-item">
-          <router-link
-            to="/administration"
-            class="nav-link"
-            :class="{ active: route.path === '/administration' }"
-          >
-            <div
-              class="icon icon-shape icon-sm shadow border-radius-md text-center me-2 d-flex align-items-center justify-content-center"
-            >
-              <i class="ni ni-settings opacity-10"></i>
-            </div>
-            <span class="nav-link-text ms-1">Administration</span>
           </router-link>
         </li>
         <li
@@ -79,96 +142,19 @@
             <span class="nav-link-text ms-1">Patienten</span>
           </router-link>
         </li>
+        <li class="nav-section-title">Werkzeuge und Daten</li>
         <li class="nav-item">
           <router-link
-            to="/anonymisierung/uebersicht"
+            to="/berichtsvorlagen"
             class="nav-link"
-            :class="{ active: isAnonymizationOverviewRoute }"
+            :class="{ active: route.path === '/berichtsvorlagen' }"
           >
             <div
               class="icon icon-shape icon-sm shadow border-radius-md text-center me-2 d-flex align-items-center justify-content-center"
             >
-              <i class="ni ni-check-bold opacity-10"></i>
+              <i class="ni ni-collection opacity-10"></i>
             </div>
-            <span class="nav-link-text nav-link-text-with-badge ms-1">
-              1. Videoübersicht - Anonymisierung starten
-              <span
-                v-if="processingCount > 0"
-                class="workflow-badge workflow-badge-processing"
-                title="Dateien werden aktuell anonymisiert"
-              >
-                {{ processingCount }}
-              </span>
-            </span>
-          </router-link>
-        </li>
-
-        <li class="nav-item">
-          <router-link
-            :to="lastValidationTo"
-            class="nav-link"
-            :class="{ active: isAnonymizationValidationRoute }"
-          >
-            <div
-              class="icon icon-shape icon-sm shadow border-radius-md text-center me-2 d-flex align-items-center justify-content-center"
-            >
-              <i class="ni ni-user-run opacity-10"></i>
-            </div>
-            <span class="nav-link-text nav-link-text-with-badge ms-1">
-              1b. Validierung fortsetzen
-              <span
-                v-if="pendingValidationCount > 0"
-                class="workflow-badge"
-                title="Dateien warten auf Validierung"
-              >
-                {{ pendingValidationCount }}
-              </span>
-            </span>
-          </router-link>
-        </li>
-
-        <li class="nav-item">
-          <router-link
-            to="/video-untersuchung"
-            class="nav-link"
-            :class="{ active: route.path === '/video-untersuchung' }"
-          >
-            <div
-              class="icon icon-shape icon-sm shadow border-radius-md text-center me-2 d-flex align-items-center justify-content-center"
-            >
-              <i class="ni ni-button-play opacity-10"></i>
-            </div>
-            <span class="nav-link-text ms-1">2. Videountersuchung bearbeiten</span>
-          </router-link>
-        </li>
-
-        <li class="nav-item">
-          <router-link
-            to="/reporting/case-setup"
-            class="nav-link"
-            :class="{ active: isReportingCaseSetupRoute }"
-          >
-            <div
-              class="icon icon-shape icon-sm shadow border-radius-md text-center me-2 d-flex align-items-center justify-content-center"
-            >
-              <i class="ni ni-check-bold opacity-10"></i>
-            </div>
-            <span class="nav-link-text ms-1">3. Dokumentation starten</span>
-          </router-link>
-        </li>
-
-        <li class="nav-item">
-          <router-link
-            to="/reporting"
-            class="nav-link"
-            :class="{ active: isReportingRoute }"
-          >
-            <div
-              class="icon icon-shape icon-sm shadow border-radius-md text-center me-2 d-flex align-items-center justify-content-center"
-            >
-              <i class="ni ni-single-copy-04 opacity-10"></i>
-            </div>
-            <span class="nav-link-text ms-1">Dokumentation: Übersicht</span>
+            <span class="nav-link-text ms-1">Berichtsvorlagen</span>
           </router-link>
         </li>
         <li class="nav-item">
@@ -272,7 +258,6 @@
             <span class="nav-link-text ms-1">Anonymisierungsmetriken</span>
           </router-link>
         </li>
-
         <li class="nav-item">
           <router-link
             to="/anonymisierung/evaluation"
@@ -287,7 +272,20 @@
             <span class="nav-link-text ms-1">Anonymisierungsevaluation</span>
           </router-link>
         </li>
-
+        <li class="nav-item">
+          <router-link
+            to="/import"
+            class="nav-link"
+            :class="{ active: route.path === '/import' }"
+          >
+            <div
+              class="icon icon-shape icon-sm shadow border-radius-md text-center me-2 d-flex align-items-center justify-content-center"
+            >
+              <i class="ni ni-cloud-upload-96 opacity-10"></i>
+            </div>
+            <span class="nav-link-text ms-1">Import</span>
+          </router-link>
+        </li>
         <li class="nav-item">
           <router-link
             to="/export"
@@ -314,6 +312,49 @@
               <i class="ni ni-cloud-upload-96 opacity-10"></i>
             </div>
             <span class="nav-link-text ms-1">Registerexport</span>
+          </router-link>
+        </li>
+        <li class="nav-section-title">System</li>
+        <li class="nav-item">
+          <router-link
+            to="/speicher"
+            class="nav-link"
+            :class="{ active: route.path === '/speicher' }"
+          >
+            <div
+              class="icon icon-shape icon-sm shadow border-radius-md text-center me-2 d-flex align-items-center justify-content-center"
+            >
+              <i class="ni ni-archive-2 opacity-10"></i>
+            </div>
+            <span class="nav-link-text ms-1">Speicherüberwachung</span>
+          </router-link>
+        </li>
+        <li class="nav-item">
+          <router-link
+            to="/einstellungen"
+            class="nav-link"
+            :class="{ active: route.path === '/einstellungen' }"
+          >
+            <div
+              class="icon icon-shape icon-sm shadow border-radius-md text-center me-2 d-flex align-items-center justify-content-center"
+            >
+              <i class="ni ni-settings-gear-65 opacity-10"></i>
+            </div>
+            <span class="nav-link-text ms-1">Einstellungen</span>
+          </router-link>
+        </li>
+        <li class="nav-item">
+          <router-link
+            to="/administration"
+            class="nav-link"
+            :class="{ active: route.path === '/administration' }"
+          >
+            <div
+              class="icon icon-shape icon-sm shadow border-radius-md text-center me-2 d-flex align-items-center justify-content-center"
+            >
+              <i class="ni ni-settings opacity-10"></i>
+            </div>
+            <span class="nav-link-text ms-1">Administration</span>
           </router-link>
         </li>
       </ul>
@@ -344,7 +385,6 @@ const isAnonymizationEvaluationRoute = computed(() =>
   route.path.startsWith('/anonymisierung/evaluation')
 )
 const isReportingRoute = computed(() => route.path.startsWith('/reporting'))
-const isReportingCaseSetupRoute = computed(() => route.path.startsWith('/reporting/case-setup'))
 
 const lastValidationTo = computed<RouteLocationRaw>(() => {
   const target = validation_drafts.resume_target
@@ -451,6 +491,38 @@ const lastValidationTo = computed<RouteLocationRaw>(() => {
   text-transform: uppercase;
   color: rgba(221, 237, 235, 0.62);
   font-weight: 700;
+}
+
+.nav-section-title:not(:first-child) {
+  margin-top: 1rem;
+  padding-top: 0.85rem;
+  border-top: 1px solid rgba(255, 255, 255, 0.08);
+}
+
+.nav-section-hint {
+  display: block;
+  margin-top: 0.2rem;
+  font-size: 0.7rem;
+  font-weight: 500;
+  letter-spacing: normal;
+  text-transform: none;
+  color: rgba(221, 237, 235, 0.55);
+}
+
+/* Numbered markers show the order of the clinical workflow. */
+.workflow-step-number {
+  font-size: 0.85rem;
+  font-weight: 700;
+  color: #dff3f1;
+  background-color: rgba(115, 195, 189, 0.16);
+  border-color: rgba(148, 211, 205, 0.35);
+  border-radius: 999px;
+}
+
+.workflow-step-link.active .workflow-step-number {
+  color: #12302e;
+  background-color: #73c3bd;
+  border-color: #73c3bd;
 }
 
 .nav-item {

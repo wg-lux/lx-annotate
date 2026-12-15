@@ -23,9 +23,9 @@ export function createAppRouter(history: RouterHistory = createWebHistory('/')) 
             component: () => import('@/views/reporting/ReportingWorklistPage.vue')
           },
           {
+            // Template authoring is not part of a patient's report; it has its own page.
             path: 'template-builder',
-            name: 'Reporting Template Builder',
-            component: () => import('@/views/reporting/ReportTemplateBuilderPage.vue')
+            redirect: '/berichtsvorlagen'
           },
           {
             path: 'case-resolution',
@@ -59,31 +59,64 @@ export function createAppRouter(history: RouterHistory = createWebHistory('/')) 
             }
           },
           {
-            path: ':patient_examination_id/findings',
-            name: 'Reporting Befunderfassung',
-            component: () => import('@/views/reporting/FindingsCapturePage.vue')
-          },
-          {
-            path: ':patient_examination_id/report-editor',
-            name: 'Reporting Berichtseditor',
-            component: () => import('@/views/reporting/ReportEditorPage.vue')
-          },
-          {
-            path: ':patient_examination_id/frame-selector',
-            name: 'Reporting Segment-Frame-Auswahl',
-            component: () => import('@/views/reporting/FrameSelectorPage.vue')
-          },
-          {
-            path: ':patient_examination_id/report-export',
-            name: 'Reporting Report Export',
-            component: () => import('@/views/reporting/ReportExportPage.vue')
-          },
-          {
-            path: ':patient_examination_id/finalized',
-            name: 'Reporting Finalisierung und Artefakte',
-            component: () => import('@/views/reporting/FinalizedResultPage.vue')
+            // Guided report builder: one page with stages for a single patient examination.
+            path: ':patient_examination_id',
+            component: () => import('@/views/reporting/ReportBuilderPage.vue'),
+            children: [
+              {
+                path: '',
+                redirect: (to) => `/reporting/${String(to.params.patient_examination_id)}/findings`
+              },
+              {
+                path: 'findings',
+                name: 'Reporting Befunderfassung',
+                component: () => import('@/views/reporting/FindingsCapturePage.vue')
+              },
+              {
+                path: 'report-editor',
+                name: 'Reporting Berichtseditor',
+                component: () => import('@/views/reporting/ReportEditorPage.vue')
+              },
+              {
+                path: 'frame-selector',
+                name: 'Reporting Segment-Frame-Auswahl',
+                component: () => import('@/views/reporting/FrameSelectorPage.vue')
+              },
+              {
+                path: 'report-export',
+                name: 'Reporting Report Export',
+                component: () => import('@/views/reporting/ReportExportPage.vue')
+              },
+              {
+                path: 'finalized',
+                name: 'Reporting Finalisierung und Artefakte',
+                component: () => import('@/views/reporting/FinalizedResultPage.vue')
+              }
+            ]
           }
         ]
+      },
+      {
+        path: '/berichtsvorlagen',
+        name: 'Berichtsvorlagen',
+        component: () => import('@/views/reporting/ReportTemplateAuthoringPage.vue'),
+        meta: {
+          description: 'Berichtsvorlagen unabhängig von einem Patientenfall erstellen und pflegen.'
+        }
+      },
+      {
+        path: '/berichtsverwaltung',
+        name: 'Berichtsverwaltung',
+        component: () => import('@/views/reporting/ReportingAdminPage.vue'),
+        meta: { description: 'Terminologie und Berichte importieren und Befund-Tags pflegen.' }
+      },
+      {
+        path: '/studies/migration',
+        name: 'Studienmigration',
+        component: () => import('@/views/studies/StudyVocabularyMigrationPage.vue'),
+        meta: {
+          description: 'Änderungen an Auswahllisten und Terminologie prüfen und betroffene Einträge nachbearbeiten.'
+        }
       },
       {
         path: '/studies',
@@ -174,6 +207,15 @@ export function createAppRouter(history: RouterHistory = createWebHistory('/')) 
         }
       },
       {
+        path: '/paketkanaele',
+        name: 'Externe Paketkanäle',
+        component: () => import('@/views/PackageChannelsPage.vue'),
+        meta: {
+          description:
+            'Externe Paketkanäle konfigurieren und installierte Paketversionen verwenden.'
+        }
+      },
+      {
         path: '/administration/monitoring',
         name: 'Runtime Monitoring',
         component: () => import('@/views/MonitoringPage.vue'),
@@ -194,6 +236,14 @@ export function createAppRouter(history: RouterHistory = createWebHistory('/')) 
         redirect: '/reporting',
         meta: {
           description: 'Legacy route redirected to the centralized reporting setup.'
+        }
+      },
+      {
+        path: '/import',
+        name: 'Import',
+        component: () => import('@/views/ImportPage.vue'),
+        meta: {
+          description: 'Medienordner, LX-Studienexporte und Excel- oder CSV-Tabellen importieren.'
         }
       },
       {
@@ -332,7 +382,15 @@ export function createAppRouter(history: RouterHistory = createWebHistory('/')) 
         path: '/:catchAll(.*)',
         redirect: '/'
       }
-    ]
+    ],
+    scrollBehavior(to) {
+      if (to.name === 'Einstellungen' && to.hash === '#terminologie') {
+        return { el: to.hash }
+      }
+      if (to.name === 'Externe Paketkanäle' && to.hash === '#study-package-rollout') {
+        return { el: to.hash }
+      }
+    }
   })
 
   // 🔐 Global auth guard: require Keycloak login + endoregdb_user for ALL routes
@@ -464,7 +522,7 @@ export function createAppRouter(history: RouterHistory = createWebHistory('/')) 
 
   router.beforeEach(async (to, from, next) => {
     const flow = useReportingFlowStore()
-    const fromIsReporting = from.path.startsWith('/reporting/')
+    const fromIsReporting = from.matched.some((record) => record.path === '/reporting')
     if (!fromIsReporting) {
       next()
       return

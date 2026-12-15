@@ -56,7 +56,7 @@ describe('AnnotationComparisons', () => {
     const wrapper = mount(AnnotationComparisons)
     await flushPromises()
     expect(get).toHaveBeenCalledWith('/endoreg-api/media/annotations/comparisons/', {
-      params: { page: 1 }
+      params: { page: 1 }, signal: expect.any(AbortSignal) as AbortSignal
     })
     for (const text of [
       'alice',
@@ -74,7 +74,7 @@ describe('AnnotationComparisons', () => {
     await next?.trigger('click')
     await flushPromises()
     expect(get).toHaveBeenLastCalledWith('/endoreg-api/media/annotations/comparisons/', {
-      params: { page: 2 }
+      params: { page: 2 }, signal: expect.any(AbortSignal) as AbortSignal
     })
     expect(wrapper.text()).toContain('Seite 2 von 2')
   })

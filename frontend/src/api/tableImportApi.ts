@@ -7,11 +7,14 @@ export interface TableMappingOption {
 
 export interface TableImportOptions {
   template: string
+  packages: TableMappingVocabulary['knowledgeBase'][]
   mappings: TableMappingOption[]
   centers: { id: number; name: string }[]
 }
 
 export interface TableImportResult {
+  warnings: string[]
+  eligibleExaminations: number
   rows: number
   created: number
   replayed: number
@@ -21,8 +24,19 @@ export interface TableImportResult {
 
 const mapping_path = 'media/studies/table-mappings/'
 
-export async function list_table_mappings(): Promise<TableImportOptions> {
-  return (await axios.get<TableImportOptions>(r(mapping_path))).data
+export async function list_table_mappings(
+  cohortId?: number | null,
+  knowledgeBase?: TableMappingVocabulary['knowledgeBase']
+): Promise<TableImportOptions> {
+  return (
+    await axios.get<TableImportOptions>(r(mapping_path), {
+      params: {
+        cohort_id: cohortId ?? undefined,
+        module: knowledgeBase?.knowledgeBaseModule,
+        version: knowledgeBase?.knowledgeBaseVersion
+      }
+    })
+  ).data
 }
 
 export async function save_table_mapping(yaml: string): Promise<TableMappingOption> {
@@ -48,12 +62,20 @@ export interface TableColumnValues {
   truncated: boolean
 }
 
+export interface TableVocabularyTerm {
+  kind: 'Examination' | 'Finding' | 'Classification' | 'ClassificationChoice'
+  name: string
+  label: string
+  aliases: string[]
+}
+
 export interface TableMappingVocabulary {
   knowledgeBase: { knowledgeBaseModule: string; knowledgeBaseVersion: string }
   examinations: { name: string; findings: string[] }[]
   findings: { name: string; classifications: string[] }[]
   classifications: { name: string; choices: string[] }[]
   genders: string[]
+  terms?: TableVocabularyTerm[]
 }
 
 export type PrefillField =
@@ -100,7 +122,8 @@ export async function inspect_table(
   file: File,
   source: TableSourceSettings,
   valueColumns: string[] = [],
-  prefill = false
+  prefill = false,
+  context?: { cohortId?: number | null; knowledgeBase?: TableMappingVocabulary['knowledgeBase'] }
 ): Promise<TableInspection> {
   const form = new FormData()
   form.append('file', file)
@@ -115,6 +138,13 @@ export async function inspect_table(
         header_row: source.headerRow
       },
       value_columns: valueColumns,
+      cohort_id: context?.cohortId ?? undefined,
+      knowledge_base: context?.knowledgeBase
+        ? {
+            knowledge_base_module: context.knowledgeBase.knowledgeBaseModule,
+            knowledge_base_version: context.knowledgeBase.knowledgeBaseVersion
+          }
+        : undefined,
       prefill
     })
   )
@@ -126,10 +156,13 @@ export async function import_study_table(
   mapping_id: string,
   center_id: number,
   file: File,
-  mode: 'validate' | 'import'
+  mode: 'validate' | 'import',
+  knowledgeBase: TableMappingVocabulary['knowledgeBase']
 ): Promise<TableImportResult> {
   const form = new FormData()
   form.append('mapping_id', mapping_id)
+  form.append('module', knowledgeBase.knowledgeBaseModule)
+  form.append('version', knowledgeBase.knowledgeBaseVersion)
   form.append('center_id', String(center_id))
   form.append('mode', mode)
   form.append('file', file)

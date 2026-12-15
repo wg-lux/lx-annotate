@@ -58,6 +58,10 @@ import secrets
 from . import settings_base as base
 from .settings_base import *  # noqa: F403
 
+# Daphne supplies the WebSocket-capable development runserver for embedded analytics.
+INSTALLED_APPS = ["daphne", *base.INSTALLED_APPS]
+ASGI_APPLICATION = "lx_annotate.asgi.application"
+
 DJANGO_SALT = str(secrets.token_hex(32).encode("ascii"))
 
 

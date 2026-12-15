@@ -102,14 +102,15 @@
                 v-model="form.gender"
                 class="form-control"
                 :class="{ 'is-invalid': errors.gender }"
+                @change="delete errors.gender"
               >
-                <option value="">Bitte wählen</option>
+                <option :value="null">Bitte wählen</option>
                 <option
                   v-for="gender in genders"
                   :key="gender.id"
                   :value="gender.name"
                 >
-                  {{ gender.nameDe || gender.name }}
+                  {{ gender.nameDe }}
                 </option>
               </select>
               <div
@@ -201,12 +202,13 @@
                 v-model="form.centerKey"
                 class="form-control"
                 :class="{ 'is-invalid': errors.center }"
+                @change="delete errors.center"
               >
-                <option value="">Bitte wählen</option>
+                <option :value="null">Bitte wählen</option>
                 <option
                   v-for="center in centers"
                   :key="center.id"
-                  :value="center.centerKey || center.name"
+                  :value="center.centerKey"
                 >
                   {{ center.nameDe || center.name }}
                 </option>
@@ -281,7 +283,7 @@
 <script setup lang="ts">
 import { ref, computed, onMounted } from 'vue'
 import { usePatientStore, type Patient, type PatientFormData } from '@/stores/patientStore'
-import { patientService } from '@/api/patientService'
+import { usePatientLookups } from './usePatientLookups'
 import { createRuntimeLogger } from '@/utils/runtimeLogger'
 
 const logger = createRuntimeLogger('patient-create-form')
@@ -307,15 +309,13 @@ const form = ref<PatientFormData>({
   email: '',
   phone: '',
   gender: null,
-  center: null,
   centerKey: null,
   comments: '',
   isRealPerson: true
 })
 
 // Computed
-const genders = computed(() => patientStore.genders)
-const centers = computed(() => patientStore.centers)
+const { genders, centers, lookupErrors, loadLookupData } = usePatientLookups()
 
 const calculatedAge = computed(() => {
   if (!form.value.dob) {
@@ -348,7 +348,7 @@ const isFormValid = computed(() => {
 
 // Methods
 const validateForm = () => {
-  errors.value = {}
+  errors.value = lookupErrors(form.value)
 
   // Required fields
   if (!form.value.firstName.trim()) {
@@ -416,7 +416,6 @@ const handleSubmit = async () => {
       email: '',
       phone: '',
       gender: null,
-      center: null,
       centerKey: null,
       comments: '',
       isRealPerson: true
@@ -452,18 +451,9 @@ const handleSubmit = async () => {
   }
 }
 
-const loadLookupData = async () => {
+onMounted(async () => {
   try {
-    // Load genders and centers if not already loaded
-    if (genders.value.length === 0) {
-      const gendersData = await patientService.getGenders()
-      patientStore.genders = gendersData
-    }
-
-    if (centers.value.length === 0) {
-      const centersData = await patientService.getCenters()
-      patientStore.centers = centersData
-    }
+    await loadLookupData()
   } catch (error) {
     logger.error('lookup-load-failed', error, {
       operation: 'list',
@@ -474,11 +464,6 @@ const loadLookupData = async () => {
         ? error.message
         : 'Geschlechter und Zentren konnten nicht geladen werden.'
   }
-}
-
-// Lifecycle
-onMounted(async () => {
-  await loadLookupData()
 })
 </script>
 

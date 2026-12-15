@@ -377,3 +377,17 @@ def test_managed_credentials_reject_unsafe_files(tmp_path, monkeypatch, unsafe):
         config.AppConfig(secret_key="stale-inline-secret-" * 3, secret_key_file=handle)
     assert "stale-inline-secret-" not in str(error.value)
     assert "managed-test-signing-secret-" not in str(error.value)
+
+
+def test_registry_override_stays_within_runtime_root(tmp_path):
+    from lx_annotate.settings.settings_base import _registry_file
+
+    root = tmp_path / "runtime"
+    root.mkdir()
+    (root / "alias").symlink_to(tmp_path, target_is_directory=True)
+    custom = root / "governed" / "site.json"
+    assert _registry_file("", root) is None
+    assert _registry_file(str(custom), root) == custom
+    for invalid in ("site.json", str(tmp_path), str(root / "alias" / "registry.json")):
+        with pytest.raises(ValueError, match="LX_DTYPES_KB_REGISTRY"):
+            _registry_file(invalid, root)

@@ -2,6 +2,11 @@ import { flushPromises, mount, RouterLinkStub } from '@vue/test-utils'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import AdministrationPage from '../AdministrationPage.vue'
+import { fetchTerminologyBundles } from '@/api/terminologyApi'
+
+vi.mock('@/api/terminologyApi', () => ({
+  fetchTerminologyBundles: vi.fn()
+}))
 
 const api = vi.hoisted(() => ({
   fetchOverview: vi.fn(),
@@ -288,6 +293,32 @@ describe('AdministrationPage', () => {
     const wrapper = mount(AdministrationPage, { global: { stubs: { RouterLink: RouterLinkStub } } })
     await flushPromises()
     expect(wrapper.findComponent(RouterLinkStub).exists()).toBe(false)
+    expect(wrapper.find('[data-test="hub-study-packages"]').exists()).toBe(false)
+    wrapper.unmount()
+  })
+
+  it('loads only local study package versions and links to rollout and ledger exchange', async () => {
+    vi.mocked(fetchTerminologyBundles).mockResolvedValue({
+      revision: 'test',
+      active: null,
+      bundles: [
+        { moduleName: 'cohort_preset', version: '2.0.0', packageKind: 'study', isActive: false, medicalField: null },
+        { moduleName: 'clinical_terms', version: '1.0.0', packageKind: 'terminology', isActive: false, medicalField: null }
+      ]
+    })
+    const wrapper = mount(AdministrationPage, { global: { stubs: { RouterLink: RouterLinkStub } } })
+    await flushPromises()
+    expect(fetchTerminologyBundles).not.toHaveBeenCalled()
+    const panel = wrapper.get('[data-test="hub-study-packages"]')
+    await panel.get('[data-test="load-hub-study-packages"]').trigger('click')
+    await flushPromises()
+
+    const list = panel.get('[data-test="hub-study-package-list"]')
+    expect(list.text()).toBe('cohort_preset · 2.0.0')
+    const destinations = wrapper.findAllComponents(RouterLinkStub).map((link) => link.props('to'))
+    expect(destinations).toContain('/paketkanaele#study-package-rollout')
+    expect(destinations).toContain('/studies')
+    expect(destinations).toContainEqual({ name: 'Export', query: { mode: 'ledger' } })
     wrapper.unmount()
   })
 

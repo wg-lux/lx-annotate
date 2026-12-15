@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 from django.conf import settings
-from endoreg_db.services.hub import get_deployment_role
+from endoreg_db.services.hub.deployment import get_deployment_role
 from rest_framework.decorators import api_view, permission_classes
 from rest_framework.permissions import IsAuthenticated
 from rest_framework.request import Request

@@ -9,7 +9,7 @@ from django.core.exceptions import FieldDoesNotExist
 from django.db import models, transaction
 from endoreg_db.models import Center, Examiner, PortalUserInfo
 from endoreg_db.models.state.audit_ledger import AuditLedger
-from endoreg_db.utils import get_examiner_hash
+from endoreg_db.utils.hashs import get_examiner_hash
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 from lx_annotate.permissions import user_has_global_center_scope_admin

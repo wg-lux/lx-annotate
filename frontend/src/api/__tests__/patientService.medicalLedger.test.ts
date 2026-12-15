@@ -14,7 +14,11 @@ vi.mock('@/api/axiosInstance', () => ({
   silentRequestConfig: () => ({ suppressErrorToast: true })
 }))
 
-import { isMedicalLedgerContractUnavailable, patientService } from '@/api/patientService'
+import {
+  generatePatientPseudonym,
+  isMedicalLedgerContractUnavailable,
+  patientService
+} from '@/api/patientService'
 
 const medicationRecord = {
   uuid: 'medication-21',
@@ -107,8 +111,9 @@ describe('patientService medical ledger writes', () => {
         data: { count: 2, results: [first], next: 'https://untrusted.example/patients/?page=2' }
       })
       .mockResolvedValueOnce({ data: { count: 2, results: [second], next: null } })
-    await expect(patientService.getPatients()).resolves.toEqual([first, second])
-    expect(hoisted.axios.get).toHaveBeenNthCalledWith(2, '/endoreg-api/patients/?page=2')
+    await expect(patientService.getPatients(7)).resolves.toEqual([first, second])
+    expect(hoisted.axios.get).toHaveBeenNthCalledWith(1, '/endoreg-api/patients/?cohort_id=7')
+    expect(hoisted.axios.get).toHaveBeenNthCalledWith(2, '/endoreg-api/patients/?page=2&cohort_id=7')
   })
 
   it.each(['cycle', 'duplicate', 'incomplete'])(
@@ -169,4 +174,31 @@ describe('patientService medical ledger writes', () => {
       false
     )
   })
+})
+
+describe('patient pseudonym receipt', () => {
+  const receipt = { patientId: 7, persisted: true, source: 'server' }
+
+  it('only returns the receipt for the requested patient', async () => {
+    hoisted.axios.post.mockResolvedValueOnce({ data: { ...receipt, patientHash: 'private' } })
+    expect(await generatePatientPseudonym(7)).toEqual(receipt)
+    expect(hoisted.axios.post).toHaveBeenLastCalledWith('/endoreg-api/patients/7/pseudonym/')
+  })
+
+  it.each([{ patientId: 8 }, { persisted: false }, { source: 'client' }])(
+    'rejects an inconsistent receipt %j',
+    async (change) => {
+      hoisted.axios.post.mockResolvedValueOnce({ data: { ...receipt, ...change } })
+      await expect(generatePatientPseudonym(7)).rejects.toThrow(TypeError)
+    }
+  )
+
+  it.each([1.5, Number.MAX_SAFE_INTEGER + 1])(
+    'rejects invalid ID %s before sending',
+    async (id) => {
+      hoisted.axios.post.mockClear()
+      await expect(generatePatientPseudonym(id)).rejects.toThrow()
+      expect(hoisted.axios.post).not.toHaveBeenCalled()
+    }
+  )
 })

@@ -1,31 +1,31 @@
 import { computed } from 'vue'
 import { usePatientStore } from '@/stores/patientStore'
-import { patientService, type Gender, type Center } from '@/api/patientService'
-
-function lookupName(
-  items: Array<Gender | Center>,
-  value: string | null | undefined,
-  empty: string
-) {
-  if (!value) return empty
-  const item = items.find((candidate) => candidate.name === value)
-  return item?.nameDe || item?.name || value
-}
+import { useStudySelectionStore } from '@/stores/studySelectionStore'
+import type { PatientFormData } from '@/types/patient'
 
 export function usePatientLookups() {
+  const selection = useStudySelectionStore()
   const store = usePatientStore()
-  const genders = computed(() => store.genders)
+  const current = computed(() => store.genderCohort === (selection.study?.id ?? null))
+  const genders = computed(() => current.value ? store.genders : [])
   const centers = computed(() => store.centers)
 
   async function loadLookupData() {
-    if (genders.value.length === 0) store.genders = await patientService.getGenders()
-    if (centers.value.length === 0) store.centers = await patientService.getCenters()
+    const results = await Promise.all([
+      genders.value.length || store.fetchGenders(),
+      centers.value.length || store.fetchCenters()
+    ])
+    if (results.includes(false)) throw new Error(store.error || 'Auswahllisten konnten nicht geladen werden.')
   }
 
-  const getGenderName = (value?: string | null) =>
-    lookupName(genders.value, value, 'Nicht angegeben')
-  const getCenterName = (value?: string | null) =>
-    lookupName(centers.value, value, 'Nicht zugeordnet')
+  function lookupErrors(form: PatientFormData) {
+    return {
+      ...(form.gender && !genders.value.some(row => row.name === form.gender)
+        ? { gender: 'Bitte ein verfügbares Geschlecht auswählen oder die Angabe entfernen.' } : {}),
+      ...(form.centerKey && !centers.value.some(row => row.centerKey === form.centerKey)
+        ? { center: 'Bitte ein verfügbares Zentrum auswählen oder die Zuordnung entfernen.' } : {})
+    }
+  }
 
-  return { genders, centers, getGenderName, getCenterName, loadLookupData }
+  return { genders, centers, lookupErrors, loadLookupData }
 }

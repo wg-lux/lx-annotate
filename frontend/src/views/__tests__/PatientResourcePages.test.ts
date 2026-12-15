@@ -1,6 +1,7 @@
 import { flushPromises, mount } from '@vue/test-utils'
 import { createTestingPinia } from '@pinia/testing'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { useStudyVocabularyStore } from '@/stores/studyVocabularyStore'
 
 import PatientDetailView from '@/components/Patients/PatientDetailView.vue'
 import axiosInstance from '@/api/axiosInstance'
@@ -46,6 +47,12 @@ const RouterLinkStub = {
 describe('patient resource pages', () => {
   beforeEach(() => {
     vi.clearAllMocks()
+    useStudyVocabularyStore().$patch({
+      groups: [{
+        group: 'document_type',
+        options: [{ value: 'report_final', de: 'Finaler Bericht', en: 'Final report', selectable: true, aliases: [] }]
+      }]
+    })
     mocks.fetchCases.mockResolvedValue([])
   })
 
@@ -75,7 +82,7 @@ describe('patient resource pages', () => {
           id: 2,
           timestamp: '2026-07-02T10:00:00Z',
           examinationDate: '2026-07-02',
-          documentType: 'Endoskopiebericht',
+          documentType: 'report_final',
           fileName: 'full-report.pdf',
           patientExaminationId: 12,
           streamOptions: [{ type: 'raw', url: '/pdf/2' }]
@@ -136,7 +143,7 @@ describe('patient resource pages', () => {
     expect(mocks.fetchCases).toHaveBeenCalledWith({ patientId: 7 })
     expect(wrapper.findAll('[data-testid="patient-document"]')).toHaveLength(4)
     expect(wrapper.text()).toContain('Arztbrief')
-    expect(wrapper.text()).toContain('Endoskopiebericht')
+    expect(wrapper.text()).toContain('Finaler Bericht')
     expect(wrapper.text()).toContain('video.mp4')
     expect(wrapper.text()).toContain('video-repeat.mp4')
     expect(wrapper.text()).toContain('Fall case-repeat')

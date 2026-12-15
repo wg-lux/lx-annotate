@@ -50,7 +50,7 @@ urlpatterns = [
 # Catch-all Vue SPA
 urlpatterns.append(
     re_path(
-        r"^(?!endoreg-api/|api/|dtypes-api/|base_api/|admin/|media/|oidc/).*$",
+        r"^(?!analytics/|endoreg-api/|api/|dtypes-api/|base_api/|admin/|media/|oidc/).*$",
         TemplateView.as_view(template_name="base.html"),
         name="vue_spa",
     )

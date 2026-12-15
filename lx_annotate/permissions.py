@@ -63,8 +63,6 @@ class LifecyclePolicyPermission(BasePermission):
     """Enforce the governed route policy for recovery/export even in DEBUG."""
 
     def has_permission(self, request: "Request", view: "APIView") -> bool:
-        from endoreg_db.authz.policy import get_needed_role, satisfies
-
         user = request.user
         if not user or not user.is_authenticated:
             return False
@@ -73,11 +71,18 @@ class LifecyclePolicyPermission(BasePermission):
         method = request.method
         if route is None or method is None:
             return False
-        needed = get_needed_role(route, method)
-        groups = getattr(user, "groups", None)
-        if groups is None:
-            return False
-        return satisfies(set(groups.values_list("name", flat=True)), needed)
+        return lifecycle_permitted(user, route, method)
+
+
+def lifecycle_permitted(user: Any, route: str, method: str) -> bool:
+    from endoreg_db.authz.policy import get_needed_role, satisfies
+
+    groups = getattr(user, "groups", None)
+    if groups is None:
+        return False
+    return satisfies(
+        set(groups.values_list("name", flat=True)), get_needed_role(route, method)
+    )
 
 
 def lifecycle_center_ids(user: Any) -> frozenset[int] | None:

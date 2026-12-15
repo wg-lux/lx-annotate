@@ -61,7 +61,6 @@ production-equivalent storage/auth behavior and synthetic inputs.
 
 - The reducer exposes the required native contract.
 - All currently declared state/event pairs match an explicit test table.
-- Defined claim paths reduce to running (not that callers are authorized).
 - Two claim attempts using separate database connections have one live winner.
 - A live owner cannot reacquire its lease using the same owner identifier.
 - Expired attempts cannot heartbeat, release, or finalize a replacement epoch.

@@ -99,14 +99,15 @@
               v-model="form.gender"
               class="form-select"
               :class="{ 'is-invalid': errors.gender }"
+              @change="errors.gender = ''"
             >
-              <option value="">Bitte wählen</option>
+              <option :value="null">Bitte wählen</option>
               <option
                 v-for="gender in genders"
                 :key="gender.id"
                 :value="gender.name"
               >
-                {{ gender.nameDe || gender.name }}
+                {{ gender.nameDe }}
               </option>
             </select>
             <div
@@ -183,12 +184,13 @@
               v-model="form.centerKey"
               class="form-select"
               :class="{ 'is-invalid': errors.center }"
+              @change="errors.center = ''"
             >
-              <option value="">Kein Zentrum zugeordnet</option>
+              <option :value="null">Kein Zentrum zugeordnet</option>
               <option
                 v-for="center in centers"
                 :key="center.id"
-                :value="center.centerKey || center.name"
+                :value="center.centerKey"
               >
                 {{ center.nameDe || center.name }}
               </option>
@@ -360,6 +362,7 @@ import { patient_display_name } from '@/utils/patientIdentity'
 import { ref, computed, reactive, onMounted } from 'vue'
 import { isAxiosError } from 'axios'
 import { usePatientStore, type Patient } from '@/stores/patientStore'
+import { usePatientLookups } from './usePatientLookups'
 import { patientService, type PatientFormData } from '@/api/patientService'
 import { r } from '@/api/axiosInstance'
 import { endpoints } from '@/types/api/endpoints'
@@ -442,8 +445,7 @@ const form = reactive<PatientFormData>({
   lastName: props.patient.lastName || '',
   dob: props.patient.dob ? props.patient.dob.split('T')[0] : null,
   gender: props.patient.gender || null,
-  center: props.patient.center || null,
-  centerKey: props.patient.centerKey || props.patient.center || null,
+  centerKey: props.patient.centerKey || null,
   email: props.patient.email || '',
   phone: props.patient.phone || '',
   comments: '', // Not used in this form
@@ -462,8 +464,7 @@ const errors = reactive({
 })
 
 // Computed
-const genders = computed(() => patientStore.genders)
-const centers = computed(() => patientStore.centers)
+const { genders, centers, lookupErrors, loadLookupData } = usePatientLookups()
 
 const resolveRequiredPatientId = (): number => {
   const patientId = props.patient.id
@@ -491,7 +492,9 @@ const validateForm = (): boolean => {
     errors[key as keyof typeof errors] = ''
   })
 
-  let isValid = true
+  const invalidLookups = lookupErrors(form)
+  Object.assign(errors, invalidLookups)
+  let isValid = Object.keys(invalidLookups).length === 0
 
   // Validate required fields
   if (!form.firstName.trim()) {
@@ -532,10 +535,9 @@ const handleSubmit = async () => {
     loading.value = true
     generalError.value = ''
 
-    const patientData = patientService.formatPatientData(form)
-    const updatedPatient = await patientService.updatePatient(
+    const updatedPatient = await patientStore.updatePatient(
       resolveRequiredPatientId(),
-      patientData
+      patientStore.formatPatientForSubmission(form)
     )
 
     emit('patient-updated', updatedPatient)
@@ -619,7 +621,11 @@ const loadDeletionInfo = async () => {
 
 // Lifecycle
 onMounted(async () => {
-  await loadDeletionInfo()
+  try {
+    await Promise.all([loadDeletionInfo(), loadLookupData()])
+  } catch (error) {
+    generalError.value = error instanceof Error ? error.message : 'Auswahllisten konnten nicht geladen werden.'
+  }
 })
 </script>
 

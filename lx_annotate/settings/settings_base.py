@@ -4,6 +4,7 @@ Base Django settings.
 
 from __future__ import annotations
 
+import json
 import os
 from importlib.util import find_spec
 from logging import getLogger
@@ -12,9 +13,12 @@ from typing import Any, cast
 
 from django.db import models
 from endoreg_db.config.env import (
+    celery_audit_ledger_integrity_beat_enabled,
+    get_celery_audit_ledger_integrity_interval_seconds,
     get_ffmpeg_transcode_timeout_seconds,
     get_hub_transfer_recipient_private_key_files,
     get_hub_transfer_require_root_owned_private_keys,
+    get_model_training_staging_root,
 )
 from endoreg_db.config.identity_hashing import load_identity_salt
 from endoreg_db.utils.paths import get_runtime_paths
@@ -22,7 +26,11 @@ from kombu import Exchange, Queue
 
 from lx_annotate.middleware.request_throttle import parse_request_throttle_directory
 from lx_annotate.services.remote_machines import parse_remote_machines
-from lx_annotate.settings.config import load_config, load_runtime_environment
+from lx_annotate.settings.config import (
+    load_config,
+    load_runtime_environment,
+    parse_study_peers,
+)
 
 logger = getLogger(__name__)
 
@@ -77,6 +85,52 @@ _is_dev_settings = _settings_module.endswith("settings_dev")
 _env_path = load_runtime_environment(REPO_ROOT)
 _runtime_paths = get_runtime_paths()
 TERMINOLOGY_ROOT = _runtime_paths.terminology
+LX_DTYPES_TERMINOLOGY_IMPORT_ROOT = Path(
+    os.getenv("LX_DTYPES_TERMINOLOGY_IMPORT_ROOT") or TERMINOLOGY_ROOT
+)
+# LuxNix publishes the pinned file after Django setup. Verify bytes on use.
+_vocabulary_path = os.getenv("LX_DTYPES_STUDY_VOCABULARY_PATH", "")
+LX_DTYPES_STUDY_VOCABULARY_PATH = (
+    Path(_vocabulary_path)
+    if _vocabulary_path and not _settings_module.endswith("settings_test")
+    else None
+)
+
+
+(
+    LX_DTYPES_STUDY_PUBLICATION_SOURCE_NODE_KEY,
+    LX_DTYPES_STUDY_PUBLICATION_TARGETS,
+    LX_STUDY_VOCABULARY_PUBLISHERS,
+) = parse_study_peers(
+    os.getenv("LX_DTYPES_STUDY_PUBLICATION_SOURCE_NODE_KEY", ""),
+    os.getenv("LX_DTYPES_STUDY_PUBLICATION_TARGETS", "{}"),
+    os.getenv("LX_STUDY_VOCABULARY_PUBLISHERS", "[]"),
+)
+LX_DTYPES_STUDY_PUBLICATION_TRANSPORT = (
+    "lx_annotate.hub.study_transfer.study_publication_transport"
+)
+
+
+def _registry_file(value: str, root: Path) -> Path | None:
+    # lx-dtypes gives Django settings priority over the process environment.
+    if not value.strip():
+        return None
+    path = Path(value.strip())
+    if not path.is_absolute() or path.resolve() != path or root not in path.parents:
+        raise ValueError(
+            "LX_DTYPES_KB_REGISTRY must be a canonical file path below LX_RUNTIME_ROOT"
+        )
+    return path
+
+
+# Never select the operator's registry in the isolated test environment.
+LX_DTYPES_KB_REGISTRY = (
+    None
+    if _settings_module.endswith("settings_test")
+    else _registry_file(
+        os.getenv("LX_DTYPES_KB_REGISTRY", ""), _runtime_paths.runtime_root
+    )
+)
 CONFIG_ROOT = _runtime_paths.runtime_root / "config"
 PROTECTED_MEDIA_ROOT = _runtime_paths.storage
 STREAMABLE_VIDEO_ROOT = _runtime_paths.streamable_videos_root
@@ -319,6 +373,14 @@ CELERY_HUB_TRANSFER_QUEUE = (
     str(os.getenv("CELERY_HUB_TRANSFER_QUEUE", "hub_transfer") or "").strip()
     or "hub_transfer"
 )
+# Only site maintenance workers need the dedicated broker identity.
+LX_ATOMIC_TIMELINE_AUDIT = {"0": False, "1": True}[
+    os.getenv("LX_ATOMIC_TIMELINE_AUDIT", "0")
+]
+LX_ATOMIC_BROKER = {
+    key: os.getenv(f"LX_ATOMIC_{key.upper()}", "").strip()
+    for key in ("host", "port", "ca", "cert", "key")
+}
 CELERY_TASK_CREATE_MISSING_QUEUES = False
 CELERY_TASK_QUEUES = tuple(
     Queue(queue_name, Exchange(queue_name), routing_key=queue_name)
@@ -335,11 +397,19 @@ CELERY_TASK_QUEUES = tuple(
     )
 )
 CELERY_TASK_ROUTES = {
+    "lx_annotate.audit_timeline_sample": {
+        "queue": CELERY_MAINTENANCE_QUEUE,
+        "routing_key": CELERY_MAINTENANCE_QUEUE,
+    },
     "lx_annotate.dispatch_video_timeline_backfills": {
         "queue": CELERY_MAINTENANCE_QUEUE,
         "routing_key": CELERY_MAINTENANCE_QUEUE,
     },
     "lx_annotate.backfill_video_timeline": {
+        "queue": CELERY_FFMPEG_MEDIA_QUEUE,
+        "routing_key": CELERY_FFMPEG_MEDIA_QUEUE,
+    },
+    "lx_annotate.full_export_import": {
         "queue": CELERY_FFMPEG_MEDIA_QUEUE,
         "routing_key": CELERY_FFMPEG_MEDIA_QUEUE,
     },
@@ -384,6 +454,10 @@ CELERY_TASK_ROUTES = {
         "routing_key": CELERY_PIPELINE_QUEUE,
     },
     "endoreg_db.refresh_audit_ledger_integrity_status": {
+        "queue": CELERY_MAINTENANCE_QUEUE,
+        "routing_key": CELERY_MAINTENANCE_QUEUE,
+    },
+    "endoreg_db.retry_due_model_training_runs": {
         "queue": CELERY_MAINTENANCE_QUEUE,
         "routing_key": CELERY_MAINTENANCE_QUEUE,
     },
@@ -495,16 +569,41 @@ CELERY_BEAT_SCHEDULE = {
             "expires": 850,
         },
     },
-    "retry-due-upload-jobs": {
-        "task": "endoreg_db.retry_due_upload_jobs",
+}
+for _job in ("upload_jobs", "model_training_runs"):
+    _task = f"endoreg_db.retry_due_{_job}"
+    CELERY_BEAT_SCHEDULE[f"retry-due-{_job.replace('_', '-')}"] = {
+        "task": _task,
         "schedule": 60.0,
+        "options": {**CELERY_TASK_ROUTES[_task], "expires": 55},
+    }
+if celery_audit_ledger_integrity_beat_enabled():
+    _audit_interval = get_celery_audit_ledger_integrity_interval_seconds()
+    _audit_task = "endoreg_db.refresh_audit_ledger_integrity_status"
+    CELERY_BEAT_SCHEDULE["audit-ledger-integrity-refresh"] = {
+        "task": _audit_task,
+        "schedule": _audit_interval,
+        "options": {**CELERY_TASK_ROUTES[_audit_task], "expires": _audit_interval},
+    }
+
+# Idle active learning (endoreg_db.services.jobs.idle_active_learning) is opt-in.
+# The JSON object is validated by IdleActiveLearningSettings on every tick, which
+# fails loudly; queued runs are never promoted to the active model.
+_IDLE_ACTIVE_LEARNING_JSON = os.getenv("ENDOREG_IDLE_ACTIVE_LEARNING_JSON", "").strip()
+if _IDLE_ACTIVE_LEARNING_JSON:
+    _idle_active_learning_config = json.loads(_IDLE_ACTIVE_LEARNING_JSON)
+    if not isinstance(_idle_active_learning_config, dict):
+        raise ValueError("ENDOREG_IDLE_ACTIVE_LEARNING_JSON must be a JSON object.")
+    ENDOREG_IDLE_ACTIVE_LEARNING = _idle_active_learning_config
+    CELERY_BEAT_SCHEDULE["idle-active-learning"] = {
+        "task": "endoreg_db.idle_active_learning_tick",
+        "schedule": 300.0,
         "options": {
             "queue": CELERY_MAINTENANCE_QUEUE,
             "routing_key": CELERY_MAINTENANCE_QUEUE,
-            "expires": 55,
+            "expires": 290,
         },
-    },
-}
+    }
 if os.getenv("ENDOREG_ENABLE_STORAGE_BALANCING", "0").strip().lower() in {
     "1",
     "true",
@@ -759,6 +858,11 @@ MIDDLEWARE = [
 ROOT_URLCONF = "lx_annotate.urls"
 WSGI_APPLICATION = "lx_annotate.wsgi.application"
 
+MODEL_TRAINING_STAGING_ROOT = get_model_training_staging_root()
+# Enable loss detection only when maintenance workers can read every trainer's outputs.
+MODEL_TRAINING_SHARED_ARTIFACTS = {"0": False, "1": True}[
+    os.getenv("MODEL_TRAINING_SHARED_ARTIFACTS", "0")
+]
 LX_ANNOTATE_REQUEST_THROTTLE_DIRECTORY = parse_request_throttle_directory(
     os.getenv("LX_ANNOTATE_REQUEST_THROTTLE_DIRECTORY", "")
 )
@@ -908,6 +1012,10 @@ REST_FRAMEWORK = {
 
 # Stable names for identical catalog choices shared by multiple record types.
 SPECTACULAR_SETTINGS = {
+    "PREPROCESSING_HOOKS": ["lx_annotate.openapi.mounted_endpoints"],
+    # Nullable choice fields are already marked `nullable`; an extra NullEnum
+    # member duplicates `null` in generated TypeScript unions.
+    "ENUM_ADD_EXPLICIT_BLANK_NULL_CHOICE": False,
     "ENUM_NAME_OVERRIDES": {
         "CountDistributionTypeEnum": ["uniform", "normal"],
         "NumericValueDistributionReferenceDistributionTypeEnum": [

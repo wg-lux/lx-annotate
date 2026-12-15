@@ -281,7 +281,7 @@
 </template>
 
 <script setup lang="ts">
-import { computed, onMounted, ref } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
 import axios from '@/api/axiosInstance'
 import { r } from '@/api/axiosInstance'
 import type { components } from '@/types/generated/endoreg-api'
@@ -289,6 +289,11 @@ import type { components } from '@/types/generated/endoreg-api'
 type ComparisonPage = components['schemas']['ComparisonPage']
 
 const data = ref<ComparisonPage | null>(null)
+const requests = new AbortController()
+onBeforeUnmount(() => {
+  requests.abort()
+})
+
 const loading = ref(false)
 const error = ref('')
 const page = ref(1)
@@ -353,7 +358,8 @@ async function load(target: number): Promise<void> {
   error.value = ''
   try {
     const response = await axios.get<ComparisonPage>(r('media/annotations/comparisons/'), {
-      params: { page: target }
+      params: { page: target },
+      signal: requests.signal
     })
     if (
       !Array.isArray(response.data.results) ||

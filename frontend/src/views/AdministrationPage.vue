@@ -56,6 +56,51 @@
       <section
         v-if="overview.effectivePermissions.centerScopeGlobalAdmin"
         class="admin-card mt-4"
+        aria-labelledby="hub-study-packages-title"
+        data-test="hub-study-packages"
+      >
+        <div class="section-heading">
+          <div>
+            <h2 id="hub-study-packages-title" class="section-heading__title">Studienpakete im Hub-Netzwerk</h2>
+            <p class="section-heading__description">
+              LuxNix legt fest, welche Paketversionen teilnehmende Standorte installieren.
+              Die Liste zeigt die auf dieser Instanz registrierten Studienpakete.
+            </p>
+          </div>
+          <button
+            type="button"
+            class="btn btn-outline-primary mb-0"
+            data-test="load-hub-study-packages"
+            :disabled="loadingStudyPackages"
+            @click="loadStudyPackages"
+          >
+            {{ studyPackages === null ? 'Installierte Pakete anzeigen' : 'Paketliste aktualisieren' }}
+          </button>
+        </div>
+        <p v-if="loadingStudyPackages" role="status">Paketliste wird geladen …</p>
+        <p v-if="studyPackageError" class="text-danger" role="alert">{{ studyPackageError }}</p>
+        <template v-if="studyPackages !== null">
+          <ul v-if="studyPackages.length" class="mb-3" data-test="hub-study-package-list">
+            <li v-for="bundle in studyPackages" :key="`${bundle.moduleName}@${bundle.version}`">
+              {{ bundle.moduleName }} · {{ bundle.version }}
+            </li>
+          </ul>
+          <p v-else>Auf dieser Instanz ist kein Studienpaket registriert.</p>
+        </template>
+        <div class="d-flex flex-wrap gap-3">
+          <RouterLink to="/paketkanaele#study-package-rollout">
+            Paket-Rollout einrichten
+          </RouterLink>
+          <RouterLink to="/studies">Registerstudien</RouterLink>
+          <RouterLink :to="{ name: 'Export', query: { mode: 'ledger' } }">
+            Studienledger austauschen
+          </RouterLink>
+        </div>
+      </section>
+
+      <section
+        v-if="overview.effectivePermissions.centerScopeGlobalAdmin"
+        class="admin-card mt-4"
         data-test="host-status"
       >
         <div class="section-heading">
@@ -685,6 +730,7 @@
 import { RouterLink } from 'vue-router'
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
 import { isAxiosError } from 'axios'
+import { fetchTerminologyBundles, type TerminologyBundleVersion } from '@/api/terminologyApi'
 import {
   hubStatusCards,
   storageStatusCards,
@@ -718,6 +764,9 @@ function administrationErrorMessage(error: unknown, fallback: string): string {
 }
 
 const overview = ref<AdministrationOverview | null>(null)
+const studyPackages = ref<TerminologyBundleVersion[] | null>(null)
+const studyPackageError = ref('')
+const loadingStudyPackages = ref(false)
 const accessUsers = ref<CenterScopeUser[]>([])
 const centerChoices = ref<CenterChoice[]>([])
 const accessPage = ref(1)
@@ -733,6 +782,20 @@ const storageWorkPending = ref<string | null>(null)
 const storageOperatorPending = ref<StorageOperatorControlAction | null>(null)
 const pendingChange = ref<{ user: CenterScopeUser; operation: 'assign' | 'revoke' } | null>(null)
 let refreshTimer: number | null = null
+
+async function loadStudyPackages() {
+  if (loadingStudyPackages.value) return
+  loadingStudyPackages.value = true
+  studyPackageError.value = ''
+  try {
+    const { bundles } = await fetchTerminologyBundles()
+    studyPackages.value = bundles.filter(({ packageKind }) => packageKind === 'study')
+  } catch {
+    studyPackageError.value = 'Die Studienpakete konnten nicht aus dem lokalen Register geladen werden.'
+  } finally {
+    loadingStudyPackages.value = false
+  }
+}
 
 async function loadAll() {
   loading.value = true

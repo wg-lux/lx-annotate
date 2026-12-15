@@ -3,13 +3,56 @@ from __future__ import annotations
 import ast
 import json
 import os
+import re
 import shlex
 from pathlib import Path
 from typing import Annotated
+from urllib.parse import urlsplit
 
 from endoreg_db.config.secret_keyring import load_keyring, read_private_file
 from pydantic import AliasChoices, Field, field_validator, model_validator
 from pydantic_settings import BaseSettings, NoDecode, SettingsConfigDict
+
+
+def parse_study_peers(
+    source: str, targets_json: str, publishers_json: str
+) -> tuple[str, dict[str, str], tuple[str, ...]]:
+    """Keep deployment trust separate from the browser's remote machine list."""
+
+    def unique_keys(items: list[tuple[str, object]]) -> dict[str, object]:
+        result = dict(items)
+        if len(result) != len(items):
+            raise ValueError("Duplicate study publication target")
+        return result
+
+    targets = json.loads(targets_json, object_pairs_hook=unique_keys)
+    publishers = json.loads(publishers_json)
+    if not isinstance(targets, dict) or not isinstance(publishers, list):
+        raise ValueError("Expected study targets object and publishers list")
+    for key in [*targets, *publishers, *([source] if source else [])]:
+        if not isinstance(key, str) or not re.fullmatch(r"[A-Za-z0-9_-]{1,255}", key):
+            raise ValueError("Invalid study publication node key")
+    if (targets and not source) or source in targets or source in publishers:
+        raise ValueError("Study publication requires distinct source and peer keys")
+    if len(set(publishers)) != len(publishers):
+        raise ValueError("Duplicate study vocabulary publisher")
+    origins: dict[str, str] = {}
+    for key, value in targets.items():
+        if not isinstance(value, str) or not value.isascii():
+            raise ValueError("Invalid study publication origin")
+        url = urlsplit(value)
+        if (
+            not url.hostname
+            or url.port == 0
+            or value != f"https://{url.netloc}"
+            or not re.fullmatch(
+                r"(?:[a-zA-Z0-9.-]+|\[[0-9a-fA-F:]+\])(?::[0-9]+)?", url.netloc
+            )
+            or value.lower() in origins.values()
+        ):
+            raise ValueError("Expected a unique study publication HTTPS origin")
+        origins[key] = value.lower()
+    return source, origins, tuple(publishers)
 
 
 def _read_secret_file(path: Path, label: str) -> str:

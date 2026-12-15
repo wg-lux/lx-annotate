@@ -1,5 +1,10 @@
 /// <reference types="vite/client" />
 
+declare module 'virtual:*-wasm' {
+  const encodedWasm: string
+  export default encodedWasm
+}
+
 declare module '*.vue' {
   import type { DefineComponent } from 'vue'
   const component: DefineComponent<Record<string, unknown>, unknown, unknown>

@@ -273,9 +273,9 @@ export interface CenterScopeUsersResponse {
   centers: CenterChoice[]
 }
 
-export async function fetchAdministrationOverview(): Promise<AdministrationOverview> {
+export async function fetchAdministrationOverview(signal?: AbortSignal): Promise<AdministrationOverview> {
   const { data } = await axiosInstance.get<AdministrationOverview>(
-    r(endpoints.administration.overview)
+    r(endpoints.administration.overview), { signal }
   )
   return data
 }
@@ -350,4 +350,38 @@ export async function updateCenterScope(
     payload
   )
   return data
+}
+
+export interface AuditIntegrity {
+  status: 'verified' | 'failed' | 'error' | 'unknown'
+  checkedAt: string | null
+  source: string
+}
+
+function isAuditStatus(status: unknown): status is AuditIntegrity['status'] {
+  return status === 'verified' || status === 'failed' || status === 'error' || status === 'unknown'
+}
+
+function isAuditTime(value: unknown, status: AuditIntegrity['status']): value is string | null {
+  if (value === null) return status === 'unknown'
+  return typeof value === 'string' && Number.isFinite(Date.parse(value))
+}
+
+export async function fetchAuditIntegrity(signal: AbortSignal): Promise<AuditIntegrity> {
+  const { data } = await axiosInstance.get<unknown>(r(endpoints.administration.auditIntegrity), {
+    signal,
+    timeout: 10000
+  })
+  if (!data || typeof data !== 'object') throw new TypeError('Invalid audit status')
+  const { status, verified, checkedAt, source } = data as Record<string, unknown>
+  if (
+    !isAuditStatus(status) ||
+    !isAuditTime(checkedAt, status) ||
+    verified !== (status === 'verified') ||
+    typeof source !== 'string' ||
+    (status === 'verified' && source !== 'database')
+  ) {
+    throw new TypeError('Invalid audit verification receipt')
+  }
+  return { status, checkedAt, source }
 }

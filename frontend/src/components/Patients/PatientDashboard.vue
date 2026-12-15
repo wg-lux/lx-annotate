@@ -126,7 +126,7 @@
 import { patient_display_name } from '@/utils/patientIdentity'
 import { ref, computed, onMounted } from 'vue'
 import { usePatientStore, type Patient } from '@/stores/patientStore'
-import { patientService } from '@/api/patientService'
+import { usePatientLookups } from './usePatientLookups'
 import PatientCreateForm from './PatientCreateForm.vue'
 import PatientDetailView from './PatientDetailView.vue'
 import PatientKanban from './PatientKanban.vue'
@@ -148,8 +148,7 @@ const searchTerm = ref('')
 
 // Computed
 const patients = computed(() => patientStore.patients)
-const genders = computed(() => patientStore.genders)
-const centers = computed(() => patientStore.centers)
+const { loadLookupData } = usePatientLookups()
 
 // Methods
 const loadData = async () => {
@@ -166,19 +165,6 @@ const loadData = async () => {
     })
   } finally {
     loading.value = false
-  }
-}
-
-const loadLookupData = async () => {
-  // Lookup failures propagate to loadData so the dashboard's visible error state owns them.
-  if (genders.value.length === 0) {
-    const gendersData = await patientService.getGenders()
-    patientStore.genders = gendersData
-  }
-
-  if (centers.value.length === 0) {
-    const centersData = await patientService.getCenters()
-    patientStore.centers = centersData
   }
 }
 

@@ -17,7 +17,7 @@ export type {
 
 const logger = createRuntimeLogger('patient-service')
 
-// Shape returned by backend (snake_case); we'll map in the component
+// Axios converts the server receipt to camelCase.
 export type GeneratePseudonymResponse = {
   patientId: number
   persisted: boolean
@@ -166,11 +166,11 @@ function requirePatientList(value: unknown): Patient[] {
 }
 
 export async function generatePatientPseudonym(id: number): Promise<GeneratePseudonymResponse> {
-  if (!Number.isFinite(id) || id <= 0) {
+  if (!Number.isSafeInteger(id) || id <= 0) {
     throw new Error('Ungültige patientId')
   }
   const { data } = await axiosInstance.post<unknown>(r(endpoints.patient.patientPseudonym(id)))
-  if (!isValidPseudonymResponse(data)) {
+  if (!isValidPseudonymResponse(data) || data.patientId !== id || !data.persisted) {
     throw new TypeError('Patient pseudonym response does not match the expected contract')
   }
   validatePseudonymOptionalFields(data)
@@ -215,6 +215,75 @@ function next_patient_page(data: unknown, endpoint: string, loaded: number): str
   return `${endpoint}${query}`
 }
 
+async function patientRows<T extends { id?: number }>(
+  endpoint: string,
+  parse: (data: unknown) => T[],
+  cohortId?: number
+): Promise<T[]> {
+  let url: string | null = endpoint
+  const visited = new Set<string>()
+  const rows: T[] = []
+  const ids = new Set<number>()
+  while (url) {
+    if (visited.has(url)) throw new TypeError('Patient pagination cycle')
+    visited.add(url)
+    const response: AxiosResponse<unknown> = await axiosInstance.get(scopedUrl(url, cohortId))
+    for (const row of parse(response.data)) {
+      if (row.id !== undefined) {
+        if (ids.has(row.id)) throw new TypeError('Duplicate patient in pagination')
+        ids.add(row.id)
+      }
+      rows.push(row)
+    }
+    url = next_patient_page(response.data, endpoint, rows.length)
+  }
+  return rows
+}
+
+function scopedUrl(url: string, cohortId?: number): string {
+  const [path, query] = url.split('?')
+  const params = new URLSearchParams(query)
+  if (cohortId === undefined) params.delete('cohort_id')
+  else params.set('cohort_id', String(cohortId))
+  return params.size ? `${path}?${params.toString()}` : path
+}
+
+function requireLookupRow(row: unknown): Gender & Center {
+  if (
+    !isRecord(row) ||
+    typeof row.id !== 'number' ||
+    !Number.isSafeInteger(row.id) ||
+    row.id <= 0 ||
+    typeof row.name !== 'string' ||
+    !row.name.trim() ||
+    !isOptionalNullableString(row.nameDe) ||
+    !isOptionalNullableString(row.nameEn)
+  ) {
+    throw new TypeError('Ungültiger Eintrag in der Auswahlliste')
+  }
+  return { ...row, id: row.id, name: row.name }
+}
+
+function lookupRows(key: 'name' | 'centerKey') {
+  const keys = new Set<string>()
+  return (data: unknown) => {
+    const rows: unknown = isRecord(data) ? data.results : data
+    if (!Array.isArray(rows)) throw new TypeError('Ungültige Auswahlliste')
+    return rows.map((item: unknown) => {
+      const row = requireLookupRow(item)
+      if (key === 'name' && !row.nameDe?.trim()) {
+        throw new TypeError('Deutsche Bezeichnung für das Geschlecht fehlt.')
+      }
+      const identifier = row[key]
+      if (typeof identifier !== 'string' || !identifier.trim() || keys.has(identifier)) {
+        throw new TypeError('Ungültiger oder mehrdeutiger Eintrag in der Auswahlliste')
+      }
+      keys.add(identifier)
+      return row
+    })
+  }
+}
+
 function isString(value: unknown): value is string {
   return typeof value === 'string'
 }
@@ -227,34 +296,6 @@ function buildPseudonymResponse(data: GeneratePseudonymResponse): GeneratePseudo
     ...(data.message === undefined ? {} : { message: data.message }),
     ...(data.missingFields === undefined ? {} : { missingFields: data.missingFields })
   }
-}
-
-function buildPatientCreateData(patientForm: PatientFormData): PatientCreateData {
-  return {
-    firstName: patientForm.firstName.trim(),
-    lastName: patientForm.lastName.trim(),
-    dob: patientForm.dob || null,
-    gender: patientForm.gender || null,
-    center: patientForm.centerKey ? null : patientForm.center || null,
-    centerKey: patientForm.centerKey || null,
-    email: patientForm.email,
-    phone: patientForm.phone,
-    isRealPerson: patientForm.isRealPerson ?? true
-  }
-}
-
-function pruneEmptyPatientFields(formattedData: PatientCreateData): PatientCreateData {
-  const optionalKeys = new Set<string>(['gender', 'center', 'centerKey'])
-  const pruned = Object.fromEntries(
-    Object.entries(formattedData).filter(([key, value]) => !optionalKeys.has(key) || value !== '')
-  ) as PatientCreateData
-  if (pruned.center === null && !pruned.centerKey) {
-    delete pruned.center
-  }
-  if (pruned.centerKey === null) {
-    delete pruned.centerKey
-  }
-  return pruned
 }
 
 export type MedicalLedgerJsonValue =
@@ -449,27 +490,9 @@ export const patientService = {
     return response.data
   },
 
-  async getPatients(): Promise<Patient[]> {
+  async getPatients(cohortId?: number): Promise<Patient[]> {
     try {
-      const endpoint = r(endpoints.patient.patients)
-      let request_url: string | null = endpoint
-      const visited = new Set<string>()
-      const patients: Patient[] = []
-      const patient_ids = new Set<number>()
-      while (request_url) {
-        if (visited.has(request_url)) throw new TypeError('Patient pagination cycle')
-        visited.add(request_url)
-        const response: AxiosResponse<unknown> = await axiosInstance.get(request_url)
-        for (const patient of requirePatientList(response.data)) {
-          if (patient.id !== undefined) {
-            if (patient_ids.has(patient.id)) throw new TypeError('Duplicate patient in pagination')
-            patient_ids.add(patient.id)
-          }
-          patients.push(patient)
-        }
-        request_url = next_patient_page(response.data, endpoint, patients.length)
-      }
-      return patients
+      return await patientRows(r(endpoints.patient.patients), requirePatientList, cohortId)
     } catch (error) {
       logger.error('patient-list-request-failed', error, {
         operation: 'list',
@@ -479,11 +502,11 @@ export const patientService = {
     }
   },
 
-  async addPatient(patientData: PatientCreateData): Promise<Patient> {
+  async addPatient(patientData: PatientCreateData, cohortId?: number): Promise<Patient> {
     try {
       logger.debug('patient-create-request-started', { operation: 'create' })
       const response: AxiosResponse<Patient> = await axiosInstance.post(
-        r(endpoints.patient.patients),
+        scopedUrl(r(endpoints.patient.patients), cohortId),
         patientData
       )
       logger.debug('patient-create-request-completed', {
@@ -502,11 +525,12 @@ export const patientService = {
 
   async updatePatient(
     patientId: number,
-    patientData: Partial<PatientCreateData>
+    patientData: Partial<PatientCreateData>,
+    cohortId?: number
   ): Promise<Patient> {
     try {
       const response: AxiosResponse<Patient> = await axiosInstance.put(
-        r(endpoints.patient.patientById(patientId)),
+        scopedUrl(r(endpoints.patient.patientById(patientId)), cohortId),
         patientData
       )
       return response.data
@@ -532,47 +556,26 @@ export const patientService = {
   },
 
   // Lookup-Daten laden
-  async getGenders(): Promise<Gender[]> {
-    try {
-      // Verwende den korrekten Gender-Endpunkt
-      const response: AxiosResponse<Gender[]> = await axiosInstance.get(
-        r(endpoints.patient.genders)
-      )
-      return response.data
-    } catch (error) {
-      logger.error('gender-list-request-failed', error, {
-        operation: 'list',
-        outcome: 'fallback'
-      })
-      // Fallback Gender-Optionen
-      return [
-        { id: 1, name: 'female', nameDe: 'Weiblich' },
-        { id: 2, name: 'male', nameDe: 'Männlich' },
-        { id: 3, name: 'diverse', nameDe: 'Divers' }
-      ]
-    }
+  async getGenders(cohortId?: number): Promise<Gender[]> {
+    return patientRows(r(endpoints.patient.genders), lookupRows('name'), cohortId)
   },
 
   async getCenters(): Promise<Center[]> {
-    try {
-      // Versuche Centers über verschiedene mögliche Endpunkte zu laden
-      const response: AxiosResponse<Center[]> = await axiosInstance.get(
-        r(endpoints.patient.centers)
-      )
-      return response.data
-    } catch (error) {
-      logger.error('center-list-request-failed', error, {
-        operation: 'list',
-        outcome: 'fallback'
-      })
-      // Fallback Center-Optionen
-      return [{ id: 1, name: 'Hauptzentrum', nameDe: 'Hauptzentrum' }]
-    }
+    return patientRows(r(endpoints.patient.centers), lookupRows('centerKey'))
   },
 
   // Hilfsmethoden
   formatPatientData(patientForm: PatientFormData): PatientCreateData {
-    return pruneEmptyPatientFields(buildPatientCreateData(patientForm))
+    return {
+      firstName: patientForm.firstName.trim(),
+      lastName: patientForm.lastName.trim(),
+      dob: patientForm.dob || null,
+      gender: patientForm.gender || null,
+      centerKey: patientForm.centerKey || null,
+      email: patientForm.email.trim(),
+      phone: patientForm.phone.trim(),
+      isRealPerson: patientForm.isRealPerson ?? true
+    }
   },
 
   calculateAge(dateOfBirth: string | null | undefined): number | null {

@@ -32,6 +32,14 @@ from lx_annotate.views.dataset_lifecycle import (
     datasets,
 )
 from lx_annotate.views.frame_annotation import BoundedDecodedFrameStreamView
+from lx_annotate.views.full_export_import import (
+    full_export_import_apply,
+    full_export_import_chunk,
+    full_export_import_create,
+    full_export_import_discard,
+    full_export_import_status,
+    full_export_import_verify,
+)
 from lx_annotate.views.hub_export import (
     hub_export_cleanup_local_files,
     hub_export_inspect_recovery,
@@ -55,6 +63,7 @@ from lx_annotate.views.report_llm import (
 from lx_annotate.views.storage_monitor import storage_monitor
 from lx_annotate.views.study_cohorts import (
     dataset_study_cohorts,
+    study_cohort_centers,
     study_cohort_definition,
     study_cohort_detail,
     study_cohort_preview,
@@ -106,6 +115,11 @@ urlpatterns = [
         name="study-dataset-split",
     ),
     path("media/storage-monitor/", storage_monitor, name="storage-monitor"),
+    path(
+        "media/studies/cohorts/centers/",
+        study_cohort_centers,
+        name="study-cohort-centers",
+    ),
     path("media/studies/cohorts/", study_cohorts, name="study-cohorts"),
     path(
         "media/studies/cohorts/<int:cohort_id>/statistics/",
@@ -233,6 +247,36 @@ urlpatterns = [
     ),
     path(
         "media/studies/ledger/import/", study_ledger_import, name="study-ledger-import"
+    ),
+    path(
+        "media/full-export-imports/",
+        full_export_import_create,
+        name="full-export-import-create",
+    ),
+    path(
+        "media/full-export-imports/<uuid:session_id>/",
+        full_export_import_discard,
+        name="full-export-import-discard",
+    ),
+    path(
+        "media/full-export-imports/<uuid:session_id>/chunks/<int:index>/",
+        full_export_import_chunk,
+        name="full-export-import-chunk",
+    ),
+    path(
+        "media/full-export-imports/<uuid:session_id>/verify/",
+        full_export_import_verify,
+        name="full-export-import-verify",
+    ),
+    path(
+        "media/full-export-imports/<uuid:session_id>/apply/",
+        full_export_import_apply,
+        name="full-export-import-apply",
+    ),
+    path(
+        "media/full-export-imports/<uuid:session_id>/status/",
+        full_export_import_status,
+        name="full-export-import-status",
     ),
     path(
         "media/studies/<uuid:study_uuid>/ledger.xlsx",

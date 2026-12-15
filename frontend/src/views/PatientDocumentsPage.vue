@@ -103,6 +103,7 @@
 
 <script setup lang="ts">
 import { computed, onMounted, ref } from 'vue'
+import { useStudyVocabularyStore } from '@/stores/studyVocabularyStore'
 import {
   fetchPatientTimeline,
   pickPreferredStream,
@@ -113,6 +114,7 @@ import {
 import { fetchPatientCases, type PatientCase } from '@/api/casesApi'
 
 const props = defineProps<{ patientId: number }>()
+const vocabulary = useStudyVocabularyStore()
 const loading = ref(true)
 const error = ref('')
 const timeline = ref<PatientTimelinePayload | null>(null)
@@ -139,7 +141,7 @@ function preferredStream(document: PatientTimelineItem): string | null {
 
 function documentTitle(document: PatientTimelineItem): string {
   if (document.documentType) {
-    return document.documentType
+    return vocabulary.label('document_type', document.documentType)
   }
   if (document.mediaType === 'full_report') {
     return 'Untersuchungsbericht'
@@ -173,6 +175,7 @@ function formatDate(value: string | null): string {
 }
 
 onMounted(async () => {
+  void vocabulary.load()
   try {
     const [timelineResult, caseResult] = await Promise.all([
       fetchPatientTimeline(props.patientId),

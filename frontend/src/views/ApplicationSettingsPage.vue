@@ -25,6 +25,67 @@
       </div>
     </section>
 
+    <section class="settings-card mb-3">
+      <h2 class="card-header-row__title">Mein Annotationsprofil</h2>
+      <form
+        class="settings-form"
+        @submit.prevent="persistProfession"
+      >
+        <label class="settings-field">
+          <span class="settings-field__label">Berufsgruppe (Selbstauskunft)</span>
+          <select
+            v-model="profession"
+            class="form-select"
+            data-test="my-profession"
+            :disabled="profileBusy || !profileLoaded"
+          >
+            <option :value="null">Keine Angabe</option>
+            <option
+              v-for="(label, code) in annotationProfessionLabels"
+              :key="code"
+              :value="code"
+            >
+              {{ label }}
+            </option>
+          </select>
+        </label>
+        <fieldset :disabled="profileBusy || !profileLoaded">
+          <legend class="settings-field__label">Akademische Grade und Titel (Selbstauskunft)</legend>
+          <label
+            v-for="(label, code) in annotationAcademicTitleLabels"
+            :key="code"
+            class="me-3"
+          >
+            <input
+              v-model="academicTitles"
+              type="checkbox"
+              :value="code"
+              :data-test="`my-title-${code}`"
+            />
+            {{ label }}
+          </label>
+        </fieldset>
+        <p v-if="profileError" role="alert" class="text-danger">{{ profileError }}</p>
+        <button
+          v-if="!profileLoaded && !profileBusy"
+          type="button"
+          class="btn btn-outline-secondary"
+          @click="loadProfession"
+        >
+          Profil erneut laden
+        </button>
+        <button
+          v-else
+          type="submit"
+          data-test="save-my-profession"
+          class="btn btn-primary"
+          :disabled="profileBusy || !profileLoaded || !profileChanged"
+        >
+          Mein Profil speichern
+        </button>
+      </form>
+    </section>
+
     <div class="settings-layout">
       <section class="settings-card">
         <div class="card-header-row">
@@ -304,7 +365,10 @@
         </div>
       </aside>
 
-      <aside class="settings-card">
+      <aside
+        id="terminologie"
+        class="settings-card"
+      >
         <div class="card-header-row">
           <div>
             <h2 class="card-header-row__title">Terminologie</h2>
@@ -312,10 +376,12 @@
               Aktiviert ein veröffentlichtes Terminologiepaket für Befunde, Berichtsvorlagen und
               Untersuchungsfilter.
             </p>
+            <RouterLink to="/paketkanaele">Anleitung für externe Paketkanäle</RouterLink>
           </div>
           <button
             type="button"
             class="btn btn-outline-secondary btn-sm"
+            data-test="reload-terminology-bundles"
             :disabled="terminology.loading || terminology.selecting"
             @click="loadTerminologyBundles"
           >
@@ -437,16 +503,33 @@
           role="alert"
         >
           {{ terminologyStatusMessage }}
+          <RouterLink
+            v-if="terminology.error === migrationRequired"
+            class="d-block mt-2"
+            to="/studies/migration"
+          >
+            Konflikte prüfen und Daten zuordnen
+          </RouterLink>
         </div>
 
         <button
           type="button"
           class="btn btn-primary mt-3"
           data-test="activate-terminology-bundle"
-          :disabled="terminology.selecting || !selectedTerminologyKey"
+          :disabled="!canActivateTerminology"
           @click="activateTerminologyBundle"
         >
           {{ terminologyLoadLabel }}
+        </button>
+        <button
+          type="button"
+          class="btn btn-outline-secondary mt-3 ms-2"
+          data-test="export-terminology-fhir"
+          :disabled="exportingTerminologyFhir || !selectedTerminologyKey"
+          title="CodeSystems und ValueSets der gewählten Version als FHIR-R4-Bundle"
+          @click="exportTerminologyFhir"
+        >
+          {{ exportingTerminologyFhir ? 'FHIR-Export läuft…' : 'Als FHIR exportieren' }}
         </button>
       </aside>
 
@@ -708,6 +791,13 @@
 
 <script setup lang="ts">
 import {
+  annotationProfessionLabels,
+  annotationAcademicTitleLabels,
+  type AnnotationAcademicTitle,
+  type AnnotatorProfile,
+  fetchAnnotatorProfile,
+  saveAnnotatorProfile,
+  type AnnotationProfession,
   fetchApplicationSettings,
   fetchApplicationSettingsDropdowns,
   fetchApplicationVideoDimensionBackfillRun,
@@ -724,6 +814,8 @@ import {
   type ApplicationAiDatasetExportPayload
 } from '@/api/applicationSettingsApi'
 import { isAxiosError } from 'axios'
+import { fetchTerminologyFhirBundle } from '@/api/fhirExportApi'
+import { saveDownload } from '@/utils/saveDownload'
 import { terminologyBatchImportMessage, useTerminologyStore } from '@/stores/terminologyStore'
 import { useToastStore } from '@/stores/toastStore'
 import { computed, onMounted, reactive, ref } from 'vue'
@@ -777,8 +869,10 @@ const videoDimensionBackfillDryRun = ref(true)
 const videoDimensionBackfillLimit = ref<string | number>('')
 const videoDimensionBackfillRun = ref<ApplicationVideoDimensionBackfillRun | null>(null)
 const videoDimensionBackfillError = ref('')
-const selectedTerminologyKey = ref('')
+const pendingTerminologyKey = ref('')
+const exportingTerminologyFhir = ref(false)
 const terminologyLoadError = ref('')
+const migrationRequired = 'Terminology selection requires local migration review.'
 const terminologyFolderInput = ref<HTMLInputElement | null>(null)
 const terminologyZipInput = ref<HTMLInputElement | null>(null)
 
@@ -824,6 +918,22 @@ const registryActiveBundleKey = computed(() => {
   const bundle = terminology.registryActiveBundle
   return bundle ? terminology.bundleKey(bundle) : ''
 })
+const selectedTerminologyKey = computed({
+  get: () =>
+    terminology.findBundleByKey(pendingTerminologyKey.value)
+      ? pendingTerminologyKey.value
+      : registryActiveBundleKey.value,
+  set: (key: string) => {
+    pendingTerminologyKey.value = key
+  }
+})
+const canActivateTerminology = computed(() =>
+  !terminology.loading &&
+  !terminology.selecting &&
+  !terminology.importing &&
+  Boolean(selectedTerminologyKey.value) &&
+  selectedTerminologyKey.value !== registryActiveBundleKey.value
+)
 const terminologyLoadLabel = computed(() =>
   terminology.selecting ? 'Terminologie wird geladen…' : 'Terminologie laden'
 )
@@ -970,6 +1080,9 @@ const terminologyStatusMessage = computed(() => {
   if (terminologyLoadError.value) {
     return terminologyLoadError.value
   }
+  if (terminology.error === migrationRequired) {
+    return 'Die neue Terminologie steht im Konflikt mit vorhandenen Daten. Prüfen Sie die Migration und aktivieren Sie das Paket anschließend erneut.'
+  }
   if (terminology.error) {
     return terminology.error
   }
@@ -1042,6 +1155,58 @@ function applySelectedAiDataset() {
   aiDatasetExportError.value = ''
 }
 
+const profession = ref<AnnotationProfession | null>(null)
+const academicTitles = ref<AnnotationAcademicTitle[]>([])
+const savedProfile = ref<AnnotatorProfile | null>(null)
+const profileChanged = computed(() => {
+  const saved = savedProfile.value
+  return (
+    saved &&
+    (saved.profession !== profession.value ||
+      saved.academicTitles.length !== academicTitles.value.length ||
+      saved.academicTitles.some((title) => !academicTitles.value.includes(title)))
+  )
+})
+
+function applyPersonalProfile(profile: AnnotatorProfile) {
+  savedProfile.value = profile
+  profession.value = profile.profession
+  academicTitles.value = [...profile.academicTitles]
+}
+const profileBusy = ref(true)
+const profileLoaded = ref(false)
+const profileError = ref('')
+
+async function loadProfession() {
+  profileBusy.value = true
+  profileError.value = ''
+  try {
+    applyPersonalProfile(await fetchAnnotatorProfile())
+    profileLoaded.value = true
+  } catch {
+    profileError.value = 'Ihr Annotationsprofil konnte nicht geladen werden.'
+  } finally {
+    profileBusy.value = false
+  }
+}
+
+async function persistProfession() {
+  profileBusy.value = true
+  profileError.value = ''
+  try {
+    const updated = await saveAnnotatorProfile({
+      profession: profession.value,
+      academicTitles: academicTitles.value
+    })
+    applyPersonalProfile(updated)
+    toast.success({ text: 'Ihr Annotationsprofil wurde gespeichert.' })
+  } catch {
+    profileError.value = 'Ihr Annotationsprofil konnte nicht gespeichert werden.'
+  } finally {
+    profileBusy.value = false
+  }
+}
+
 async function loadSettings() {
   loading.value = true
   errorMessage.value = ''
@@ -1076,9 +1241,6 @@ async function loadTerminologyBundles() {
   terminologyLoadError.value = ''
   try {
     await terminology.loadBundles()
-    selectedTerminologyKey.value =
-      registryActiveBundleKey.value ||
-      (terminology.filteredBundles[0] ? terminology.bundleKey(terminology.filteredBundles[0]) : '')
   } catch (error) {
     logger.error('terminology-load-failed', error)
     terminologyLoadError.value =
@@ -1092,16 +1254,38 @@ function setMedicalField(value: string) {
   }
 }
 
+async function exportTerminologyFhir() {
+  const bundle = terminology.findBundleByKey(selectedTerminologyKey.value)
+  if (!bundle) {
+    return
+  }
+  exportingTerminologyFhir.value = true
+  try {
+    const download = await fetchTerminologyFhirBundle(bundle.moduleName, bundle.version)
+    saveDownload(download.blob, download.filename)
+    toast.success({ text: 'FHIR-Terminologie wurde heruntergeladen.' })
+  } catch (error) {
+    logger.error('terminology-fhir-export-failed', error)
+    toast.error({
+      text: 'Die Terminologie konnte nicht als FHIR exportiert werden.'
+    })
+  } finally {
+    exportingTerminologyFhir.value = false
+  }
+}
+
 async function activateTerminologyBundle() {
+  if (!canActivateTerminology.value) return
   const bundle = terminology.findBundleByKey(selectedTerminologyKey.value)
   if (!bundle) {
     return
   }
 
+  terminologyLoadError.value = ''
   try {
     await terminology.selectBundle(bundle)
-    selectedTerminologyKey.value = registryActiveBundleKey.value
-    toast.success({ text: 'Terminologiepaket geladen.' })
+    pendingTerminologyKey.value = ''
+    toast.success({ text: 'Terminologiepaket als Standard aktiviert.' })
   } catch (error) {
     logger.error('terminology-activation-failed', error)
   }
@@ -1116,7 +1300,6 @@ async function importTerminologyFolder(event: Event) {
 
   try {
     const result = await terminology.importBundleFolders(files)
-    selectedTerminologyKey.value = registryActiveBundleKey.value
     const message = { text: terminologyBatchImportMessage(result) }
     if (result.failures.length) {
       toast.warning(message)
@@ -1139,7 +1322,6 @@ async function importTerminologyZip(event: Event) {
 
   try {
     const result = await terminology.importBundles(files)
-    selectedTerminologyKey.value = registryActiveBundleKey.value
     const message = { text: terminologyBatchImportMessage(result) }
     if (result.failures.length) {
       toast.warning(message)
@@ -1325,7 +1507,7 @@ function formatBytes(value: number): string {
 }
 
 onMounted(async () => {
-  await Promise.all([loadSettings(), loadTerminologyBundles()])
+  await Promise.all([loadProfession(), loadSettings(), loadTerminologyBundles()])
 })
 </script>
 

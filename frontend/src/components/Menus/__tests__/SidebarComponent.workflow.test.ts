@@ -58,7 +58,9 @@ describe('Sidebar workflow', () => {
   })
 
   it('refreshes every 30 seconds, preserves counts on failure and resets for non-array responses', async () => {
-    get.mockResolvedValueOnce({ data: [{ anonymizationStatus: 'extracting_frames', anonymizationPhase: 'in_progress' }] })
+    get.mockResolvedValueOnce({
+      data: [{ anonymizationStatus: 'extracting_frames', anonymizationPhase: 'in_progress' }]
+    })
     const { wrapper } = mountSidebar()
     await flushPromises()
     const failure = new Error('Unavailable')
@@ -85,7 +87,9 @@ describe('Sidebar workflow', () => {
     )
     const { wrapper } = mountSidebar()
     wrapper.unmount()
-    resolveResponse?.({ data: [{ anonymizationStatus: 'extracting_frames', anonymizationPhase: 'in_progress' }] })
+    resolveResponse?.({
+      data: [{ anonymizationStatus: 'extracting_frames', anonymizationPhase: 'in_progress' }]
+    })
     await flushPromises()
     await vi.advanceTimersByTimeAsync(60000)
     expect(get).toHaveBeenCalledTimes(1)
@@ -104,7 +108,9 @@ describe('Sidebar workflow', () => {
     )
     await vi.advanceTimersByTimeAsync(90000)
     expect(get).toHaveBeenCalledTimes(2)
-    finish?.({ data: [{ anonymizationStatus: 'extracting_frames', anonymizationPhase: 'in_progress' }] })
+    finish?.({
+      data: [{ anonymizationStatus: 'extracting_frames', anonymizationPhase: 'in_progress' }]
+    })
     await flushPromises()
     expect(wrapper.get('.workflow-badge-processing').text()).toBe('1')
     await vi.advanceTimersByTimeAsync(30000)
@@ -115,11 +121,34 @@ describe('Sidebar workflow', () => {
   it('updates active route groups after navigation', async () => {
     const { wrapper, route } = mountSidebar('/anonymisierung/uebersicht')
     await flushPromises()
-    const activeTexts = () => wrapper.findAll('.nav-link.active').map((link) => link.text())
-    expect(activeTexts()).toEqual(['1. Videoübersicht - Anonymisierung starten'])
+    const activeTexts = () =>
+      wrapper.findAll('.nav-link.active').map((link) => link.text().replace(/\s+/g, ' '))
+    expect(activeTexts()).toEqual(['1 Schritt 1: Videos anonymisieren'])
     route.path = '/reporting/case-setup'
     await flushPromises()
-    expect(activeTexts()).toEqual(['3. Dokumentation starten', 'Dokumentation: Übersicht'])
+    expect(activeTexts()).toEqual(['4 Schritt 4: Bericht erstellen'])
+    wrapper.unmount()
+  })
+
+  it('lists the clinical workflow as numbered steps before tools and system pages', async () => {
+    const { wrapper } = mountSidebar()
+    await flushPromises()
+    expect(wrapper.findAll('.nav-section-title').map((title) => title.text())).toEqual([
+      'Klinischer Ablauf Schritt für Schritt vom Video zum Bericht',
+      'Übersicht',
+      'Werkzeuge und Daten',
+      'System'
+    ])
+    expect(
+      wrapper
+        .findAll('[data-testid="workflow-step"]')
+        .map((step) => step.text().replace(/\s+/g, ' '))
+    ).toEqual([
+      '1 Schritt 1: Videos anonymisieren',
+      '2 Schritt 2: Anonymisierung validieren',
+      '3 Schritt 3: Videosegmente annotieren',
+      '4 Schritt 4: Bericht erstellen'
+    ])
     wrapper.unmount()
   })
 
@@ -130,7 +159,7 @@ describe('Sidebar workflow', () => {
       const store = useAnonymizationValidationDraftStore()
       const link = wrapper
         .findAllComponents(RouterLinkStub)
-        .find((candidate) => candidate.text().includes('Validierung fortsetzen'))
+        .find((candidate) => candidate.text().includes('Anonymisierung validieren'))
       expect(link?.props('to')).toBe('/anonymisierung/uebersicht')
       store.remember(media_type, 42)
       await flushPromises()
@@ -148,7 +177,7 @@ describe('Sidebar workflow', () => {
       expect(
         remounted
           .findAllComponents(RouterLinkStub)
-          .find((candidate) => candidate.text().includes('Validierung fortsetzen'))
+          .find((candidate) => candidate.text().includes('Anonymisierung validieren'))
           ?.props('to')
       ).toBe('/anonymisierung/uebersicht')
       remounted.unmount()
@@ -168,7 +197,7 @@ describe('Sidebar workflow', () => {
       await flushPromises()
       const link = wrapper
         .findAllComponents(RouterLinkStub)
-        .find((candidate) => candidate.text().includes('Validierung fortsetzen'))
+        .find((candidate) => candidate.text().includes('Anonymisierung validieren'))
       expect(link?.props('to')).toEqual({
         path: '/anonymisierung/validierung',
         query: { fileId: String(file_id), mediaType: media_type }
@@ -189,7 +218,7 @@ describe('Sidebar workflow', () => {
       expect(
         wrapper
           .findAllComponents(RouterLinkStub)
-          .find((candidate) => candidate.text().includes('Validierung fortsetzen'))
+          .find((candidate) => candidate.text().includes('Anonymisierung validieren'))
           ?.props('to')
       ).toBe('/anonymisierung/uebersicht')
       wrapper.unmount()
@@ -205,7 +234,7 @@ describe('Sidebar workflow', () => {
       await flushPromises()
       const link = wrapper
         .findAllComponents(RouterLinkStub)
-        .find((candidate) => candidate.text().includes('Validierung fortsetzen'))
+        .find((candidate) => candidate.text().includes('Anonymisierung validieren'))
       expect(link?.props('to')).toEqual({
         path: '/anonymisierung/validierung',
         query: { fileId: '42', mediaType: scope }

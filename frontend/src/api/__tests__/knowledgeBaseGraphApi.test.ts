@@ -63,6 +63,7 @@ function template() {
     name: 'star_upper_gi_main',
     nameDe: 'STAR Bericht',
     version: '1.0.0',
+    templateHash: hash,
     examination: 'star_upper_gi_endoscopy',
     guidelineReferences: [],
     coverageConcepts: [],
@@ -125,6 +126,7 @@ describe('knowledge-base graph API', () => {
         moduleName: 'star_upper_gi',
         knowledgeBaseVersion: '0.1.1',
         templateVersion: '1.0.0',
+        templateHash: hash,
         lifecycleStatus: 'published'
       }
     })

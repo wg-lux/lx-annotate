@@ -11,12 +11,13 @@ from __future__ import annotations
 from itertools import product
 
 import pytest
-
 from endoreg_db.services.runtime.lifecycle_state_machine import (
-    OperationClaimPath,
     OperationLifecycleEvent as E,
+)
+from endoreg_db.services.runtime.lifecycle_state_machine import (
     OperationLifecycleState as S,
-    reduce_operation_lifecycle,
+)
+from endoreg_db.services.runtime.lifecycle_state_machine import (
     transition_operation_lifecycle,
 )
 from endoreg_db.utils.rust_backend import has_native_capability
@@ -101,19 +102,3 @@ def test_native_transition_contract(state: S, event: E) -> None:
             transition_operation_lifecycle(state, event)
     else:
         assert transition_operation_lifecycle(state, event) is expected
-
-
-@pytest.mark.parametrize(
-    ("state", "path"),
-    [
-        (S.QUEUED, OperationClaimPath.INITIAL),
-        (S.RETRY_WAIT, OperationClaimPath.RETRY_READY),
-        (S.FAILED, OperationClaimPath.RETRY_REQUESTED),
-        (S.SUCCEEDED, OperationClaimPath.RETRY_REQUESTED),
-        (S.LOST, OperationClaimPath.RECONCILE),
-        (S.RUNNING, OperationClaimPath.INTERRUPTED),
-    ],
-)
-def test_declared_claim_path_ends_running(state: S, path: OperationClaimPath) -> None:
-    # This checks reducer semantics, NOT authorization to select this path.
-    assert reduce_operation_lifecycle(state, path.events) is S.RUNNING

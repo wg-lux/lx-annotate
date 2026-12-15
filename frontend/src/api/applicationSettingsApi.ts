@@ -150,6 +150,53 @@ const SETTINGS_BACKUP_PATH = 'settings/application/backup/'
 const SETTINGS_VIDEO_DIMENSION_BACKFILL_RUNS_PATH =
   'settings/application/video_dimension_backfill/runs/'
 
+export const annotationProfessionLabels = {
+  physician: 'Ärztin/Arzt',
+  medical_student: 'Medizinstudierende',
+  nurse: 'Pflegefachkraft',
+  medical_assistant: 'Medizinische Fachassistenz',
+  medical_informatics: 'Medizininformatik',
+  non_medical: 'Nichtmedizinisches Personal'
+}
+
+export const annotationAcademicTitleLabels = {
+  bsc: 'Bachelor (B.Sc.)',
+  msc: 'Master (M.Sc.)',
+  doctorate: 'Doktorgrad',
+  professor: 'Professur'
+}
+
+export type AnnotationProfession = keyof typeof annotationProfessionLabels
+export type AnnotationAcademicTitle = keyof typeof annotationAcademicTitleLabels
+
+export function professionalRoleLabel(value: string | null | undefined): string {
+  if (!value) return 'Keine Angabe'
+  return Object.prototype.hasOwnProperty.call(annotationProfessionLabels, value)
+    ? annotationProfessionLabels[value as AnnotationProfession]
+    : 'Unbekannte Berufsgruppe'
+}
+
+export function academicTitleLabel(value: string): string {
+  return Object.prototype.hasOwnProperty.call(annotationAcademicTitleLabels, value)
+    ? annotationAcademicTitleLabels[value as AnnotationAcademicTitle]
+    : 'Unbekannter akademischer Grad'
+}
+
+export interface AnnotatorProfile {
+  profession: AnnotationProfession | null
+  academicTitles: AnnotationAcademicTitle[]
+}
+
+const PROFILE_PATH = 'settings/application/my-annotation-profile/'
+
+export async function fetchAnnotatorProfile(): Promise<AnnotatorProfile> {
+  return (await axiosInstance.get<AnnotatorProfile>(r(PROFILE_PATH))).data
+}
+
+export async function saveAnnotatorProfile(profile: AnnotatorProfile): Promise<AnnotatorProfile> {
+  return (await axiosInstance.put<AnnotatorProfile>(r(PROFILE_PATH), profile)).data
+}
+
 export async function fetchApplicationSettings(): Promise<ApplicationSettingsRecord> {
   const { data } = await axiosInstance.get<ApplicationSettingsRecord>(r(SETTINGS_DETAIL_PATH))
   return data

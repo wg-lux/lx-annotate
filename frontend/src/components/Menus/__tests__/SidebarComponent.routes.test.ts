@@ -135,8 +135,9 @@ describe('Sidebar linked routes', () => {
       '/ai-dataset-buckets',
       '/ai-dataset-settings',
       '/studies',
-      '/reporting/case-setup',
       '/reporting',
+      '/berichtsvorlagen',
+      '/import',
       '/export',
       '/hub-export'
     ])
@@ -152,61 +153,32 @@ describe('Sidebar linked routes', () => {
     wrapper.unmount()
   }, 15000)
 
-  it('markiert Dokumentation: Übersicht als aktiv auf /reporting', async () => {
-    const wrapper = mount(SidebarComponent, {
-      global: {
-        stubs: {
-          RouterLink: RouterLinkStub
-        },
-        directives: {
-          can: () => {}
-        },
-        provide: {
-          [routeLocationKey]: {
-            path: '/reporting'
+  it.each(['/reporting', '/reporting/case-setup', '/reporting/314/findings'])(
+    'markiert Schritt 4 Bericht erstellen als einzigen aktiven Schritt auf %s',
+    async (path) => {
+      const wrapper = mount(SidebarComponent, {
+        global: {
+          stubs: {
+            RouterLink: RouterLinkStub
+          },
+          directives: {
+            can: () => {}
+          },
+          provide: {
+            [routeLocationKey]: { path }
           }
         }
-      }
-    })
+      })
 
-    await flushPromises()
+      await flushPromises()
 
-    const reportingLink = getNodeByText(wrapper.findAll('.nav-link'), 'Dokumentation: Übersicht')
-    expect(reportingLink.classes()).toContain('active')
+      const activeLinks = wrapper.findAll('.nav-link.active')
+      expect(activeLinks).toHaveLength(1)
+      expect(activeLinks[0].text()).toContain('Bericht erstellen')
 
-    const caseSetupLink = getNodeByText(wrapper.findAll('.nav-link'), '3. Dokumentation starten')
-    expect(caseSetupLink.classes()).not.toContain('active')
-
-    wrapper.unmount()
-  })
-
-  it('markiert 3. Dokumentation starten als aktiv auf /reporting/case-setup', async () => {
-    const wrapper = mount(SidebarComponent, {
-      global: {
-        stubs: {
-          RouterLink: RouterLinkStub
-        },
-        directives: {
-          can: () => {}
-        },
-        provide: {
-          [routeLocationKey]: {
-            path: '/reporting/case-setup'
-          }
-        }
-      }
-    })
-
-    await flushPromises()
-
-    const caseSetupLink = getNodeByText(wrapper.findAll('.nav-link'), '3. Dokumentation starten')
-    expect(caseSetupLink.classes()).toContain('active')
-
-    const reportingLink = getNodeByText(wrapper.findAll('.nav-link'), 'Dokumentation: Übersicht')
-    expect(reportingLink.classes()).toContain('active')
-
-    wrapper.unmount()
-  })
+      wrapper.unmount()
+    }
+  )
 
   it('markiert Anonymisierungsmetriken als aktiv auf /anonymisierung/metriken', async () => {
     const wrapper = mount(SidebarComponent, {

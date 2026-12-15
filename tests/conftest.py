@@ -3,6 +3,7 @@ from __future__ import annotations
 import base64
 import os
 from collections.abc import Iterator
+from copy import deepcopy
 
 import pytest
 
@@ -41,6 +42,16 @@ def django_db_modify_db_settings(
             "PORT": str(postgresql_proc.port),
         }
     )
+
+    receiver = deepcopy(database)
+    receiver["TEST"]["NAME"] = f"{database['TEST']['NAME']}_hub"
+    settings.DATABASES["hub_receiver"] = receiver
+
+
+@pytest.fixture
+def eager_segment_expansion(settings):
+    settings.CELERY_TASK_ALWAYS_EAGER = True
+    settings.CELERY_TASK_EAGER_PROPAGATES = True
 
 
 @pytest.fixture(scope="session")

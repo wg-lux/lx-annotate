@@ -1,7 +1,8 @@
 import { patient_display_name } from '@/utils/patientIdentity'
 import { patientService } from '@/api/patientService'
 import { defineStore } from 'pinia'
-import { ref, computed } from 'vue'
+import { useStudySelectionStore } from './studySelectionStore'
+import { ref, computed, watch } from 'vue'
 import type { Patient, PatientFormData, Gender, Center } from '@/types/patient'
 import axiosInstance, { r } from '@/api/axiosInstance'
 import axios from 'axios'
@@ -60,56 +61,12 @@ function isPatient(value: unknown): value is Patient {
   return isRecord(value) && patientFieldValidators.every((rule) => rule.accepts(value[rule.key]))
 }
 
-function centerForSubmission(formData: PatientFormData): string | null {
-  return formData.centerKey ? null : formData.center || null
-}
-
 function firstPositivePatientId(...candidates: Array<number | null | undefined>): number | null {
   return (
     candidates.find(
       (candidate) => candidate !== undefined && candidate !== null && candidate > 0
     ) ?? null
   )
-}
-
-function isGender(value: unknown): value is Gender {
-  return (
-    isRecord(value) &&
-    typeof value.id === 'number' &&
-    typeof value.name === 'string' &&
-    isOptionalString(value.nameDe) &&
-    isOptionalString(value.nameEn) &&
-    isOptionalString(value.abbreviation) &&
-    isOptionalString(value.description)
-  )
-}
-
-function isCenter(value: unknown): value is Center {
-  return (
-    isRecord(value) &&
-    typeof value.id === 'number' &&
-    typeof value.name === 'string' &&
-    isOptionalString(value.centerKey) &&
-    isOptionalString(value.nameDe) &&
-    isOptionalString(value.nameEn) &&
-    isOptionalString(value.description)
-  )
-}
-
-function requireList<T>(
-  value: unknown,
-  guard: (candidate: unknown) => candidate is T,
-  contractName: string
-): T[] {
-  const rows = Array.isArray(value)
-    ? value
-    : isRecord(value) && Array.isArray(value.results)
-      ? value.results
-      : null
-  if (!rows || !rows.every((row: unknown) => guard(row))) {
-    throw new TypeError(`${contractName} response does not match the expected contract`)
-  }
-  return rows.filter((row: unknown): row is T => guard(row))
 }
 
 function requirePatient(value: unknown): Patient {
@@ -154,12 +111,30 @@ export const usePatientStore = defineStore('patient', () => {
   })
 
   // Actions
+  const selection = useStudySelectionStore()
+  const genderCohort = ref<number | null>(null)
+  let cohortRevision = 0
+  watch(
+    () => selection.study?.id,
+    () => {
+      cohortRevision++
+      patients.value = []
+      currentPatient.value = null
+      selectedPatientId.value = null
+      genderCohort.value = null
+      genders.value = []
+    },
+    { flush: 'sync' }
+  )
   const fetchPatients = async () => {
+    const revision = cohortRevision
     try {
       loading.value = true
       error.value = null
-      patients.value = await patientService.getPatients()
+      const rows = await patientService.getPatients(selection.study?.id)
+      if (revision === cohortRevision) patients.value = rows
     } catch (err: unknown) {
+      if (revision !== cohortRevision) return
       error.value =
         'Fehler beim Laden der Patienten: ' + (apiErrorDetail(err) || 'Unbekannter Fehler')
       logger.error('patient-list-load-failed', err, {
@@ -172,29 +147,38 @@ export const usePatientStore = defineStore('patient', () => {
   }
 
   const fetchGenders = async () => {
+    const revision = cohortRevision
+    const cohort = selection.study?.id
+    genders.value = []
     try {
-      const response = await axiosInstance.get<unknown>(r(endpoints.patient.genders))
-      genders.value = requireList(response.data, isGender, 'Gender list')
+      const rows = await patientService.getGenders(cohort)
+      if (revision !== cohortRevision) return false
+      genderCohort.value = cohort ?? null
+      genders.value = rows
     } catch (err: unknown) {
       logger.error('gender-list-load-failed', err, {
         operation: 'list',
         outcome: 'rejected'
       })
       error.value = 'Fehler beim Laden der Geschlechter'
+      return false
     }
+    return true
   }
 
   const fetchCenters = async () => {
     try {
-      const response = await axiosInstance.get<unknown>(r(endpoints.patient.centers))
-      centers.value = requireList(response.data, isCenter, 'Center list')
+      centers.value = await patientService.getCenters()
     } catch (err: unknown) {
+      centers.value = []
       logger.error('center-list-load-failed', err, {
         operation: 'list',
         outcome: 'rejected'
       })
       error.value = 'Fehler beim Laden der Zentren'
+      return false
     }
+    return true
   }
 
   const initializeLookupData = async () => {
@@ -202,12 +186,14 @@ export const usePatientStore = defineStore('patient', () => {
   }
 
   const createPatient = async (patientData: PatientFormData) => {
+    const revision = cohortRevision
     try {
       loading.value = true
       error.value = null
-      const response = await axiosInstance.post<unknown>(r(endpoints.patient.patients), patientData)
-      const newPatient = requirePatient(response.data)
-      patients.value.push(newPatient)
+      const newPatient = requirePatient(
+        await patientService.addPatient(patientData, selection.study?.id)
+      )
+      if (revision === cohortRevision) patients.value.push(newPatient)
       return newPatient
     } catch (err: unknown) {
       error.value = apiErrorDetail(err) || 'Fehler beim Erstellen des Patienten'
@@ -218,16 +204,15 @@ export const usePatientStore = defineStore('patient', () => {
   }
 
   const updatePatient = async (id: number, patientData: PatientFormData) => {
+    const revision = cohortRevision
     try {
       loading.value = true
       error.value = null
-      const response = await axiosInstance.put<unknown>(
-        r(endpoints.patient.patientById(id)),
-        patientData
+      const updatedPatient = requirePatient(
+        await patientService.updatePatient(id, patientData, selection.study?.id)
       )
-      const updatedPatient = requirePatient(response.data)
       const index = patients.value.findIndex((p) => p.id === id)
-      if (index !== -1) {
+      if (revision === cohortRevision && index !== -1) {
         patients.value[index] = updatedPatient
       }
       return updatedPatient
@@ -314,21 +299,11 @@ export const usePatientStore = defineStore('patient', () => {
     }
   }
 
-  const formatPatientForSubmission = (formData: PatientFormData): PatientFormData => {
-    return {
-      id: formData.id,
-      firstName: formData.firstName.trim(),
-      lastName: formData.lastName.trim(),
-      dob: formData.dob || null,
-      gender: formData.gender || null,
-      center: centerForSubmission(formData),
-      centerKey: formData.centerKey || null,
-      email: formData.email.trim() || '',
-      phone: formData.phone.trim() || '',
-      comments: formData.comments.trim() || '',
-      isRealPerson: formData.isRealPerson ?? true
-    }
-  }
+  const formatPatientForSubmission = (formData: PatientFormData): PatientFormData => ({
+    ...formData,
+    ...patientService.formatPatientData(formData),
+    comments: formData.comments.trim()
+  })
 
   const loadGenders = async () => {
     await fetchGenders()
@@ -382,6 +357,7 @@ export const usePatientStore = defineStore('patient', () => {
     currentPatient,
     selectedPatientId,
     genders,
+    genderCohort,
     centers,
     loading,
     error,

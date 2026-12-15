@@ -5,6 +5,8 @@ import logging
 from typing import TYPE_CHECKING
 
 from celery import shared_task
+from celery.signals import task_postrun
+from django.conf import settings
 
 if TYPE_CHECKING:
     from endoreg_db.services.video_files.timeline_backfill import (
@@ -64,10 +66,24 @@ def backfill_video_timeline_task(video_id: int) -> dict[str, object]:
     return report.to_dict()
 
 
+@shared_task(
+    name="lx_annotate.full_export_import",
+    acks_late=True,
+    reject_on_worker_lost=True,
+    track_started=True,
+)
+def full_export_import_task(session_id: str, apply: bool) -> str:
+    """Verify or apply one browser-staged Full Export; replays are idempotent."""
+    from uuid import UUID
+
+    from .services.full_export_import import run
+
+    return run(UUID(session_id), apply=bool(apply)).value
+
+
 def _storage_balancing_enabled() -> bool:
     """Re-check the runtime kill switch when a queued task actually starts."""
 
-    from django.conf import settings
     from django.db.utils import OperationalError, ProgrammingError
 
     if not bool(getattr(settings, "ENDOREG_ENABLE_STORAGE_BALANCING", False)):
@@ -660,3 +676,97 @@ def run_video_transcode_job_task(_task, job_id: str) -> str:
     from .services.video_transcode_jobs import execute_video_transcode
 
     return execute_video_transcode(job_id)
+
+
+def _timeline_sample(video_id: int) -> list[int | None]:
+    from endoreg_db.models import Frame
+
+    # Even 3,000 twenty-digit u64 values fit the 64 KiB wire limit.
+    return list(
+        Frame.objects.filter(video_id=video_id)
+        .order_by("frame_number")
+        .values_list("presentation_timestamp", flat=True)[:3000]
+    )
+
+
+@task_postrun.connect
+def schedule_timeline_sample(
+    sender, state, retval, args, kwargs, task_id=None, **_extra
+):
+    """Only site workers see task arguments. Never forward a Celery signature."""
+    if state != "SUCCESS" or sender.name not in {
+        "lx_annotate.backfill_video_timeline",
+        "endoreg_db.tasks.video_hls_materialization",
+        "endoreg_db.video_post_validation_rebuild",
+        "endoreg_db.video_temporal_inference",
+    }:
+        return
+    if not getattr(settings, "LX_ATOMIC_TIMELINE_AUDIT", False) or not retval:
+        return
+    if sender.name == "lx_annotate.backfill_video_timeline" and not retval[
+        "counts"
+    ].get("backfilled"):
+        return
+    video_id = args[0] if args else kwargs.get("video_id")
+    if type(video_id) is int and video_id > 0:
+        from uuid import NAMESPACE_URL, uuid5
+
+        audit_id = (
+            uuid5(NAMESPACE_URL, f"lx_annotate.audit_timeline_sample/{task_id}")
+            if task_id
+            else None
+        )
+        audit_timeline_sample.apply_async(
+            args=(video_id,), task_id=str(audit_id) if audit_id else None, retry=False
+        )
+
+
+@shared_task(
+    name="lx_annotate.audit_timeline_sample",
+    bind=True,
+    acks_late=True,
+    reject_on_worker_lost=True,
+    max_retries=36,
+)
+def audit_timeline_sample(
+    task, video_id: int, receipt: str | None = None, expected: int | None = None
+) -> dict[str, str | int]:
+    """Sample exact PTS on site. Poll asynchronously without repeating clinical work."""
+    from uuid import UUID
+
+    from kombu.exceptions import OperationalError
+    from redis.exceptions import ConnectionError, TimeoutError
+
+    from .atomic_compute import AtomicCompute
+
+    if not getattr(settings, "LX_ATOMIC_TIMELINE_AUDIT", False):
+        return {"status": "disabled"}
+    client = AtomicCompute.from_settings()
+    try:
+        if receipt is None:
+            sample = _timeline_sample(video_id)
+            ticks = [tick for tick in sample if tick is not None]
+            if len(ticks) < 2 or len(ticks) != len(sample):
+                logging.getLogger(__name__).warning("Timeline sample incomplete")
+                return {"status": "unresolvable"}
+            origin = min(ticks)
+            expected = ticks[-1] - ticks[0]
+            receipt = str(
+                client.submit(
+                    "timeline_span",
+                    [t - origin for t in ticks],
+                    request_id=task.request.id,
+                )
+            )
+        outcome = client.result(UUID(receipt))
+    except (OperationalError, ConnectionError, TimeoutError) as error:
+        if task.request.retries >= 3 and receipt is None:
+            raise
+        raise task.retry(exc=error, args=(video_id, receipt, expected), countdown=10)
+    if outcome is None:
+        raise task.retry(args=(video_id, receipt, expected), countdown=10)
+    if outcome["status"] == "done" and outcome["result"] != expected:
+        raise ValueError("Timeline span receipt does not match the submitted sample")
+    if outcome["status"] != "done":
+        logging.getLogger(__name__).warning("Timeline sample %s", outcome["status"])
+    return outcome

@@ -22,7 +22,7 @@ def test_portal_examiner_uses_configured_identity_salt(settings):
     from django.contrib.auth import get_user_model
     from django.core.exceptions import ImproperlyConfigured
     from endoreg_db.models import Center, Examiner
-    from endoreg_db.utils import get_examiner_hash
+    from endoreg_db.utils.hashs import get_examiner_hash
 
     user = get_user_model().objects.create_user(username="portal-salt-contract")
     center = Center.objects.create(name="portal-salt-contract")

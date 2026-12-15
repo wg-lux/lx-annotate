@@ -1,4 +1,4 @@
-import { flushPromises, mount } from '@vue/test-utils'
+import { flushPromises, mount, RouterLinkStub } from '@vue/test-utils'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 import ApplicationSettingsPage from '../ApplicationSettingsPage.vue'
@@ -9,6 +9,8 @@ interface TerminologyBundle {
 }
 
 const hoisted = vi.hoisted(() => ({
+  fetchAnnotatorProfile: vi.fn(),
+  saveAnnotatorProfile: vi.fn(),
   fetchApplicationSettings: vi.fn(),
   fetchApplicationSettingsDropdowns: vi.fn(),
   updateApplicationSettings: vi.fn(),
@@ -57,16 +59,7 @@ const hoisted = vi.hoisted(() => ({
     medicalFieldLabel: 'Gastroenterologie',
     medicalFieldOptions: [{ value: 'gastroenterology', label: 'Gastroenterologie' }],
     bundleKey: vi.fn((bundle: TerminologyBundle) => `${bundle.moduleName}@@${bundle.version}`),
-    findBundleByKey: vi.fn((key: string) =>
-      key === 'editor_bundle@@2026.04.30'
-        ? {
-            moduleName: 'editor_bundle',
-            version: '2026.04.30',
-            medicalField: 'gastroenterology',
-            isActive: true
-          }
-        : null
-    ),
+    findBundleByKey: vi.fn(),
     loadBundles: vi.fn(),
     selectBundle: vi.fn(),
     importBundle: vi.fn(),
@@ -79,7 +72,10 @@ const hoisted = vi.hoisted(() => ({
   toastWarning: vi.fn()
 }))
 
-vi.mock('@/api/applicationSettingsApi', () => ({
+vi.mock('@/api/applicationSettingsApi', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/api/applicationSettingsApi')>()),
+  fetchAnnotatorProfile: hoisted.fetchAnnotatorProfile,
+  saveAnnotatorProfile: hoisted.saveAnnotatorProfile,
   fetchApplicationSettings: hoisted.fetchApplicationSettings,
   fetchApplicationSettingsDropdowns: hoisted.fetchApplicationSettingsDropdowns,
   updateApplicationSettings: hoisted.updateApplicationSettings,
@@ -104,11 +100,28 @@ vi.mock('@/stores/terminologyStore', () => ({
   useTerminologyStore: () => hoisted.terminologyStore
 }))
 
+function mountSettingsPage() {
+  return mount(ApplicationSettingsPage, { global: { stubs: { RouterLink: RouterLinkStub } } })
+}
+
 describe('ApplicationSettingsPage', () => {
+  it('links to the package-channel guide from the terminology card', async () => {
+    const wrapper = mountSettingsPage()
+    await flushPromises()
+
+    const link = wrapper.get('#terminologie').getComponent(RouterLinkStub)
+    expect(link.props('to')).toBe('/paketkanaele')
+  })
   beforeEach(() => {
     vi.clearAllMocks()
+    hoisted.fetchAnnotatorProfile.mockResolvedValue({ profession: null, academicTitles: [] })
     hoisted.terminologyStore.activeBundle = hoisted.terminologyStore.registryActiveBundle
     hoisted.terminologyStore.activeBundleLabel = 'editor_bundle · 2026.04.30'
+    hoisted.terminologyStore.findBundleByKey.mockImplementation((key: string) =>
+      hoisted.terminologyStore.filteredBundles.find(
+        (bundle) => `${bundle.moduleName}@@${bundle.version}` === key
+      ) ?? null
+    )
     hoisted.terminologyStore.loadBundles.mockResolvedValue(undefined)
     hoisted.terminologyStore.selectBundle.mockResolvedValue({
       ok: true,
@@ -289,21 +302,105 @@ describe('ApplicationSettingsPage', () => {
     })
   })
 
+  it('loads and saves the signed-in annotator profession independently of global settings', async () => {
+    hoisted.fetchAnnotatorProfile.mockResolvedValue({
+      profession: 'medical_student',
+      academicTitles: ['bsc']
+    })
+    hoisted.saveAnnotatorProfile.mockResolvedValue({
+      profession: 'nurse',
+      academicTitles: ['bsc', 'msc']
+    })
+    const wrapper = mountSettingsPage()
+    await flushPromises()
+
+    const select = wrapper.get<HTMLSelectElement>('[data-test="my-profession"]')
+    expect(select.findAll('option').map((option) => option.text())).toEqual([
+      'Keine Angabe',
+      'Ärztin/Arzt',
+      'Medizinstudierende',
+      'Pflegefachkraft',
+      'Medizinische Fachassistenz',
+      'Medizininformatik',
+      'Nichtmedizinisches Personal'
+    ])
+    for (const label of ['Bachelor (B.Sc.)', 'Master (M.Sc.)', 'Doktorgrad', 'Professur']) {
+      expect(wrapper.text()).toContain(label)
+    }
+    expect(select.element.value).toBe('medical_student')
+    expect(wrapper.get<HTMLInputElement>('[data-test="my-title-bsc"]').element.checked).toBe(true)
+    await select.setValue('nurse')
+    await wrapper.get('[data-test="my-title-msc"]').setValue(true)
+    await wrapper.get('[data-test="save-my-profession"]').trigger('submit')
+    await flushPromises()
+
+    expect(hoisted.saveAnnotatorProfile).toHaveBeenCalledWith({
+      profession: 'nurse',
+      academicTitles: ['bsc', 'msc']
+    })
+    expect(hoisted.updateApplicationSettings).not.toHaveBeenCalled()
+    expect(wrapper.get('[data-test="save-my-profession"]').attributes('disabled')).toBeDefined()
+  })
+
   it('shows the registry identity when reporting uses another package', async () => {
     hoisted.terminologyStore.activeBundle = {
       ...hoisted.terminologyStore.registryActiveBundle,
       moduleName: 'reporting_only'
     }
     hoisted.terminologyStore.activeBundleLabel = 'reporting_only · 2026.04.30'
-    const wrapper = mount(ApplicationSettingsPage)
+    const wrapper = mountSettingsPage()
     await flushPromises()
     expect(wrapper.text()).toContain('editor_bundle · 2026.04.30')
     expect(wrapper.text()).not.toContain('reporting_only')
+    expect(wrapper.get<HTMLSelectElement>('[data-test="terminology-bundle-select"]').element.value)
+      .toBe('editor_bundle@@2026.04.30')
+    expect(wrapper.get('[data-test="activate-terminology-bundle"]').attributes('disabled')).toBeDefined()
     expect(hoisted.terminologyStore.selectBundle).not.toHaveBeenCalled()
   })
 
+  it('links blocked terminology changes to the migration queue', async () => {
+    const previous = hoisted.terminologyStore.error
+    try {
+      hoisted.terminologyStore.error = 'Terminology selection requires local migration review.'
+      const wrapper = mountSettingsPage()
+      await flushPromises()
+      expect(wrapper.findAllComponents(RouterLinkStub).some(link =>
+        link.props('to') === '/studies/migration'
+      )).toBe(true)
+      expect(wrapper.text()).toContain('Prüfen Sie die Migration')
+    } finally {
+      hoisted.terminologyStore.error = previous
+    }
+  })
+
+  it('keeps a requested package selected across reloads and failed activation', async () => {
+    const other = {
+      ...hoisted.terminologyStore.registryActiveBundle,
+      version: '2026.05.01',
+      isActive: false
+    }
+    hoisted.terminologyStore.filteredBundles.push(other)
+    hoisted.terminologyStore.selectBundle.mockRejectedValueOnce(new Error('Conflict'))
+    try {
+      const wrapper = mountSettingsPage()
+      await flushPromises()
+      const select = wrapper.get<HTMLSelectElement>('[data-test="terminology-bundle-select"]')
+      await select.setValue('editor_bundle@@2026.05.01')
+      await wrapper.get('[data-test="reload-terminology-bundles"]').trigger('click')
+      await flushPromises()
+      expect(select.element.value).toBe('editor_bundle@@2026.05.01')
+
+      await wrapper.get('[data-test="activate-terminology-bundle"]').trigger('click')
+      await flushPromises()
+      expect(hoisted.terminologyStore.selectBundle).toHaveBeenCalledWith(other)
+      expect(select.element.value).toBe('editor_bundle@@2026.05.01')
+    } finally {
+      hoisted.terminologyStore.filteredBundles.pop()
+    }
+  })
+
   it('loads the current defaults and saves updated selections', async () => {
-    const wrapper = mount(ApplicationSettingsPage)
+    const wrapper = mountSettingsPage()
     await flushPromises()
 
     expect(hoisted.fetchApplicationSettings).toHaveBeenCalledTimes(1)
@@ -351,7 +448,7 @@ describe('ApplicationSettingsPage', () => {
       new Error('Terminology service unavailable')
     )
 
-    const wrapper = mount(ApplicationSettingsPage)
+    const wrapper = mountSettingsPage()
     await flushPromises()
 
     expect(wrapper.text()).toContain(
@@ -361,7 +458,7 @@ describe('ApplicationSettingsPage', () => {
   })
 
   it('imports multiple local or cloud-backed terminology ZIPs from settings', async () => {
-    const wrapper = mount(ApplicationSettingsPage)
+    const wrapper = mountSettingsPage()
     await flushPromises()
     const firstArchive = new File(['first'], 'first.zip', { type: 'application/zip' })
     const secondArchive = new File(['second'], 'second.zip', { type: 'application/zip' })
@@ -384,7 +481,7 @@ describe('ApplicationSettingsPage', () => {
   })
 
   it('imports a selected terminology data folder from settings', async () => {
-    const wrapper = mount(ApplicationSettingsPage)
+    const wrapper = mountSettingsPage()
     await flushPromises()
     const config = new File(['name: editor_bundle'], 'config.yaml', { type: 'text/yaml' })
     const input = wrapper.get('[data-test="terminology-folder-input"]')
@@ -400,7 +497,7 @@ describe('ApplicationSettingsPage', () => {
   })
 
   it('runs a backup when the data paths are complete', async () => {
-    const wrapper = mount(ApplicationSettingsPage)
+    const wrapper = mountSettingsPage()
     await flushPromises()
 
     await wrapper.get('[data-test="backup-target-path"]').setValue('/mnt/usb')
@@ -416,7 +513,7 @@ describe('ApplicationSettingsPage', () => {
   })
 
   it('exports the configured ai dataset', async () => {
-    const wrapper = mount(ApplicationSettingsPage)
+    const wrapper = mountSettingsPage()
     await flushPromises()
 
     await wrapper.get('[data-test="run-ai-dataset-export"]').trigger('click')
@@ -438,7 +535,7 @@ describe('ApplicationSettingsPage', () => {
   })
 
   it('exports the configured ai dataset for all centers when selected', async () => {
-    const wrapper = mount(ApplicationSettingsPage)
+    const wrapper = mountSettingsPage()
     await flushPromises()
 
     await wrapper.get('[data-test="ai-dataset-export-scope"]').setValue('all')
@@ -454,7 +551,7 @@ describe('ApplicationSettingsPage', () => {
   })
 
   it('starts the video dimension backfill from application settings', async () => {
-    const wrapper = mount(ApplicationSettingsPage)
+    const wrapper = mountSettingsPage()
     await flushPromises()
 
     await wrapper.get('[data-test="video-dimension-backfill-limit"]').setValue('5')
@@ -503,7 +600,7 @@ describe('ApplicationSettingsPage', () => {
         stdout: ''
       })
 
-      const wrapper = mount(ApplicationSettingsPage)
+      const wrapper = mountSettingsPage()
       await flushPromises()
 
       await wrapper.get('[data-test="run-video-dimension-backfill"]').trigger('click')

@@ -14,12 +14,15 @@ from lx_annotate.views.study_export import (
 )
 
 
-def test_host_installs_guard_and_rejects_browser_identity() -> None:
+@pytest.mark.parametrize(
+    "field", ["patient_hash", "examinationHash", "patientPseudonym"]
+)
+def test_host_installs_guard_and_rejects_browser_identity(field: str) -> None:
     assert (
         "endoreg_db.services.privacy.response_boundary.IdentityHashResponseMiddleware"
         in settings.MIDDLEWARE
     )
-    original = JsonResponse({"patient_hash": "a" * 64})
+    original = JsonResponse({"checks": [{"metadata": {field: "a" * 64}}]})
     response = IdentityHashResponseMiddleware(lambda _request: original)(HttpRequest())
     assert isinstance(response, JsonResponse)
     assert response.status_code == 409
