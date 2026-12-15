@@ -1,5 +1,5 @@
 import { flushPromises, mount } from '@vue/test-utils'
-import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { useStudyVocabularyStore } from '@/stores/studyVocabularyStore'
 import { createPinia, setActivePinia } from 'pinia'
 import { AxiosHeaders, type AxiosResponse } from 'axios'
@@ -274,8 +274,16 @@ describe('VideoExaminationAnnotation dropdown status display', () => {
     })
 
   // Attached to the document so keyboard events bubble to document-level shortcut handlers.
-  const mountAttachedComponent = () =>
-    mount(VideoExaminationAnnotation, {
+  // afterEach unmounts them even when an assertion fails, so nothing leaks into document.body.
+  let attachedCleanups: Array<() => void> = []
+  afterEach(() => {
+    attachedCleanups.forEach((cleanup) => {
+      cleanup()
+    })
+    attachedCleanups = []
+  })
+  const mountAttachedComponent = () => {
+    const attached = mount(VideoExaminationAnnotation, {
       attachTo: document.body,
       global: {
         stubs: {
@@ -288,6 +296,11 @@ describe('VideoExaminationAnnotation dropdown status display', () => {
         }
       }
     })
+    attachedCleanups.push(() => {
+      attached.unmount()
+    })
+    return attached
+  }
 
   it('carries the selected video assignment into reporting and resolves an unlinked video separately', async () => {
     routerMocks.query = { video: '8' }
@@ -709,23 +722,19 @@ describe('VideoExaminationAnnotation dropdown status display', () => {
     await flushPromises()
     expect(videoStore.draftSegment).not.toBeNull()
 
-    try {
-      const handle = wrapper.get('[role="separator"]')
-      const timeline = wrapper.getComponent({ name: 'Timeline' })
-      const heightBefore = timeline.props('height') as number
-      const arrow = new KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true, cancelable: true })
-      handle.element.dispatchEvent(arrow)
-      await flushPromises()
-      expect(timeline.props('height')).toBe(heightBefore + 56)
-      expect(videoStore.draftSegment).not.toBeNull()
+    const handle = wrapper.get('[role="separator"]')
+    const timeline = wrapper.getComponent({ name: 'Timeline' })
+    const heightBefore = timeline.props('height') as number
+    const arrow = new KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true, cancelable: true })
+    handle.element.dispatchEvent(arrow)
+    await flushPromises()
+    expect(timeline.props('height')).toBe(heightBefore + 56)
+    expect(videoStore.draftSegment).not.toBeNull()
 
-      handle.element.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }))
-      await flushPromises()
+    handle.element.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }))
+    await flushPromises()
 
-      expect(videoStore.draftSegment).toBeNull()
-    } finally {
-      wrapper.unmount()
-    }
+    expect(videoStore.draftSegment).toBeNull()
   })
 
   const compactFixture = async (labels = ['outside', 'inside']) => {
@@ -1979,39 +1988,29 @@ describe('VideoExaminationAnnotation dropdown status display', () => {
   it('asks before discarding a draft whose label leaves the catalog and keeps it when declined', async () => {
     const { wrapper, videoStore } = await startOutsideDraft()
     const confirm = vi.spyOn(window, 'confirm').mockReturnValue(false)
-    try {
-      wrapper.findComponent(AnnotationLabelSelector).vm.$emit('catalog', catalogWithout(7))
-      await flushPromises()
-      expect(confirm).toHaveBeenCalledOnce()
-      expect(videoStore.draftSegment).toMatchObject({ label: 'outside' })
-      expect(wrapper.text()).not.toContain('nach Bestätigung verworfen')
+    wrapper.findComponent(AnnotationLabelSelector).vm.$emit('catalog', catalogWithout(7))
+    await flushPromises()
+    expect(confirm).toHaveBeenCalledOnce()
+    expect(videoStore.draftSegment).toMatchObject({ label: 'outside' })
+    expect(wrapper.text()).not.toContain('nach Bestätigung verworfen')
 
-      confirm.mockReturnValue(true)
-      wrapper.findComponent(AnnotationLabelSelector).vm.$emit('catalog', catalogWithout(8))
-      await flushPromises()
-      expect(confirm).toHaveBeenCalledTimes(2)
-      expect(videoStore.draftSegment).toBeNull()
-      expect(wrapper.text()).toContain('nach Bestätigung verworfen')
-    } finally {
-      confirm.mockRestore()
-      wrapper.unmount()
-    }
+    confirm.mockReturnValue(true)
+    wrapper.findComponent(AnnotationLabelSelector).vm.$emit('catalog', catalogWithout(8))
+    await flushPromises()
+    expect(confirm).toHaveBeenCalledTimes(2)
+    expect(videoStore.draftSegment).toBeNull()
+    expect(wrapper.text()).toContain('nach Bestätigung verworfen')
   })
 
   it('does not ask twice when the label change was already confirmed for the same draft', async () => {
     const { wrapper, videoStore } = await startOutsideDraft()
     const confirm = vi.spyOn(window, 'confirm').mockReturnValue(true)
-    try {
-      const selector = wrapper.findComponent(AnnotationLabelSelector)
-      const beforeChange = selector.props('beforeChange') as () => boolean
-      expect(beforeChange()).toBe(true)
-      selector.vm.$emit('catalog', catalogWithout(7))
-      await flushPromises()
-      expect(confirm).toHaveBeenCalledOnce()
-      expect(videoStore.draftSegment).toBeNull()
-    } finally {
-      confirm.mockRestore()
-      wrapper.unmount()
-    }
+    const selector = wrapper.findComponent(AnnotationLabelSelector)
+    const beforeChange = selector.props('beforeChange') as () => boolean
+    expect(beforeChange()).toBe(true)
+    selector.vm.$emit('catalog', catalogWithout(7))
+    await flushPromises()
+    expect(confirm).toHaveBeenCalledOnce()
+    expect(videoStore.draftSegment).toBeNull()
   })
 })

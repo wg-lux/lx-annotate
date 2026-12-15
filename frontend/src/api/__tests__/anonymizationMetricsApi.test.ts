@@ -149,6 +149,14 @@ describe('anonymizationMetricsApi', () => {
     expect(result.phiRegions.matchedCount).toBe(0)
   })
 
+  it('reads the backend snake_case pending validation count', () => {
+    const result = sanitizeAnonymizationMetricsResponse({
+      workflow: { pending_validation_count: 4 }
+    })
+
+    expect(result.workflow.pendingValidation).toBe(4)
+  })
+
   it('does not stringify malformed object values into metric identifiers or schema versions', () => {
     const result = sanitizeAnonymizationMetricsResponse({
       schema_version: { unexpected: true },

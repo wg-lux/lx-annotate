@@ -161,7 +161,12 @@ function sanitizeWorkflow(value: unknown): AnonymizationWorkflowMetrics {
   const record = asRecord(value)
   return {
     pendingValidation: nullableNumber(
-      firstValue(record, ['pendingValidation', 'pending_validation', 'pendingValidationCount'])
+      firstValue(record, [
+        'pendingValidation',
+        'pending_validation',
+        'pendingValidationCount',
+        'pending_validation_count'
+      ])
     ),
     validated: nullableNumber(
       firstValue(record, ['validated', 'validatedCount', 'validated_count'])

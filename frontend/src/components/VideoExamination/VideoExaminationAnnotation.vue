@@ -1235,7 +1235,7 @@ function applyLabelCatalog(catalog: AnnotationLabelCatalog | null): void {
       videoStore.cancelDraft()
       showSuccessMessage('Die nicht mehr zulässige Label-Markierung wurde nach Bestätigung verworfen.')
     } else {
-      showErrorMessage('Die laufende Markierung verwendet ein Label, das in der aktuellen Label-Auswahl nicht zulässig ist. Bitte verwerfen oder die vorherige Label-Auswahl wiederherstellen.')
+      showErrorMessage('Die laufende Markierung verwendet ein Label, das in der aktuellen Label-Auswahl nicht zulässig ist. Bitte die Markierung mit Esc verwerfen oder oben wieder die vorherige Studie auswählen.')
     }
   }
   if (!allowed.has(selectedLabelType.value)) selectedLabelType.value = catalog.labels[0]?.name ?? ''
