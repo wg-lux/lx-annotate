@@ -37,6 +37,9 @@ definition_of_done:
   title: Failed-video retry scope is explicit
   acceptance:
   - Retry applies only to an existing failed video job that remains eligible for Hub Export.
+  - Mark, bulk queue, retry and worker preparation start legacy processed-PTS recovery automatically.
+    Corrections are bounded to two seconds, preserve labels, and clear segment/export approval. Review
+    rejection preserves successful repairs; preflight does not invoke remapping.
   - Marked, active, completed, ineligible, and report jobs retain their existing behavior.
   required: true
   verification:
@@ -46,6 +49,12 @@ definition_of_done:
   assessment:
     status: verified
     evidence:
+    - kind: test
+      reference: '2026-11-23 codex-hub-transfer-20261123: automatic export recovery; real encrypted-media
+        API lifecycle 7 passed; API/payload/worker matrix 76 passed with one serialization fixture failure,
+        corrected to isolate serialization and rerun payload suite 9 passed. Focused Pyright against sibling
+        endoreg-db sources: 0 errors/warnings. Ruff, structure and tracker validation passed. Corrections
+        persist across eligibility rejection; no production deployment.'
     - kind: review
       reference: lx_annotate/hub/hub_export_jobs.py state transition and focused diff review
     note: Bulk retry is limited to eligible video jobs whose locked local status is failed; all other
@@ -85,6 +94,15 @@ definition_of_done:
   category: data_integrity
   title: Retry preserves transfer identity
   acceptance:
+  - Corrected processed content creates a new immutable generation-bound job while preserving historical
+    receipts. Both report and video success displays distinguish historical completion from proof of the
+    current artifact; unknown legacy generation identity is never inferred from mutable current media.
+  - Creation, worker dispatch and reconciliation use the same immutable source identity. Process death
+    during envelope preparation leaves either a recoverable unpublished preparation or a complete exact
+    replay bundle, never an apparently published partial envelope.
+  - The outgoing video frame count comes from the authenticated processed presentation timeline, including
+    explicit unresolved recovery. Missing or stale legacy count estimates do not block receiver acceptance;
+    stored frame identities and annotations are not rewritten, and receiver timeline checks remain strict.
   - Preparation lease conflicts and decoder timeouts become persisted transient failures; invalid timestamp
     media becomes a configuration rejection. No network call occurs after failed preparation.
   - Retry reuses the existing outbound job ID and transfer key.
@@ -165,8 +183,21 @@ definition_of_done:
         tests/rust_backend/test_hub_transfer_state.py tests/rust_backend/test_state_enum_parity.py -q
         --tb=short: 128 passed, one existing pytest assert-rewrite warning. Native reducer and sender
         integration agree; concurrent refactor files owned by claude-hub-refactor were not edited.'
-    assessed_by: codex-failure-class-20261118
-    assessed_at: '2026-11-18T08:20:24.187040Z'
+    - kind: test
+      reference: '2026-11-23: PYTHONPATH=/home/admin/endoreg-db .devenv/state/venv/bin/pytest tests/hub/test_hub_export_end_to_end.py
+        tests/hub/test_hub_export_api.py tests/hub/test_hub_export_payloads.py tests/hub/test_hub_export_payload_guards.py
+        tests/hub/test_hub_export_worker.py tests/hub/test_hub_export_reconciliation.py -q --tb=short:
+        133 passed in 160.14s. Includes real encoded media, recovery preview/apply, missing original PTS
+        and missing/stale frame_count, wrong-recording ancestry, encrypted HTTP receiver acceptance, receiver
+        timestamp checks, permissions and failure/retry gates. Selected Pyright 0 errors/0 warnings; Ruff,
+        formatting, structure lint and feature validation passed. Backend recovery suite 22 passed; import
+        normalization/real-transcode matrix 93 passed and final import follow-up 40 passed.'
+    - kind: test
+      reference: '2026-11-24: final authenticated encrypted receiver end-to-end suite 8 passed; generation/migration/retry
+        focused lane 3 passed; UI 28 Vitest tests and Vue type check passed. Source overlay uses local
+        endoreg-db and lx-data-models. Legacy ambiguous transfers remain safely blocked.'
+    assessed_by: codex-flow-audit-20261124
+    assessed_at: '2026-11-24T10:39:39.362553Z'
 - id: retry_security_boundary
   category: security
   title: Retry preserves authentication and transport gates

@@ -2,8 +2,9 @@
 
 Status: **read path implemented by endoreg_db** (uncommitted at the time of
 writing; see `feature-tracking/MediaWorkflowFrontend.yml`). The frontend mirrors
-`endoreg_db/views/media/clinical_workflow.py`; if the backend changes, amend
-this document and `frontend/src/api/mediaWorkflowApi.ts` together.
+`endoreg_db/views/media/clinical_workflow.py`. If the backend changes, update
+this document and the frontend wire vocabulary in
+`frontend/src/api/mediaWorkflowTokens.ts` together.
 
 State names are the `endoreg_db.services.clinical_lifecycle` enums
 (`PrivacyStage`, `AnnotationStage`, `ReleaseStage`, `ClinicalLifecycleEvent`).
@@ -66,7 +67,10 @@ it is non-zero):
 - `allowed_events`: `ClinicalLifecycleEvent` values the reducer accepts in the
   current state. This is **not** a list of events a person may trigger.
 
-Unknown tokens are rejected by the client as a contract violation.
+The client uses Rust WebAssembly to validate tokens and numbers before it uses
+the response. The same validator checks the server-classified anonymization
+and AI prediction status tokens in the overview and status polling. The build
+compiles the token table shared with the TypeScript response types into Rust.
 
 ## Response (409)
 

@@ -67,8 +67,22 @@ definition_of_done:
         scheiterten an fehlenden django_vite/drf_spectacular-Abhaengigkeiten, npm-PATH und 7 unveraenderten
         Python-Typfehlern; fokussierte Frontend-Pruefungen separat bestanden. Unabhaengige laufende pytest-Suite
         unangetastet. Keine allgemeine Produktionsfreigabe.'
-    assessed_by: codex-gc05-segments-20261118
-    assessed_at: '2026-11-18T10:11:59.137983Z'
+    - kind: review
+      reference: '2026-11-26 baseline: /home/admin/dev/lx-annotate HEAD 9efb7b206b70ee09fc0d6aadb8bbe9727a7b00b1,
+        flake.lock SHA256 6e94f3e093eefc9649df734cbebb07655fe6b5226f98b8bd19d356888e3fcddc; /home/admin/luxnix
+        HEAD 5345d20864c380eace322cbdef43024c8ad21be8, flake.lock SHA256 6a85a056a29365a69f40de5db22b661da7a92b59c8902f8fbf0d7e9e99654fd4.
+        These are working-tree base revisions only.'
+    - kind: command
+      reference: 'gc-02 1.8.6 baseline compared with digest-verified PyPI wheels: all 159 lx-annotate
+        Python files, 1094 endoreg-db 1.9.2 Python/native files and 558 lx-dtypes 0.7.4 Python/native
+        files matched. Published lx-annotate wheel SHA256 a6c57e174d812b5eb72e6263fcfc077cc5b9f65d61621f84ebbf34e2f8326f49;
+        the local 1.8.6 dist wheel (eee37a0c55a400a10f9bda6bc69677ad3e90fc683098fda94051a336726f6453)
+        differs and is not evidence of the deployed artifact.'
+    note: Candidate 1.8.7 targets endoreg-db 1.9.2 and lx-dtypes 0.7.5. Both development trees contain
+      pending changes. A clean reviewed promotion identity, the official wheel digest and a matching deployment
+      record are still required.
+    assessed_by: codex-hub-transfer-7a41
+    assessed_at: '2026-11-26T11:12:14.976098Z'
 - id: immutable_runtime_source
   category: functionality
   title: Runtime services consume immutable installed artifacts
@@ -87,8 +101,16 @@ definition_of_done:
       relevant systemd ExecStart values, service environments, Git worktrees, and Nix roots after activation.
     timeout_seconds: 900
   assessment:
-    status: not_assessed
-    evidence: []
+    status: blocked
+    evidence:
+    - kind: command
+      reference: '2026-11-26 gc-02: readlink -f /run/current-system -> /nix/store/cxfghciwxaxnyp52kqmpmh043xivkrkx-nixos-system-gc-02-26.05.20261102.7dcdd87;
+        readlink -f /nix/var/nix/profiles/system and /run/booted-system -> /nix/store/4qj9vgb03q0hgq45php2jsbss4aaq2kb-nixos-system-gc-02-26.05.20261102.7dcdd87.
+        nix-store -q --roots on the running closure listed /run/current-system only.'
+    note: The gc-02 running system and persistent system profile select different closures. Repeat runtime,
+      profile-root and entrypoint checks on the nominated 1.8.7 disposable release target after activation.
+    assessed_by: codex-hub-transfer-7a41
+    assessed_at: '2026-11-26T11:10:30.039331Z'
 - id: reproducible_pre_deploy_gate
   category: testing
   title: Pre-deployment checks reproduce the selected fleet configuration
@@ -160,15 +182,25 @@ definition_of_done:
         llama-cpp CUDA compilation
     - kind: test
       reference: tests/system/test_release_evidence_workflow.py
-    note: 'Local migration packaging repair only: Makefile package-migrations now uses isolated test settings
-      with makemigrations --check --dry-run --noinput. Focused Make dry-run regression passed; actual
-      package-migrations passed with No changes detected after reinstalling the locally rebuilt endoreg-db
-      1.6.8 wheel containing canonical leaf 0112_alter_center_center_key. Unowned 0109_alter_center_center_key.py
-      was absent from distribution RECORD and preserved in .make-cache/migration-quarantine; no database
-      schema or history was changed. No production host targeted, no release published; wider production
-      rollout and acceptance gates remain open.'
-    assessed_by: codex-model-bundle-20261028
-    assessed_at: '2026-10-28T12:03:40.153355Z'
+    - kind: test
+      reference: '2026-11-26 /home/admin/release-artifacts/lx-annotate/preflight-1.8.7-P3Fz5uXF: uv lock
+        --check; npm ci; npm run build (OpenAPI freshness, TypeScript, ESLint, Vite); Vitest 205 files
+        and 1806 tests passed. uv build --wheel passed; all 144 generated frontend assets matched the
+        wheel byte for byte. Candidate SHA256 00df996a54ac54b1423c908c14ea5a5b8a0c7d8bfbf8581bd9afe80f3b5fc3af;
+        uv.lock SHA256 4fa6e88ceb1729ed508458f80ba9147f5d2fab90a83b48cd7ee60a1990bf6ca8.'
+    - kind: test
+      reference: 'Same candidate installed outside its source directory with endoreg-db 1.9.2 and lx-dtypes
+        0.7.5: 18 passed across hub end-to-end, mTLS and migration compatibility, using disposable PostgreSQL.
+        makemigrations --check --dry-run --noinput found no changes; its separate dummy database history
+        check could not connect. LuxNix downgrade-guard and production-readiness suites: 50 passed. gc-02
+        Nix evaluation with a candidate wheel override selected 1.8.7 and retained the required worker
+        security dependencies. Default evaluation still selected 1.8.6; no host build or activation claimed.'
+    note: Isolated 1.8.7 preflight completed with the requested dtypes and frontend. The operator owns
+      activation. Production promotion still requires the reviewed release pin, same-source host build,
+      disposable rollout and rollback, intended-user browser acceptance with timings, and workload and
+      archive-I/O recovery evidence.
+    assessed_by: codex-hub-transfer-7a41
+    assessed_at: '2026-11-26T11:16:05.368064Z'
 - id: protected_temporary_boundary
   category: security
   title: Temporary storage never becomes a protected-data or secret boundary
@@ -187,8 +219,16 @@ definition_of_done:
       paths, mount dependencies, permissions, and cleanup evidence on a disposable production-like host.
     timeout_seconds: 1200
   assessment:
-    status: not_assessed
-    evidence: []
+    status: in_progress
+    evidence:
+    - kind: review
+      reference: '2026-11-26 gc-02: runtime and compatibility .env.systemd copies matched byte for byte
+        (0640 root:endoreg-service). The service account authenticated with the managed database password
+        file. Master-key and envelope preflights succeeded. No secret values retained.'
+    note: Protected secret handles verified on gc-02 for 1.8.6. The 1.8.7 staging inventory, retained
+      audit logs and post-cleanup mount and trust-anchor checks on a disposable deployment remain outstanding.
+    assessed_by: codex-hub-transfer-7a41
+    assessed_at: '2026-11-26T11:10:33.486261Z'
 - id: accepted_cleanup_and_recovery
   category: operations
   title: Cleanup follows successful acceptance and remains recoverable
@@ -208,8 +248,16 @@ definition_of_done:
       and Nix-root validation on a disposable production-like host, then demonstrate artifact recovery.
     timeout_seconds: 1800
   assessment:
-    status: not_assessed
-    evidence: []
+    status: blocked
+    evidence:
+    - kind: command
+      reference: '2026-11-26 gc-02: systemctl is-active reported inactive for lx-annotate-celery-hub-transfer-worker
+        and failed for lx-annotate-load-base-data; systemctl show lx-annotate-acceptance had an empty
+        ExecMainExitTimestamp. These observations predate 1.8.7.'
+    note: Requires successful release acceptance and a recoverable cleanup and restore demonstration on
+      the disposable target. The operator will activate 1.8.7.
+    assessed_by: codex-hub-transfer-7a41
+    assessed_at: '2026-11-26T11:10:31.960259Z'
 - id: documented_operator_and_agent_workflow
   category: documentation
   title: Operators and agents follow one source-hygiene workflow
@@ -228,7 +276,7 @@ definition_of_done:
       this tracker together; then run the tracker registry validation.
     timeout_seconds: 600
   assessment:
-    status: in_progress
+    status: verified
     evidence:
     - kind: command
       reference: uv run --frozen --extra dev pytest -q tests/system/test_focused_coverage.py tests/system/test_secretspec_environment_contract.py
@@ -244,9 +292,14 @@ definition_of_done:
       reference: docs/guides/wheel-deployment.md and LuxNix docs/deployment-guide.md now document Secretspec
         ownership, production rendering, typed Django export, runtime key validation, key rotation, restart
         requirements, and safe verification without printing secrets
-    note: The inbound Hub environment contract is now explicit from Secretspec through LuxNix and Django
-      settings. The obsolete ENDOREG_ENABLE_HUB_TRANSFERS compatibility alias is not rendered; ENDOREG_ENABLE_INCOMING_HUB_TRANSFERS
-      is the only receiver switch. Readiness remains in progress because these dirty-worktree changes
-      have not been released, deployed, or accepted on gs-02.
-    assessed_by: 01a056b7-c453-77a0-ae95-bed12f17d130
-    assessed_at: '2026-08-31T13:24:10Z'
+    - kind: document
+      reference: 'LX-Annotate 9efb7b206b70ee09fc0d6aadb8bbe9727a7b00b1: AGENTS.md (Deployment Source Hygiene
+        Feature Workflow), docs/guides/deployment-strategy.md (Deployment Source Hygiene), docs/guides/wheel-deployment.md
+        (Deployment); LuxNix 5345d20864c380eace322cbdef43024c8ad21be8: docs/deployment-guide.md (Release
+        Worktrees and Post-Deployment Cleanup).'
+    - kind: command
+      reference: '2026-11-26: ./feature-tracking/tracker.py validate passed for 59 definitions.'
+    note: Reviewed the four operator and agent references together with the tracker. Their source, staging,
+      acceptance, retention and cleanup contracts agree. Operational deployment evidence is tracked separately.
+    assessed_by: codex-hub-transfer-7a41
+    assessed_at: '2026-11-26T11:10:28.284798Z'

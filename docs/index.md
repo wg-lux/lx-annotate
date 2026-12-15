@@ -27,10 +27,13 @@ guides/watcher-scans
 guides/pypi
 guides/ai-training-data-export
 guides/segment-annotation-workflow
+guides/frontend-workflow-agent-contracts
+guides/frontend-rust-webassembly
 guides/frame-annotation-availability
 guides/anonymization-validation-correction-workflow
 guides/dtypes-findings-migration
 guides/terminology-delivery
+guides/package-kinds
 guides/core-concept-contract
 guides/core-concept-readiness-verdict
 guides/core-concept-type-matrix

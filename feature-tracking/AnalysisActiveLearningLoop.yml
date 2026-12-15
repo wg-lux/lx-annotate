@@ -1,0 +1,288 @@
+schema_version: '1.0'
+id: analysis_active_learning_loop
+name: Analysis and active learning loop
+description: 'Close the loop from annotation to trained model to targeted annotation, and make the results
+  analysable inside the platform. Building blocks already exist in endoreg-db (services/datasets/active_learning.py
+  scoring with uncertainty, diversity, rarity and quality gate; select_active_learning_candidates management
+  command writing a pending_human_review JSON shortlist; train_image_multilabel_model; AIDatasetSplitPlan
+  patient-grouped splits; FrameQueueSampler random sampling) and in lx-annotate (ModelTrainingPage, AiDatasetBucketsPage,
+  Streamlit analytics). Gaps as of 2026-12-14: no in-platform producer of candidate probabilities and
+  embeddings, the shortlist is a file that never reaches the annotation queue, training does not consume
+  split plans, evaluation results are not persisted per run, there is no model performance analysis, and
+  no promotion gate exists. Model predictions remain review suggestions; only human annotations are training
+  truth. Only anonymization-validated processed media are eligible; raw media export is prohibited. Open
+  decisions to resolve before implementation: whether frame embeddings are persisted (and where) or recomputed
+  per round, and who may approve model promotion. Depends on the ai_dataset_splits and encrypted_model_weights_inference
+  features.'
+owners:
+- lx-annotate maintainers
+- endoreg-db maintainers
+production_critical: false
+tracking:
+  state: active
+  history: []
+source_documents:
+- path: AGENTS.md
+  disposition: reference
+  note: Encrypted runtime file consumption, typed filesystem wrappers, and persisted JSON validation.
+- path: docs/guides/ai-training-data-export.md
+  disposition: reference
+  note: Current export path and anonymized-media boundary for training data.
+- path: docs/guides/frame-annotation-availability.md
+  disposition: reference
+  note: Frame queue, decode back-pressure, and label-first dataset ownership.
+- path: docs/guides/encrypted-model-weights-inference.md
+  disposition: reference
+  note: Candidate inference depends on encrypted_model_weights_inference being satisfied.
+definition_of_done:
+- id: loop_contract
+  category: requirements
+  title: Active learning round contract is documented
+  acceptance:
+  - One round is defined as inference over an eligible unlabeled pool, scored selection, human annotation
+    of the selection, retraining, and evaluation on the fixed test holdout.
+  - The open decisions in the feature description (embedding persistence, promotion approver) are resolved
+    and recorded.
+  - Predictions and shortlists never create or modify annotations; anonymization validation and segment
+    annotation validation remain separate gates.
+  - Supported scope is image multilabel datasets; unsupported dataset or model types fail with an actionable
+    error.
+  required: true
+  verification:
+    kind: manual
+    instructions: Review the guide against the endoreg-db active learning services, queue, and training
+      command.
+    timeout_seconds: 600
+  assessment:
+    status: not_assessed
+    evidence: []
+- id: candidate_inference
+  category: functionality
+  title: Platform produces active learning candidates from a selected model
+  acceptance:
+  - A backend job runs a selected ModelMeta over the eligible unlabeled frames of a dataset and emits
+    AIDataSetActiveLearningCandidateContract rows (probabilities in labelset order plus embeddings), replacing
+    the hand-supplied --candidates-json input.
+  - Weights load only through the encrypted model-weights boundary; no persistent plaintext remains.
+  - Frames of fixed test-holdout patients are excluded from the candidate pool.
+  - Inference is batched, resumable, and incremental, skipping frames already scored by the same model
+    version.
+  required: true
+  verification:
+    kind: manual
+    instructions: Run the job on a representative dataset and compare candidates with the contract, holdout
+      membership, and encrypted-weights tests.
+    timeout_seconds: 1800
+  assessment:
+    status: not_assessed
+    evidence: []
+- id: persisted_selection_rounds
+  category: data_integrity
+  title: Selection rounds are persisted with provenance
+  acceptance:
+  - Each round stores dataset, ModelMeta, split plan, selection config, candidate pool size, selected
+    frame IDs, and scores, validated at the model boundary with a typed schema.
+  - Rounds are immutable after creation; superseded rounds remain readable for analysis.
+  - The existing JSON shortlist export remains available as a derived artifact.
+  required: true
+  verification:
+    kind: manual
+    instructions: Run model validation tests for valid, malformed, and mismatched-labelset payloads.
+    timeout_seconds: 600
+  assessment:
+    status: not_assessed
+    evidence: []
+- id: queue_integration
+  category: functionality
+  title: Annotators receive active learning selections in the frame queue
+  acceptance:
+  - The frame annotation queue can be scoped to a persisted round and serves its frames in score order
+    instead of uniform random sampling, reusing FrameQueueSampler candidate pools.
+  - Existing queue filters, annotator scope, decode back-pressure, and stale-request cancellation still
+    apply.
+  - The FrameAnnotation view shows the round and progress, and does not display model predictions by default
+    to avoid anchoring bias.
+  - Annotated frames leave the round's remaining set; frames removed from the dataset fail closed.
+  required: true
+  verification:
+    kind: manual
+    instructions: Run backend queue tests and frontend FrameAnnotation tests for round scoping and order.
+    timeout_seconds: 900
+  assessment:
+    status: not_assessed
+    evidence: []
+- id: split_aware_training
+  category: functionality
+  title: Training consumes saved split plans
+  acceptance:
+  - train_image_multilabel_model and the Model Training page accept a split plan and fold, and train only
+    on that fold's training membership.
+  - Saved-membership patient-link drift (HTTP 409 rule) aborts training instead of being ignored.
+  - The resulting ModelMeta records dataset, split plan, fold, annotation snapshot time, and training
+    configuration.
+  required: true
+  verification:
+    kind: manual
+    instructions: Train on a fixture split plan and confirm that no test or validation patient frames
+      enter training.
+    timeout_seconds: 1800
+  assessment:
+    status: not_assessed
+    evidence: []
+- id: evaluation_and_promotion
+  category: functionality
+  title: Evaluation is persisted and promotion is gated
+  acceptance:
+  - Every run stores per-label metrics (AUROC, AUPRC, F1 at a recorded threshold, support) and calibration
+    on the validation fold and the fixed test holdout.
+  - A model becomes the default for inference or candidate generation only through an explicit, audited
+    promotion action. There is no automatic promotion.
+  - Promotion compares the candidate against the current model on the same holdout and shows regressions
+    per label.
+  required: true
+  verification:
+    kind: manual
+    instructions: Run a training round twice and verify the stored metrics, the comparison, and the audit
+      record of promotion.
+    timeout_seconds: 1800
+  assessment:
+    status: not_assessed
+    evidence: []
+- id: analysis_views
+  category: functionality
+  title: Model and annotation analysis is available in the platform
+  acceptance:
+  - Analytics show per-label performance across rounds, learning curves against annotated frame and patient
+    counts, label distribution per split, and the share of annotations that came from active learning
+    versus random sampling.
+  - Inter-annotator agreement is reported on a configurable double-annotated sample.
+  - Views follow the existing Streamlit analytics pattern, keep missing values distinct from zero, and
+    handle empty states.
+  required: true
+  verification:
+    kind: manual
+    instructions: Run Streamlit AppTest and Vue tests with fixture rounds, including empty and single-round
+      cases.
+    timeout_seconds: 900
+  assessment:
+    status: not_assessed
+    evidence: []
+- id: scale_efficiency
+  category: operations
+  title: Loop runs within measured resource bounds
+  acceptance:
+  - Candidate inference, selection (including diversity over embeddings), and queue construction are measured
+    at production-scale pool sizes; latency, memory, and GPU or CPU time are recorded.
+  - Candidate pools are bounded by configuration, and over-limit requests fail with an actionable error
+    instead of degrading silently.
+  - Long-running steps run as background jobs with progress, cancellation, and structured logs.
+  required: true
+  verification:
+    kind: manual
+    instructions: Benchmark on a representative host and record the measurements as evidence.
+    timeout_seconds: 3600
+  assessment:
+    status: not_assessed
+    evidence: []
+- id: data_boundary_security
+  category: security
+  title: Clinical data boundaries hold throughout the loop
+  acceptance:
+  - Only anonymization-validated processed media enter inference, selection, and training; raw media are
+    never exported.
+  - Rounds, metrics, and analytics are center-scoped and require authentication.
+  - Embeddings and predictions are not exported off-node. If they are persisted, they stay inside the
+    encrypted storage boundary, and writes use the typed filesystem wrappers.
+  required: true
+  verification:
+    kind: manual
+    instructions: Run permission tests and review storage and export paths for embeddings, predictions,
+      and frames.
+    timeout_seconds: 900
+  assessment:
+    status: not_assessed
+    evidence: []
+- id: loop_testing
+  category: testing
+  title: End-to-end round is covered by tests
+  acceptance:
+  - An integration test runs a small round on fixtures (inference, selection, queue, annotation, retrain,
+    evaluate) without network access.
+  - Frontend and backend contract tests cover the new round, metrics, and promotion endpoints, and the
+    OpenAPI specification is regenerated.
+  required: true
+  verification:
+    kind: manual
+    instructions: Run the integration test, the contract tests, and the OpenAPI freshness check.
+    timeout_seconds: 1800
+  assessment:
+    status: not_assessed
+    evidence: []
+- id: loop_documentation
+  category: documentation
+  title: Operator guide and ownership are documented
+  acceptance:
+  - A guide in docs/guides describes how to run a round, interpret the analysis, and promote a model.
+  - structure.yml manifests in lx-annotate and endoreg-db reflect the new modules.
+  required: true
+  verification:
+    kind: manual
+    instructions: Review the guide against the implementation and run python scripts/lint_structure.py.
+    timeout_seconds: 600
+  assessment:
+    status: not_assessed
+    evidence: []
+- id: training_review_ui
+  category: functionality
+  title: Review image training inputs and persisted results safely
+  acceptance:
+  - Missing labels stay masked until explicit opt-in, even with older server defaults. Changing inputs
+    clears obsolete previews and no request asks for local frame paths.
+  - Completed image runs expose distinct validation and test scores with aligned label support. Missing,
+    invalid and unsupported values cannot be mistaken for measured zeroes or clinical approval.
+  - Duplicate starts are blocked, the selected run survives stale responses and a failed refresh remains
+    visible while monitoring continues.
+  required: true
+  verification:
+    kind: manual
+    instructions: Run the ModelTrainingPage and AiDatasetSettingsPage Vitest suites and check the responsive
+      review controls.
+    timeout_seconds: 900
+  assessment:
+    status: verified
+    evidence:
+    - kind: test
+      reference: frontend/src/views/__tests__/ModelTrainingPage.test.ts
+    - kind: test
+      reference: frontend/src/views/__tests__/AiDatasetSettingsPage.test.ts
+    note: 58 tests passed in 11 dataset, training, polling and API suites. Application and component-test
+      type checks, scoped ESLint and Prettier passed. Chromium with existing test fixtures and application
+      styles at 320, 360, 768, 1200 and 1440 pixels had no page overflow. Keyboard selection switched
+      to the test split. No live jobs or clinical evaluation.
+    assessed_by: codex-load-74fa
+    assessed_at: '2026-12-15T08:59:57.133506Z'
+- id: training_evidence_review
+  category: functionality
+  title: Inspect recorded errors and learning curves for a single image run
+  acceptance:
+  - The selected run is identified beside its results. Split changes replace error counts and suppress
+    scores with zero denominators. Missing or invalid counts never become measured zeroes.
+  - Aligned finite nonnegative training and validation losses share a scale and accessible epoch values.
+    Partial series cannot be plotted as complete. No patient-level comparison or promotion is implied.
+  required: true
+  verification:
+    kind: manual
+    instructions: Run ModelTrainingPage.test.ts and check the evaluation card at desktop and mobile widths
+      with keyboard navigation.
+    timeout_seconds: 900
+  assessment:
+    status: verified
+    evidence:
+    - kind: test
+      reference: frontend/src/views/__tests__/ModelTrainingPage.test.ts
+    note: 64 tests passed in 11 suites including wire format conversion, missing denominators, invalid
+      series and selection after reload. Chromium rendered the training page with test fixtures at 320,
+      360, 768, 1200 and 1440 pixels without page or epoch table overflow. Keyboard navigation opened
+      epoch values and selected the test split. No live jobs or clinical evaluation.
+    assessed_by: codex-load-74fa
+    assessed_at: '2026-12-15T09:15:23.230040Z'

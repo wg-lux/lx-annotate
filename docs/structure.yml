@@ -24,6 +24,12 @@ dependencies:
   external: ["Sphinx","MyST"]
 submodules: []
 contracts:
+  - name: "frontend workflow rules for agents"
+    doc: "guides/frontend-workflow-agent-contracts.md"
+  - name: "frontend Rust selection and verification"
+    doc: "guides/frontend-rust-webassembly.md"
+  - name: "package kinds in the application"
+    doc: "guides/package-kinds.md"
   - name: "study annotation label configuration"
     doc: "guides/study-label-configuration.md"
   - name: "watcher scan and measurement contract"

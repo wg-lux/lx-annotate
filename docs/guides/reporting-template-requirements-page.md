@@ -28,7 +28,51 @@ Template selection is part of the reporting workflow shell:
 - Legacy route `/reporting/:patient_examination_id/template-requirements` redirects
   to the examination's findings page.
 
-This means it is part of the guided multi-step reporting process, not a standalone page.
+Use **Arbeitsliste** to resume a report. For a new examination, select the
+patient, examination and template together. Check the name and date of birth
+in the sticky header before editing. The header shows whether changes have
+reached the server. Resolve save errors or revision conflicts before switching
+patients. **Bilder auswählen** contains video and frame selection.
+**Berichtsverwaltung** at `/berichtsverwaltung` handles terminology and report
+imports and catalog tags.
+
+## Reviewing suggestions
+
+**Vorgeschlagen** in the findings list shows candidates from saved section
+notes and eligible anonymized imported reports for this examination. Select a
+row to inspect its text span, source and extractor. The current matcher uses
+the terminology version's explicit text rules. It has no confidence score.
+An empty list says nothing about whether a finding is present or absent.
+
+Use the check mark to add a finding to the draft or the cross to reject it.
+Classification choices become available on the saved occurrence. Each choice
+requires a separate **Vorschlag übernehmen** action. Review changes in the
+draft before signing. **Regelhinweise** are template guidance. A review
+decision never completes template, anonymization or segment validation.
+Manual documentation remains available if extraction fails.
+
+**KI-Bericht erstellen** is available in the writing stage. Check the model
+label and review the draft against the findings. Generated report text is
+excluded from extraction. Do not copy it into section notes as human evidence.
+
+### Model integration and review boundaries
+
+The local EndoReg `patient-examinations/{id}/finding-recommendations/`
+endpoint resolves the persisted revision and published template. Offsets are
+zero-based Unicode code points with an exclusive end. The UI displays
+one-based inclusive positions. Feedback records reference the source digest
+and review decision. Keep source text local. A recorded accept requires a
+matching saved occurrence before it can count as a confirmed example.
+
+Future text models must identify their version, preserve document identity
+and offsets, and restrict candidates to the pinned template. Evaluate score
+calibration, negation, conflicting assertions and classification attachment
+before enabling learned recommendations. Reserve uncertainty sampling for
+a separate annotation workflow. Include only calibrated scored examples,
+deduplicate by source revision and exclude generated text. Keep manual
+reporting independent of that queue. No training export runs from this
+screen. Any future transfer to `lx-ai-core` requires independently verified
+anonymization, authorization and provenance for each example.
 
 ## Medication And Examination Records
 
@@ -75,7 +119,7 @@ explicitly provisioned usable package, rather than a substituted template.
 
 Existing examinations retain their knowledge-base identity. Their template
 selector loads templates within that pinned context. To replace the template or
-resolve a terminology mismatch, use the prominent **Überschreiben** button beside
+resolve a terminology mismatch, use **Berichtsvorlage ersetzen…** beside
 **Berichtsvorlage**, select a published template and its exact package/version,
 and confirm **Auswahl übernehmen und überschreiben**. This explicitly updates
 the existing examination's terminology binding; it does not change the registry

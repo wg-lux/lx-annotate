@@ -44,9 +44,32 @@ DRF endpoints without declared serializer metadata are still represented as
 operations, but their request or response bodies may be unspecified until the
 endpoint declares those contracts explicitly.
 
-Only parameters and request schemas declared in Django Ninja endpoint
-signatures appear in OpenAPI. The current persistence-backed report mutation
-handlers parse their request bodies manually, so their generated operations have
-no `requestBody` type. Keep their existing validated request contracts and
-cross-boundary tests until those handlers are migrated to declared Ninja input
-schemas; do not infer request safety from the response-only generated types.
+The report submission and make-report operations document their request bodies.
+The segment frame selector still needs separate payload tests because its POST
+and PATCH operations omit `requestBody`.
+
+## Check a local checkout
+
+Run `make test-api-checkout` from the repository root with frontend dependencies
+installed. It uses `$HOME/endoreg-db` and `$HOME/lx-data-models` for this command
+only. Override `ENDOREG_CHECKOUT` and `DTYPES_CHECKOUT` with absolute paths to
+select another compatible pair. Endoreg 1.9.8 requires lx-dtypes 0.9.1.
+To run Django against those same sources in a development shell, use
+`PYTHONPATH="$HOME/endoreg-db:$HOME/lx-data-models${PYTHONPATH:+:$PYTHONPATH}" python manage.py runserver`.
+The normal application environment continues to use its installed packages.
+
+The tests verify both imported API modules, resolve the frontend endpoint
+registry, check documented methods against DRF views and Ninja OPTIONS responses,
+compare operations and referenced schemas with `openapi/`, and verify generated
+frontend snapshots and types. Selected requests run
+against temporary PostgreSQL. Local LX-Annotate views outside the shared
+schemas and undocumented bodies need their own integration tests.
+
+Review differences before updating snapshots. To accept a change from the
+default checkouts, run these commands in the development shell.
+
+```sh
+PYTHONPATH="$HOME/endoreg-db:$HOME/lx-data-models${PYTHONPATH:+:$PYTHONPATH}" npm --prefix frontend run typegen
+make test-api-checkout
+npm --prefix frontend run test:unit -- --run src/api/__tests__
+```

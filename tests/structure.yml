@@ -4,11 +4,18 @@ path: "tests"
 parent: "../structure.yml"
 summary: "Backend and cross-boundary regression suites with isolated PostgreSQL fixtures."
 responsibilities:
+  - "Initialize explicit media and upload fixtures through canonical services without bypassing model write guards."
   - "Verify application APIs, hub workflows, privacy, ingestion, and system contracts."
   - "Check the context graph in ordinary pytest runs."
 boundaries:
   - "Do not mutate production data or treat fixtures as deployment sources."
 entrypoints:
+  - name: "atomic compute client"
+    file: "system/test_atomic_compute.py"
+    purpose: "Check site-only Celery routing, timing sample isolation and fail-closed receipt validation."
+  - name: "web pod asset preparation"
+    file: "system/test_prepare_web_assets.py"
+    purpose: "Exercise collection, Vite manifest preservation and rejection of invalid packaged assets"
   - name: "packaged watcher acceptance"
     file: "ingestion/test_packaged_watcher_acceptance.py"
     purpose: "Opt-in installed-wheel one-shot checks against disposable PostgreSQL"
@@ -32,7 +39,17 @@ tests:
   command: "python -m pytest tests/system/test_structure_manifests.py -q"
 
 files:
+  - system/test_streamlit_analytics.py
+  - media_state_helpers.py
+  - system/test_console_scripts_contract.py
+  - contracts/electrical_timestamp_mapping.yml
+  - contracts/test_electrical_timestamp_mapping.py
+  - contracts/test_frontend_backend_api_contract.py
   - hub/test_hub_export_concurrency.py
   - system/test_video_timeline_tasks.py
   - api/test_study_cohorts.py
+  - api/test_study_table_import.py
+  - api/test_full_export_import.py
+  - api/test_video_state_repair_transcode.py
+  - api/test_dataset_lifecycle.py
   - system/test_identity_response_boundary.py

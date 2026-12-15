@@ -194,8 +194,60 @@ The `verify_encrypted_storage` management command performs a round-trip probe:
 4. Fails if the plaintext appears directly on disk
 5. Fails if the file does not start with the encrypted-file magic header
 
-This command is useful after deployment changes, key provisioning changes, or
-storage migrations.
+Run `python manage.py verify_encrypted_storage` under the service identity.
+This writes a synthetic probe. The default command reports success only after
+deletion and a check for residual ciphertext. Use `--keep` only for an
+authorized investigation. It leaves an encrypted probe and prints the relative
+name. Restrict command output and remove the probe through managed storage.
+A successful probe covers the current write key and that one authenticated read.
+It cannot attest to every historical key, artifact or disk mount.
+
+## Identity and audit checks
+
+| Question | Authority | Safe diagnostic |
+| --- | --- | --- |
+| Can managed media be read? | The Django encrypted storage backend and Rust `endoreg_crypto` framing and authentication | Run the probe. Stop on any key, authentication or cleanup error. Preserve the existing keys. |
+| Was the local pseudonym saved? | The patient API and the patient record in SQL | The TypeScript client accepts a server receipt only for the requested ID with `persisted=true`. Inspect the HTTP status and missing field names, never the hash. |
+| Can identity data reach a browser? | `IdentityHashResponseMiddleware` delegates field classification to the native Rust identity boundary | HTTP 409 with `identity_hash_response_blocked` requires correcting the response producer. Do not copy the offending payload into logs. |
+| Was the recorded history intact? | `AuditLedger.verify_snapshot()` and `lx_dtypes.models.contracts.audit_ledger.AuditLedgerHashPayload` in the audit ledger contract | Check the latest observation below. The chain alone cannot prove correct patient matching, media anonymization or export eligibility. |
+
+A pseudonym remains sensitive. A validated media identity commit can link local
+patient and examination hashes to a case in the protected ledger. Keep that
+data on the source node. Neither a pseudonym nor a verified chain grants
+permission to export raw files. Anonymization approval and segment validation
+remain independent gates.
+
+### Live dashboard and troubleshooting
+
+Use **Annotationen** (`/annotationen`). The page reads
+`GET /endoreg-api/audit-ledger/integrity/` on open, every minute after the
+previous request finishes, and on **Status aktualisieren**. The displayed time
+is the server scan time. Refreshing the page does not scan the ledger.
+The status is global. It contains no patient or center breakdown.
+
+The web service and maintenance worker must use the same database and an
+endoreg-db build containing migration `0129_audit_integrity_status` and its
+predecessor `0128_finding_tag_assignment`. Check with
+`python manage.py showmigrations endoreg_db`. Apply through the normal migration
+workflow before enabling the new worker and dashboard. Confirm a single Beat
+scheduler dispatches `audit-ledger-integrity-refresh` to the maintenance queue.
+The default interval is five minutes. A legacy process-local cache result
+cannot establish a verified dashboard state.
+
+| Observation | Next check |
+| --- | --- |
+| Unknown, no time | Confirm migrations, Beat and a worker consuming the maintenance queue. |
+| Unknown after a new append | Wait for the next scan. The previously checked head differs. |
+| Stale | Check clock synchronization and worker backlog. Two scan intervals have elapsed or the timestamp is in the future. |
+| Unavailable or error | Check authentication, matching package versions, SQL availability and the structured event name. |
+| Failed | Stop approval and export work, preserve the database and logs, and escalate. Never edit hashes or reset the head. |
+
+For a controlled full scan run
+`python manage.py refresh_audit_ledger_integrity --once --pretty --fail-on-non-verified`.
+It holds the append lock and uses memory proportional to ledger size. Avoid
+running it in a polling loop. A skipped lock is a nonzero result in strict mode.
+Protect CLI output, which includes internal evidence. See
+`docs/audit_ledger_operations.md` in endoreg-db for recovery and trust limits.
 
 ## Operational Notes
 

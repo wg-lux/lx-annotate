@@ -46,6 +46,62 @@ source_documents:
   disposition: reference
   note: Documents API and cross-package contract test ownership.
 definition_of_done:
+- id: study_table_terminology_assistant
+  category: functionality
+  title: Study table mapping uses the exact package's terms
+  acceptance:
+  - Mapping displays localized terms and stores their canonical identifiers. Only unambiguous eligible aliases are suggested.
+  - Changing the file, source settings or package invalidates earlier inspections. Obsolete or unrelated terminology assignments block saving.
+  required: true
+  verification:
+    kind: command
+    command:
+    - npm
+    - --prefix
+    - frontend
+    - run
+    - test:unit
+    - --
+    - --run
+    - src/components/__tests__/StudyTableMappingAssistant.test.ts
+    - src/components/__tests__/studyTableMapping.test.ts
+    timeout_seconds: 120
+- id: local_import_page
+  category: functionality
+  title: Local import page supports file and folder drops
+  acceptance:
+  - The Import route exposes file picking and drag-and-drop for media folders, LX study workbooks and mapped study tables.
+  - The page reuses center-scoped media intake and requires the existing cohort and validation steps for mapped tables.
+  - Full Export bundles are identified before submission to media intake and are directed to the offline converter.
+  - Raw video intake uses the anonymization overview component, and visible export guidance distinguishes study workbooks from Full Export folders and ZIPs.
+  required: true
+  verification:
+    kind: command
+    command:
+    - npm
+    - --prefix
+    - frontend
+    - run
+    - test:unit
+    - --
+    - --run
+    - src/views/__tests__/ImportPage.test.ts
+    timeout_seconds: 120
+- id: study_ledger_terminology_upgrade
+  category: functionality
+  title: Study ledger workbooks can use compatible current terminology
+  acceptance:
+  - The workbook upload attempts the shared compatible active-release upgrade when an exact package is missing.
+  - Incompatible terminology returns a conflict, and examination and owner authorization still applies.
+  required: true
+  verification:
+    kind: command
+    command:
+    - .devenv/state/venv/bin/pytest
+    - tests/api/test_study_excel_export.py
+    - -k
+    - ledger_import
+    timeout_seconds: 600
 - id: identity_hash_response_boundary
   category: security
   title: Identity hashes never leave through browser or export responses
@@ -98,8 +154,8 @@ definition_of_done:
   required: true
   verification:
     kind: manual
-    instructions: Run source type checks and AnnotationComparisons component tests against the backend
-      contract documented in endoreg-db docs/annotation_comparisons.md.
+    instructions: Run source type checks, AnnotationDashboard.test.ts and tests/system/test_streamlit_analytics.py
+      against the backend contract documented in endoreg-db docs/annotation_comparisons.md.
     timeout_seconds: 600
   assessment:
     status: in_progress

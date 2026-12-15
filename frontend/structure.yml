@@ -4,17 +4,31 @@ path: "frontend"
 parent: "../structure.yml"
 summary: "Vue clinical annotation, reporting, administration, and study interfaces."
 responsibilities:
+  - "Review dataset inputs, split errors and image-training loss curves without inferring clinical approval."
   - "Share canonical patient labels and safe media filenames across patient management, reporting, anonymization and export; match authorized local IDs only."
   - "Own semantic concept colors centrally in assets/custom-overrides.css; components declare concept kinds."
   - "Render workflows through router, views, components, and Pinia stores."
   - "Keep anonymization acceptance separate from segment review validation."
+  - "Keep report-template authoring on its own page; the reporting shell owns case context, the active template and report-builder stage availability."
   - "Own component polling lifecycles through the shared usePolling composable."
   - "Keep segment timelines in annotation, with one selected-video loader; anonymization review loads no segment timeline."
-  - "Centralize presentation-timestamp validation and ordinal frame-offset selection in segmentTimeline."
+  - "Compile video annotation timing validation and ordinal frame-offset calculations from Rust to WebAssembly."
 boundaries:
   - "Do not reproduce backend clinical persistence or encryption logic."
   - "Generated API types are maintained through typegen; request case conversion belongs to axiosInstance."
 entrypoints:
+  - name: "Study vocabulary migration"
+    file: "src/views/studies/StudyVocabularyMigrationPage.vue"
+    purpose: "Review incoming terminology conflicts, select dataset handling and correct flagged entries."
+  - name: "Study vocabulary publication"
+    file: "src/components/StudyVocabularyPublication.vue"
+    purpose: "Publish saved study vocabulary overrides to configured peers and show per-host outcomes."
+  - name: "Study dropdowns"
+    file: "src/components/StudyVocabularyOptions.vue"
+    purpose: "Render the authorized, localized choices in study editors."
+  - name: "Study vocabulary"
+    file: "src/stores/studyVocabularyStore.ts"
+    purpose: "Load localized choices from lx_dtypes through the authorized cohort API and discard stale selections."
   - name: "application"
     file: "src/main.ts"
     purpose: "Vue application setup"
@@ -26,13 +40,15 @@ entrypoints:
     purpose: "Frontend build, type checking, and tests"
 dependencies:
   internal: ["lx_annotate","openapi"]
-  external: ["Vue","Pinia","Vue Router","Axios","Vite","Vitest"]
+  external: ["Vue","Pinia","Vue Router","Axios","Vite","Vitest","Rust"]
 submodules:
   - name: "api"
     path: "src/api"
     manifest: "src/api/structure.yml"
     summary: "Typed frontend API adapters and canonical request/response case conversion."
 contracts:
+  - name: "Rust and WebAssembly selection"
+    doc: "../docs/guides/frontend-rust-webassembly.md"
   - name: "study annotation label configuration"
     doc: "../docs/guides/study-label-configuration.md"
   - name: "annotation workflow"
@@ -48,27 +64,45 @@ tests:
   command: "npm --prefix frontend run test:unit -- --run src/api/__tests__/apiPrefixContract.test.ts"
 
 files:
+  - src/views/ModelTrainingPage.vue
+  - src/components/TrainingEvaluation.vue
+  - src/trainingMetrics.ts
+  - src/views/AiDatasetSettingsPage.vue
+  - src/views/__tests__/ModelTrainingPage.test.ts
+  - src/views/__tests__/AiDatasetSettingsPage.test.ts
+  - src/views/__tests__/StudyVocabularyMigrationPage.test.ts
+  - src/views/StorageMonitor.vue
+  - src/views/__tests__/StorageMonitor.test.ts
+  - src/views/ImportPage.vue
+  - src/views/__tests__/ImportPage.test.ts
+  - src/components/FileDropInput.vue
+  - src/stores/studySelectionStore.ts
+  - src/stores/studySetupDraftStore.ts
+  - src/components/AnalyticsFrame.vue
+  - src/components/VideoExamination/ElectricalActivationLane.vue
+  - src/components/VideoExamination/__tests__/ElectricalActivationLane.test.ts
   - src/components/AnnotationLabelSelector.vue
   - src/components/__tests__/AnnotationLabelSelector.test.ts
   - src/composables/useAnnotationLabels.ts
   - src/composables/__tests__/useAnnotationLabels.test.ts
   - src/components/StudyLabelPresentationEditor.vue
   - src/components/StudyLabelPresentationEditor.test.ts
+  - src/components/Reporting/ExaminationInterventions.vue
   - src/components/Reporting/ReportingTemplatePicker.vue
   - src/components/Reporting/__tests__/ReportingTemplatePicker.test.ts
   - src/components/Anonymizer/AnonymizationValidationComponent.vue
   - src/components/Anonymizer/__tests__/AnonymizationValidationComponent.test.ts
   - src/components/VideoExamination/VideoExaminationAnnotation.vue
   - src/components/VideoExamination/__tests__/VideoExaminationAnnotation.dropdown.test.ts
+  - src/components/VideoExamination/__tests__/VideoExaminationAnnotation.playbackMemory.test.ts
+  - src/components/VideoExamination/ElectricalMeasurementLane.vue
+  - src/components/VideoExamination/__tests__/Timeline.lifecycle.test.ts
+  - src/components/VideoExamination/electricalLane.ts
+  - src/components/VideoExamination/__tests__/ElectricalMeasurementLane.test.ts
+  - src/components/VideoExamination/__tests__/electricalLane.test.ts
   - src/components/StudyCategoricalEditor.vue
-  - src/components/StudyCategoricalResults.vue
   - src/components/StudyCategorical.test.ts
-  - src/components/StudyDatasetPlots.vue
-  - src/components/StudyForestPlot.vue
-  - src/components/studyPlots.ts
-  - src/components/StudyDatasetPlots.test.ts
   - src/components/StudyInferenceEditor.vue
-  - src/components/StudyInferenceResults.vue
   - src/components/StudyInference.test.ts
   - src/components/Anonymizer/BrowserUploadPanel.vue
   - src/components/Anonymizer/__tests__/BrowserUploadPanel.test.ts
@@ -76,7 +110,13 @@ files:
   - src/components/StudyTextExtraction.vue
   - src/components/__tests__/StudyTextExtraction.test.ts
   - src/components/StudySetupGuide.vue
+  - src/components/StudyTermField.vue
+  - src/components/StudyAnalysisTerms.vue
+  - src/views/studies/StudyCohortPage.vue
+  - src/views/__tests__/StudyCohortPage.test.ts
   - src/components/StudyTableImport.vue
+  - src/components/StudyTableImport.test.ts
+  - src/components/__tests__/StudyTableImport.test.ts
   - src/components/StudyTableMappingAssistant.vue
   - src/components/studyTableMapping.ts
   - src/components/__tests__/studyTableMapping.test.ts
@@ -87,6 +127,10 @@ files:
   - src/views/studies/__tests__/studySetupGuide.test.ts
   - src/components/Export/DatasetAnnotationExport.vue
   - src/components/Export/__tests__/DatasetAnnotationExport.test.ts
+  - src/components/Export/VideoFullExport.vue
+  - src/components/Export/__tests__/VideoFullExport.test.ts
+  - src/components/Export/FullExportImport.vue
+  - src/components/Export/__tests__/FullExportImport.test.ts
   - src/components/VideoExamination/ExportAnnotations.vue
   - src/components/VideoExamination/annotationExport.ts
   - src/components/VideoExamination/annotationExportSave.ts
@@ -99,18 +143,34 @@ files:
   - src/composables/reporting/useLlmModelSelection.ts
   - src/views/ModelChatPage.vue
   - src/views/__tests__/ModelChatPage.test.ts
+  - src/views/reporting/ReportingShell.vue
+  - src/views/reporting/ReportingHeader.vue
+  - src/views/reporting/FindingStatusRail.vue
+  - src/views/reporting/KbInspector.vue
+  - src/views/reporting/MediaContextPanel.vue
+  - src/views/reporting/ReportingAdminPage.vue
+  - src/views/reporting/useFindingRecommendations.ts
+  - src/views/reporting/__tests__/MediaContextPanel.test.ts
+  - src/views/reporting/__tests__/ReportingAdminPage.test.ts
+  - src/views/reporting/__tests__/useFindingRecommendations.test.ts
+  - src/views/reporting/__tests__/ReportingShell.backendContract.test.ts
   - src/api/mediaWorkflowApi.ts
   - src/api/__tests__/mediaWorkflowApi.test.ts
   - src/components/Workflow/WorkflowProgressStrip.vue
   - src/components/Workflow/__tests__/WorkflowProgressStrip.test.ts
   - src/composables/__tests__/usePolling.test.ts
-  - src/components/Dashboard/AnnotationComparisons.vue
   - src/components/Dashboard/AnnotationDashboard.vue
+  - src/views/Dashboard.vue
+  - src/views/__tests__/Dashboard.test.ts
+  - src/components/Dashboard/AnnotationComparisons.vue
   - src/components/Dashboard/__tests__/AnnotationComparisons.test.ts
   - src/components/VideoExamination/VideoProvenanceRepairPanel.vue
   - src/components/Export/HubRecoveryReturnLink.vue
   - src/utils/timeHelpers.ts
   - src/utils/segmentTimeline.ts
+  - src/utils/segment_timeline.rs
+  - src/utils/instantiateRustWasm.ts
+  - vite.config.wasm.ts
   - src/utils/__tests__/segmentTimeline.test.ts
   - src/stores/videoStore.ts
   - src/utils/timeUtils.ts
@@ -136,8 +196,19 @@ files:
   - src/components/Reporting/ReportingMediaSelection.vue
   - src/components/Reporting/ReportingMediaPreviewCards.vue
   - src/components/Reporting/__tests__/ReportingMediaPreviewCards.test.ts
-  - src/views/reporting/ReportingShell.vue
+  - src/views/reporting/__tests__/ReportingShell.sourceOfTruth.test.ts
+  - src/views/reporting/__tests__/reportingShellHarness.ts
   - src/views/reporting/__tests__/ReportingShell.mediaPreload.test.ts
+  - src/views/reporting/reportBuilderContext.ts
+  - src/views/reporting/ReportBuilderPage.vue
+  - src/views/reporting/__tests__/ReportBuilderPage.test.ts
+  - src/components/Reporting/reportConditionText.ts
+  - src/components/Reporting/reportRuleContract.json
+  - src/views/reporting/ReportTemplateAuthoringPage.vue
+  - src/views/PackageChannelsPage.vue
+  - src/views/AdministrationPage.vue
+  - src/views/__tests__/AdministrationPage.test.ts
+  - src/views/reporting/__tests__/ReportTemplateAuthoringPage.test.ts
   - src/components/Anonymizer/overviewPresentation.ts
   - src/components/Anonymizer/AnonymizationOverviewComponent.vue
   - src/components/Anonymizer/AnonymizationOverviewRow.vue

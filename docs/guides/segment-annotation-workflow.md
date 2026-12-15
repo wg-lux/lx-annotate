@@ -203,7 +203,7 @@ not reapprove segments or claim that blackening succeeded.
 
 ## Dashboard progress and reflection
 
-The dashboard leads with the authenticated practitioner's total number of distinct
+The Streamlit dashboard shows the authenticated practitioner's total number of distinct
 frame-label annotation pairs across accessible videos, including annotations from
 segment validation. Participation milestones advance through 10, 50, 100, 500 and
 1,000 annotations, then in increments of 1,000. Duplicate source records count once;
@@ -223,9 +223,12 @@ the detail tables. Missing predictions are unavailable, not zero agreement. Depl
 updated endoreg-db contract alongside the frontend; older contracts produce a visible
 load error rather than an invented total.
 
-The dashboard uses neutral operational labels without personal greetings or motivational
-messages. A level badge counts reached volume milestones, and the milestone track
-marks reached, next and locked thresholds using both text and color. Above 1,000,
-the track retains the initial thresholds and shows the latest thousand-step milestone
-and next target. Levels measure annotation volume only; peer and AI overlap do not
-award levels. No additional requests or persisted achievement state are introduced.
+The progress bar shows the current volume level and distance to the next milestone.
+The dashboard also displays dataset collections, aggregate study counts and hub readiness.
+Each source uses its existing authorized API. Changing comparison pages requests only
+that page. Streamlit widgets operate on the result in the current browser session.
+
+For saved studies, evaluate the saved rules from the study page. Select an analysis to
+inspect endpoint denominators, missingness and confidence intervals. Use the label,
+group and axis selectors to explore the returned observations. Editing the study clears
+the displayed result until the saved definition is evaluated again.

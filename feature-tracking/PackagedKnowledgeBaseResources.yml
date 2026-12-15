@@ -76,6 +76,36 @@ source_documents:
     Both application repositories contained unrelated existing changes. No target host,
     release artifact, artifact digest, production evaluation, or deployment is involved.
 definition_of_done:
+- id: hub_study_package_rollout
+  category: functionality
+  title: Declare and install hub study packages on participating LX-Annotate hosts
+  acceptance:
+  - Hub Administration shows local study package versions and opens the operator rollout and authorized
+    study exchange workflows.
+  - LuxNix inventory assigns named study networks and ordered exact package versions to participating
+    hosts.
+  - The enabled installer uses the existing mutually authenticated channel client, verifies releases,
+    and registers versions without activation or clinical data transfer.
+  - An empty declaration has no install service. Repeated declarations are safe, and applying during a
+    NixOS switch is explicit.
+  required: true
+  verification:
+    kind: manual
+    instructions: Run the administration component tests and LuxNix study package rollout evaluation,
+      then verify one enrolled site against the deployed channel.
+    timeout_seconds: 300
+  assessment:
+    status: in_progress
+    evidence:
+    - kind: test
+      reference: frontend/src/views/__tests__/AdministrationPage.test.ts
+    - kind: test
+      reference: LuxNix tests/lx-annotate/study-package-rollout.nix
+    note: 49 focused Vue tests, 45 LuxNix documentation/layout/publisher tests, 8 lx-dtypes channel tests,
+      frontend type checks, scoped ESLint, and the focused Nix module evaluation passed. Installation
+      on an enrolled site against the deployed channel remains unverified.
+    assessed_by: codex-study-cohort-7e31
+    assessed_at: '2026-11-27T13:06:11.120520Z'
 - id: wheel_resource_contract
   category: requirements
   title: lx-dtypes exposes immutable knowledge bases from its wheel

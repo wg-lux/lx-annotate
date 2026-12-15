@@ -7,10 +7,14 @@ responsibilities:
   - "Load complete patient lists through the authorized patient endpoint with validated pagination."
   - "Build stable snake_case request contracts and expose typed UI responses."
   - "Respect endoreg and dtypes endpoint ownership."
+  - "Validate server-classified media workflow and anonymization tokens in Rust WebAssembly."
 boundaries:
   - "Do not duplicate case conversion in individual callers."
   - "Lookup requirement failures are advisory and must preserve suggested_actions."
 entrypoints:
+  - name: "Study vocabulary conflict review"
+    file: "studyVocabularyMigrationApi.ts"
+    purpose: "Retrieve scoped migration previews and correction queues, submit explicit decisions with snapshot digests."
   - name: "HTTP client"
     file: "axiosInstance.ts"
     purpose: "Prefixes and case conversion"
@@ -23,6 +27,12 @@ entrypoints:
   - name: "dataset annotation export jobs"
     file: "frameAnnotationExportJobsApi.ts"
     purpose: "Typed endoreg dataset export job client, run file listing/download URLs, and YAML round-trip of the export config contract"
+  - name: "study table imports"
+    file: "tableImportApi.ts"
+    purpose: "List mappings and submit uploads for the selected cohort terminology module and version."
+  - name: "FHIR downloads"
+    file: "fhirExportApi.ts"
+    purpose: "Examination FHIR R4 Bundle and terminology CodeSystem/ValueSet downloads as Blobs, bypassing key case conversion"
 dependencies:
   internal: ["lx_annotate","openapi"]
   external: ["Axios","camelcase-keys","snakecase-keys"]
@@ -37,6 +47,15 @@ tests:
   command: "npm --prefix frontend run test:unit -- --run src/api/__tests__/apiPrefixContract.test.ts"
 
 files:
+  - modelTrainingApi.ts
+  - __tests__/studyVocabularyMigrationApi.test.ts
+  - findingRecommendations.ts
+  - mediaWorkflowTokens.ts
+  - workflowValidation.ts
+  - media_workflow.rs
+  - __tests__/workflowValidation.test.ts
+  - electricalActivationsApi.ts
+  - electricalMeasurementsApi.ts
   - annotationLabelsApi.ts
   - studyCohortApi.ts
   - __tests__/frameAnnotationExportJobsApi.test.ts
@@ -44,3 +63,6 @@ files:
   - __tests__/studyTextExtractionApi.test.ts
   - patientService.ts
   - __tests__/patientService.medicalLedger.test.ts
+  - fhirExportApi.ts
+  - fullExportImportApi.ts
+  - __tests__/fhirExportApi.test.ts

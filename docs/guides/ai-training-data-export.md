@@ -298,3 +298,86 @@ Before handing an export to model training, verify:
   when frame files are needed.
 - The dataset type matches the model path: image multilabel training only uses
   `AIDataSet` rows with `dataset_type=image`.
+
+## Recovering queued training runs
+
+EndoReg DB owns the run, its input options, lease and published artifact paths.
+The site submits the run ID after commit. Read the run endpoint above for
+completion. An interrupted attempt can leave private output files behind.
+Use only the winning completed run's paths for verification and keep model
+promotion under human review.
+
+1. Install matching AI Core (including the `model` artifact kind), anonymizer
+   and EndoReg versions on training and maintenance workers first. Drain older
+   workers before updating producers to send a single run ID. During rollback,
+   revert producers and drain ID-only messages before reverting workers.
+2. Run one site Celery Beat scheduler and a maintenance consumer. Every minute
+   `endoreg_db.retry_due_model_training_runs` checks stale dispatches, expired
+   leases and due retries. Investigate `lost` runs with exhausted retry budgets.
+   Inspect both worker health and storage before submitting another run.
+3. LX-Annotate defaults to `MODEL_TRAINING_SHARED_ARTIFACTS=0`. Set it to
+   `1` on maintenance workers only after verifying read access at identical
+   paths for all trainer outputs. A missing file can trigger retraining.
+4. In an isolated test deployment on gs-01 and gs-02, use a synthetic dataset.
+   Redeliver one run ID twice and verify a single active lease. Suspend the test
+   worker mid-run, allow lease expiry and recovery, then resume the old worker.
+   Verify that only the later attempt can complete and its sizes and hashes
+   match the manifest. Record recovery time and orphan paths before cleanup.
+
+The LuxNix coordinator manages capacity. Keep training inputs and run options
+on the site. The separate `lx.atomic.v1` queue accepts bounded numeric work.
+A missing receipt is inconclusive, and repeated delivery may repeat computation.
+
+## Idle review selection
+
+Run `manage.py idle_active_learning --request review.json --worker inference@HOST --worker pipeline@HOST`
+with the actual node names for the workers sharing resources. Repeat `--worker`
+for each relevant worker. Supply one request per invocation. This command
+requires the matching lx-ai-core native build with `admit_idle_selection` and
+weighted selection. The published 0.0.4 API predates these additions.
+
+LuxNix supplies `MODEL_TRAINING_STAGING_ROOT` and the foreground throttle
+directory. Place the request directly inside that staging root. Its contents
+are a JSON object of at most 64 KiB. Keep media, patient text, vectors,
+weights and review evidence out of ephemeral staging. Paths for inputs and
+outputs must resolve inside the application's protected runtime root.
+
+| Field | Imaging | Finding NER |
+| --- | --- | --- |
+| `kind` | `imaging` | `ner` |
+| Scope | `dataset_id` | `center_id`, `report_id` |
+| Model | `model_name`, `metadata_name`, `model_version` as strings | `package` and `revision` as strings |
+| Selection | `candidates_json`, `config_yaml` | `budget` from 1 to 256 |
+| Destination | `output_json` | `output_json` |
+
+Rust checks active, reserved and scheduled tasks on the named workers and
+probes the frontend's shared activity lock without holding it during scoring.
+An incomplete inspection fails closed. A busy host defers the request without
+creating output. Pass `--wait-seconds` (up to 86400) for automatic Rust-controlled retries
+while busy, or reinvoke the request during a later idle window. The
+check is a snapshot. New work can arrive during scoring. Use small pools.
+Each successful run requires a fresh output path.
+
+Imaging uses the ordered labelset of the pinned metadata. The caller must
+supply probabilities and embeddings from that exact model and exclude holdout
+patients upstream. The legacy candidate format carries no cryptographic
+evidence of the producer. For segment-only candidates the multiplier is
+the square root of the sampling interval divided by the greater of the
+interval and the shortest covering annotation length. The interval is at
+least one frame. A four-interval annotation gets half weight. Independent
+frame review gets full weight. The existing shortlist command exposes this
+option as `--weight-segments`.
+
+NER accepts an installed spaCy pipeline or `provisioned` for the
+deployment-supplied local model. The pipeline must have an NER component,
+the exact requested revision and matching finding labels. Generic German
+entity labels are insufficient for clinical finding names. Disagreements
+on exact offsets and labels come first among uncaptured, positive mentions
+linked to attributed findings. The output omits report text. Use
+`report_concept_embeddings ner-example` after review to obtain partial
+supervision. Preserve unmatched tokens as unknown during training.
+
+Both outputs are review suggestions. Training and promotion require separate
+actions. Keep acquisition versions pinned across a round. Compare per-label
+precision-recall and calibration on patient-separated validation data before
+an authorized change to the active inference metadata.

@@ -1,0 +1,142 @@
+schema_version: 1
+assessor: codex-electrical-lane-20261120
+date: '2026-11-20'
+repository: /home/admin/dev/lx-annotate
+base_revision: 9efb7b206b70ee09fc0d6aadb8bbe9727a7b00b1
+source_state: Existing staged changes plus this task's unstaged fixes; not an immutable release.
+versions: {endoreg_db: 1.8.9, lx_dtypes: 0.7.1}
+production_changed: false
+production_sign_off: withheld
+readiness_authority: /home/admin/endoreg-db/feature-tracking/ElectricalToVideoMapping.yml
+inputs:
+  csv:
+    path: /home/admin/Downloads/Activations.csv
+    sha256: 3e8fcec72ca96156521e65acb69c5a4ab4c2b2bbe95cd0c5d752f049c8e682af
+    bytes: 69071
+  xlsx:
+    path: /home/admin/Downloads/Activations.xlsx
+    sha256: d4da8c0bb2a78b1ece9dc242eff492833a2e9bfd60446f10697f22980ae89f79
+    bytes: 44695
+  inspection:
+    rows_per_file: 868
+    distinct_calendar_days: 18
+    timezone_present: false
+    source_clock_confirmed_by_user: Fixed UTC+01:00 laptop clock; t marks activation start.
+    display_semantics_confirmed_by_user: Average power and total energy are per-activation summaries.
+    strictly_increasing_timestamps: true
+    zero_duration_rows: 14
+    numeric_measurements_finite_and_nonnegative: true
+    xlsx_formulas: 0
+    both_exports_have_unnamed_index_column: true
+    maximum_excel_datetime_rounding_seconds: 0.000001
+    decimal_representation_differences: {P_avg_W: 26, duration_s: 1}
+    contents: Activation-level time, duration, average power and total energy; not continuous samples.
+verification:
+  frontend_type_check:
+    result: passed
+    commands:
+      - npm --prefix frontend run typegen:check
+      - npm --prefix frontend run type-check:source
+      - npm --prefix frontend run type-check:component-tests
+    note: Final source check has zero ESLint errors or warnings. Exporter reports missing serializer metadata on electrical APIViews; freshness alone does not type-check their response bodies.
+  frontend_tests:
+    result: passed
+    video_and_timeline_tests: 137
+    reporting_shell_tests: 80
+    final_electrical_rerun_tests: 19
+    activation_and_video_integration_rerun_tests: 75
+    activation_lane_tests: 10
+    note: Covers error recovery, stale overview results, unmounting, pagination, measurement and generation identity, invalid statistics and frame order.
+  frontend_build:
+    result: passed
+    command: npm --prefix frontend run build-only
+    note: Vite reports existing chunks over 500 kB.
+  mounted_api_contracts:
+    result: passed
+    command: .devenv/state/venv/bin/pytest -q tests/contracts/test_frontend_backend_api_contract.py
+    tests: 9
+  backend_electrosurgical_tests:
+    result: passed
+    cwd: /home/admin/endoreg-db
+    command: /home/admin/dev/lx-annotate/.devenv/state/venv/bin/pytest -q tests/services/test_electrosurgical_alignment.py
+    tests: 18
+    note: Source endpoint and alignment service SHA-256 match installed lx-annotate backend files. The backend repository's own interpreter initially failed to load libpq; the application interpreter completed the suite.
+  actual_file_imports:
+    result: rejected_before_database_access
+    entrypoint: endoreg_db.services.electrical.measurement_import.import_electrosurgical_measurement
+    files: [csv, xlsx]
+    error: 'Electrosurgical measurement series failed contract validation at: <root>'
+    database_connection_attempts: 0
+    method: Passed each original file's bytes with a test-only profile and an assertion preventing database connections. Input validation rejected both before any persistence or profile use.
+  synthetic_mapping:
+    result: failed_with_installed_backend
+    passed: 3
+    failed: 1
+    command: .devenv/state/venv/bin/pytest -q tests/contracts/test_electrical_timestamp_mapping.py
+    fixture: tests/contracts/electrical_timestamp_mapping.yml
+    error: "TypeError: type 'ContentFile' is not subscriptable"
+    note: Explicit synthetic wall-clock anchors, irregular recording PTS, dropped source frame, processed PTS, drift and terminal gap. Not a mapping for the real Activations files.
+  backend_source_fix:
+    repository: /home/admin/endoreg-db
+    base_revision: 28f37e8a0bbec47f1b0136ec7951bb1eef0e982f
+    file: endoreg_db/services/electrical/measurement_import.py
+    change: Use ContentFile(series_payload) rather than a runtime generic subscription requiring django_stubs_ext.monkeypatch.
+    pyright: passed_with_zero_errors_or_warnings
+    ruff: passed
+    structure_validation: passed
+    application_acceptance: passed_4_tests
+    acceptance_command: PYTHONPATH=/home/admin/dev/lx-annotate:/home/admin/endoreg-db .devenv/state/venv/bin/python -m pytest -q tests/contracts/test_electrical_timestamp_mapping.py
+    note: The original importer matches the installed file byte-for-byte. The backend test settings apply a typing monkeypatch; lx-annotate settings do not. Installed dependencies were not modified.
+  isolated_wheel:
+    scope: Local regression artifact only; no target host or production rollout.
+    source_repository: /home/admin/endoreg-db
+    source_revision: 28f37e8a0bbec47f1b0136ec7951bb1eef0e982f
+    source_changes: Only the reviewed ContentFile constructor correction at build time; this earlier artifact does not include the subsequently implemented activation importer.
+    flake_lock_sha256: 79435cdc4b8a08e36ba995050249458dd032efd7010a4e916cd35a227121fed6
+    uv_lock_sha256: 16e9d1b9d6d362e06fdda1ae9077f94b28a7c052fbb9f6117060a329b6d4df65
+    cargo_lock_sha256: 0bfbb5c2e0df479b66f303a6817a5762025308d65215738ad16d21bff972b9da
+    build: maturin build --release --offline --locked
+    artifact: /home/admin/dev/lx-annotate/.devenv/state/electrical-wheel-20261120/endoreg_db-1.8.9-cp312-cp312-linux_x86_64.whl
+    sha256: c1143e6518eea60ab2c9d2e39a8790b669619d06dd7babe911078ecf7cc0267f
+    installation: uv pip install --no-deps --target .devenv/state/electrical-wheel-20261120/site-packages
+    import_origin_verified: true
+    application_acceptance: passed_4_tests
+    acceptance: Imported endoreg_db from the isolated wheel target, asserted that origin, then ran tests/contracts/test_electrical_timestamp_mapping.py under lx-annotate settings.
+    note: Separate target directory; the existing application virtualenv and production services are unchanged. This local artifact retains version 1.8.9 and is not a published replacement.
+  deployment_source_gate:
+    result: blocked
+    command: ./feature-tracking/tracker.py check deployment_source_hygiene
+    exit_code: 1
+    verified_required_criteria: 0
+    total_required_criteria: 6
+  activation_summary_adapter:
+    result: implemented_and_verified_in_source
+    parser_regressions: passed_11_tests
+    final_backend_regressions: passed_41_tests_zero_skipped
+    pyright: passed_with_zero_errors_or_warnings
+    ruff: passed
+    file: /home/admin/endoreg-db/endoreg_db/services/electrical/activation_import.py
+    source_timezone: Etc/GMT-1
+    actual_csv_rows_accepted: 868
+    actual_xlsx_rows_accepted: 868
+    csv_timestamp_rounding_error_seconds: 0
+    xlsx_maximum_timestamp_rounding_error_seconds: 0.000000496
+    actual_encrypted_csv_rows_imported: 868
+    actual_encrypted_xlsx_rows_imported: 868
+    actual_import_mapping: All summaries returned unchanged through nine 100-item pages per file using explicitly synthetic Unix-microsecond anchors and PTS timelines.
+    actual_import_command: ACTIVATION_ACCEPTANCE_DIRECTORY=/home/admin/Downloads RUN_VIDEO_TESTS=true /home/admin/dev/lx-annotate/.devenv/state/venv/bin/pytest -q tests/services/test_electrosurgical_activation_import.py tests/services/test_electrosurgical_activation_storage.py tests/services/test_video_owned_deletion.py --show-capture=no --tb=short
+    implementation_repository: /home/admin/endoreg-db
+    migration: endoreg_db/migrations/0121_electrosurgical_activation_log.py
+    migration_model_drift: none_detected_under_application_settings
+    application_settings_regressions: passed_4_tests_with_backend_source
+    management_command: import_electrosurgical_activations
+    frontend: frontend/src/components/VideoExamination/ElectricalActivationLane.vue
+    documentation: /home/admin/endoreg-db/docs/electrosurgical_video_alignment.md
+    note: Uses the canonical lx_dtypes activation-summary contract. Original exports stay encrypted, summary decimals are preserved, and XLSX conversion precision is explicit. This precision bound excludes the exporter's prior rounding. No real video or real recording anchors were available; full-file synthetic mapping is an import exercise, not clinical alignment approval.
+blockers:
+  - Installed endoreg-db 1.8.9 crashes on a valid series under lx-annotate settings; the source correction must be included in the backend package before release.
+  - Activation summary persistence, mapping, API and frontend are implemented in uncommitted source. Installed endoreg-db 1.8.9 does not contain them; a reviewed backend release with migration 0121 is required before use. The frontend explicitly reports older-backend non-support.
+  - Matching recordings and real synchronization anchors are unavailable locally; the recording clock relationship, uncertainty and session partitioning remain unverified.
+  - Device support and clinical aggregation/tolerance approval remain unassessed in the backend readiness authority.
+  - Deployed browser acceptance and production-scale throughput were not performed. Alignment decrypts and validates the whole series per page.
+  - The existing backend feature definition is now active. Its normal readiness check runs and returns not production-ready (0/10); no criterion or policy was bypassed.

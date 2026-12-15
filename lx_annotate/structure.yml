@@ -4,16 +4,29 @@ path: "lx_annotate"
 parent: "../structure.yml"
 summary: "Django application integration, local APIs, workflow orchestration, and environment conversion."
 responsibilities:
+  - "Delegate video evidence repair and approval reset to guarded backend state services; preserve clinical artifacts."
   - "Mount shared endoreg and dtypes APIs with local endpoints."
   - "Resolve protected credentials through backend validators; reject retired signing authentication."
   - "Coordinate watcher, Celery and application-owned workflow services; clinical persistence stays in endoreg-db."
   - "Periodically dispatch missing video timeline recovery to media workers through the backend backfill service; report blocked videos without rewriting their coordinates."
-  - "Resolve authorized study dataset membership and delegate saved rule validation, descriptive statistics and configured numeric/categorical inference and diagnostic accuracy to lx_dtypes."
+  - "Resolve study dataset membership across authorized patient, video and report centers and delegate saved rule validation, descriptive statistics and configured numeric/categorical inference and diagnostic accuracy to lx_dtypes."
 boundaries:
   - "Clinical core models and encrypted storage belong to endoreg_db."
   - "The shared response guard rejects source identity hashes; hash-bearing study workbooks cannot be published."
   - "Lookup and knowledge-base schemas belong to lx_dtypes; never bypass scoped decryption."
 entrypoints:
+  - name: "site monitor"
+    file: "management/commands/site_monitor.py"
+    purpose: "Return aggregate resource and transfer status or request center-scoped verified offload for the LuxNix operator."
+  - name: "Streamlit reports"
+    file: "analytics.py"
+    purpose: "Render session-scoped dashboard and saved-study API results under the authenticated ASGI mount"
+  - name: "base catalogue CLI"
+    file: "cli.py"
+    purpose: "Select endoreg_reference 2.0.0 for base-data setup while preserving explicit operator arguments"
+  - name: "web pod assets"
+    file: "management/commands/prepare_web_assets.py"
+    purpose: "Populate disposable static volumes from verified installed release assets before web startup"
   - name: "automatic timeline migration"
     file: "management/commands/migrate.py"
     purpose: "Run backend PTS recovery after successful full default-database migrations"
@@ -29,15 +42,21 @@ entrypoints:
   - name: "settings"
     file: "settings/settings_base.py"
     purpose: "Typed environment conversion"
+  - name: "site timeline audit"
+    file: "tasks.py"
+    purpose: "Schedule opt-in relative timing checks after selected media jobs and consume receipts on maintenance workers."
+  - name: "atomic compute client"
+    file: "atomic_compute.py"
+    purpose: "Submit bounded numeric tasks and read receipts through the dedicated LuxNix mTLS queue."
   - name: "worker"
     file: "celery.py"
     purpose: "Celery application and discovery"
   - name: "watcher"
     file: "file_watcher.py"
-    purpose: "Ingestion orchestration"
+    purpose: "Deduplicate in-flight intake paths, delegate import, and read persisted upload job outcomes."
 dependencies:
   internal: ["frontend","openapi"]
-  external: ["Django","Django REST framework","Celery","endoreg-db","lx-dtypes"]
+  external: ["Django","Django REST framework","Streamlit","Celery","Kombu","Redis","endoreg-db","lx-dtypes"]
 submodules:
   - name: "hub"
     path: "hub"
@@ -59,9 +78,12 @@ tests:
   command: "python -m pytest tests/system/test_config_unit.py -q"
 
 files:
+  - views/video_state_repair.py
+  - services/video_state_reconciliation.py
   - migrations/0016_application_persistence.py
   - views/hub_export.py
   - services/study_plot_labels.py
+  - services/dataset_lifecycle.py
   - services/study_setup_import.py
   - services/study_definitions.py
   - services/study_eligibility.py
@@ -69,5 +91,8 @@ files:
   - views/study_cohorts.py
   - views/study_export.py
   - views/study_ledger_exchange.py
+  - views/full_export_import.py
+  - services/full_export_import.py
   - views/study_setup_import.py
+  - views/study_table_import.py
   - management/commands/import_study_setup.py

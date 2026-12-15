@@ -1,0 +1,199 @@
+schema_version: '1.0'
+id: streamlit_analytics
+name: Streamlit analytics
+description: Display authenticated annotation and saved study results in Streamlit, with the native Vue
+  main dashboard.
+owners:
+- lx-annotate maintainers
+production_critical: false
+tracking:
+  state: done
+  history:
+  - action: done
+    changed_by: codex-streamlit-stats-842c
+    changed_at: '2026-11-26T09:25:48.247580Z'
+    note: Application migration verified in isolated authenticated Chromium/Daphne, 28 Vue tests and 15
+      Python tests. Deployment was outside scope. Full frontend lint reports four unrelated ReportingShell
+      optional-chain errors.
+  - action: reopened
+    changed_by: codex-streamlit-stats-842c
+    changed_at: '2026-11-26T09:37:16.171373Z'
+    note: Extend the saved-study overview with selectable diagrams.
+  - action: done
+    changed_by: codex-streamlit-stats-842c
+    changed_at: '2026-11-26T09:39:25.558502Z'
+    note: Selectable study overview diagrams verified in Streamlit AppTest.
+  - action: reopened
+    changed_by: codex-streamlit-stats-842c
+    changed_at: '2026-11-26T09:50:41.631987Z'
+    note: Show selected saved-study results on the navigation dashboard.
+  - action: done
+    changed_by: codex-streamlit-stats-842c
+    changed_at: '2026-11-26T09:56:55.892479Z'
+    note: Selected-study dashboard results and shared-dataset cohort CRUD verified against the existing
+      endoreg_db models.
+  - action: reopened
+    changed_by: codex-streamlit-stats-842c
+    changed_at: '2026-11-26T10:22:19.136866Z'
+    note: Verify and isolate dashboard work from streaming routes.
+  - action: done
+    changed_by: codex-streamlit-stats-842c
+    changed_at: '2026-11-26T10:26:09.830383Z'
+    note: Dashboard route cancellation, bounded reuse of study summaries, lazy analytics imports and concurrent
+      ASGI streaming verified locally.
+  - action: reopened
+    changed_by: codex-streamlit-stats-842c
+    changed_at: '2026-11-26T11:23:36.960924Z'
+    note: Correct framework boundary types reported by the Pyright hook.
+  - action: done
+    changed_by: codex-streamlit-stats-842c
+    changed_at: '2026-11-26T11:25:41.129765Z'
+    note: Verified framework types with the Pyright hook and analytics integration tests.
+  - action: reopened
+    changed_by: codex-streamlit-stats-842c
+    changed_at: '2026-11-26T11:47:39.382969Z'
+    note: Restore the pre-Streamlit landing dashboard at /.
+  - action: done
+    changed_by: codex-streamlit-stats-842c
+    changed_at: '2026-11-26T11:49:15.753346Z'
+    note: Restored the pre-migration Vue main dashboard at / and retained route cancellation and separate
+      Streamlit views.
+source_documents:
+- path: AGENTS.md
+  disposition: reference
+  note: Clinical data boundaries and verification protocol.
+definition_of_done:
+- id: analytics_presentation
+  category: functionality
+  title: Dashboard and study results use the existing authorized data sources
+  acceptance:
+  - The main dashboard at / renders the original Vue operational cards, workflow links and annotation
+    comparisons.
+  - The annotation page at /annotationen and the saved study evaluation retain interactive Streamlit results.
+  - Saved cohorts use endoreg_db CRUD and can evaluate distinct study definitions against one shared dataset.
+  - Missing observations remain distinct from measured zeros.
+  - Users can select endpoint rates, endpoint outcome counts by group, and inclusion counts for the current
+    analysis.
+  required: true
+  verification:
+    kind: manual
+    instructions: Check navigation, authorized results, empty states and interactive exploration.
+    timeout_seconds: 300
+  assessment:
+    status: verified
+    evidence:
+    - kind: test
+      reference: 'tests/system/test_streamlit_analytics.py: rendered comparisons, nullable numeric rates,
+        analysis tables, group filters and intervals.'
+    - kind: test
+      reference: 7 Streamlit rendering and routing tests passed, including chart switching, endpoint filtering,
+        missing versus zero rates, and empty endpoint results; heatmap Vega-Lite schema validated.
+    - kind: test
+      reference: 28 Vue, 8 Streamlit/routing, and 5 PostgreSQL cohort and dataset tests passed. Shared-dataset
+        CRUD test verifies distinct study IDs, persisted filters, independent evaluations, and preservation
+        after deletion. Scoped lint, component type checks, and structure validation passed.
+    - kind: test
+      reference: 47 focused Vue tests passed for the native main dashboard, restored comparisons, Streamlit
+        annotation dashboard, and study page. Vite production manifest inspection verified / has no Streamlit
+        frame dependency while /annotationen and /studies retain it.
+    assessed_by: codex-streamlit-stats-842c
+    assessed_at: '2026-11-26T11:49:11.248650Z'
+- id: requirements
+  category: requirements
+  title: Preserve both navigation entries
+  acceptance:
+  - Check the dashboard aliases and the saved-study evaluation action.
+  required: true
+  verification:
+    kind: manual
+    instructions: Check the dashboard aliases and the saved-study evaluation action.
+    timeout_seconds: 300
+  assessment:
+    status: verified
+    evidence:
+    - kind: review
+      reference: frontend/src/router/index.ts routes / and /annotationen use AnnotationDashboard; StudyCohortPage.test.ts
+        verifies explicit evaluation and invalidation on edits.
+    assessed_by: codex-streamlit-stats-842c
+    assessed_at: '2026-11-26T09:25:17.353239Z'
+- id: security
+  category: security
+  title: Preserve authorized data scope
+  acceptance:
+  - Verify only the selected aggregate and comparison results enter the current session.
+  required: true
+  verification:
+    kind: manual
+    instructions: Verify only the selected aggregate and comparison results enter the current session.
+    timeout_seconds: 300
+  assessment:
+    status: verified
+    evidence:
+    - kind: test
+      reference: test_analytics_session_and_websocket_origin and the four PostgreSQL study statistics
+        tests passed; the Vue dashboard test checks summary-only cohort handoff.
+    assessed_by: codex-streamlit-stats-842c
+    assessed_at: '2026-11-26T09:25:18.292485Z'
+- id: testing
+  category: testing
+  title: Exercise result rendering
+  acceptance:
+  - Run Vue controller tests and Streamlit rendering tests.
+  required: true
+  verification:
+    kind: manual
+    instructions: Run Vue controller tests and Streamlit rendering tests.
+    timeout_seconds: 300
+  assessment:
+    status: verified
+    evidence:
+    - kind: command
+      reference: 28 focused Vitest tests and 15 Python integration tests passed; component-test type checks,
+        scoped ESLint, Vite build and OpenAPI freshness passed.
+    - kind: test
+      reference: 220 focused Vue tests and 13 ASGI/Streamlit tests passed. Verified both synthetic streaming
+        chunks completed before release of up to four disconnected synchronous handlers, including executor
+        saturation. Production manifest traversal found the analytics frame only in both dashboard views
+        and StudyCohortPage across 38 views and app entry. Component types, scoped ESLint and structure
+        validation passed.
+    - kind: test
+      reference: pre-commit run pyright --all-files passed; 13 Streamlit and ASGI tests passed, including
+        session/origin checks and concurrent streaming cancellation.
+    assessed_by: codex-streamlit-stats-842c
+    assessed_at: '2026-11-26T11:25:35.924096Z'
+- id: operations
+  category: operations
+  title: Serve the embedded runtime
+  acceptance:
+  - Exercise mounted HTTP assets and WebSocket communication.
+  required: true
+  verification:
+    kind: manual
+    instructions: Exercise mounted HTTP assets and WebSocket communication.
+    timeout_seconds: 300
+  assessment:
+    status: verified
+    evidence:
+    - kind: test
+      reference: Isolated Chromium and Daphne session verified anonymous HTTP 403, authenticated dashboard
+        count, study widget rerun and a progressive Vue report update on the same frame.
+    assessed_by: codex-streamlit-stats-842c
+    assessed_at: '2026-11-26T09:25:20.197265Z'
+- id: documentation
+  category: documentation
+  title: Record ownership
+  acceptance:
+  - Validate the structure manifests and the analytics entry point.
+  required: true
+  verification:
+    kind: manual
+    instructions: Validate the structure manifests and the analytics entry point.
+    timeout_seconds: 300
+  assessment:
+    status: verified
+    evidence:
+    - kind: review
+      reference: docs/SETUP_GUIDE.md and docs/guides/segment-annotation-workflow.md cover access, WebSocket
+        routing and data scope; python scripts/lint_structure.py passed.
+    assessed_by: codex-streamlit-stats-842c
+    assessed_at: '2026-11-26T09:25:21.165980Z'

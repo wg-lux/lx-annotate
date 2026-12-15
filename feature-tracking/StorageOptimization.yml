@@ -39,6 +39,8 @@ definition_of_done:
     signed observation, with references, file identity and active work rechecked.
   - The frontend provides filtering, pagination, details, explicit deletion scope and confirmation; failed
     or partial actions remain visible.
+  - The storage monitor links to the existing anonymization, video size reduction, and verified Hub
+    offload workflows, explains their local storage effects, and offers a shortcut to review cleanup candidates.
   - Reusable API and component tests cover permissions, unindexed imports, changed files, references and
     deletion confirmation.
   required: true
@@ -247,6 +249,9 @@ definition_of_done:
   category: security
   title: Eligible processed media can be transferred without weakening security or integrity
   acceptance:
+  - Processed-only and full local reclamation share fresh authenticated verification of the exact receiver
+    artifact and receipt. Missing, corrupt or unreachable receiver media and receipt changes preserve
+    local files; verification is repeated on interrupted-cleanup recovery before further deletion.
   - Users choose whether new video exports retain the local processed copy after verified Hub apply; the
     interface explains that retention duplicates the Hub copy. Removal retires local processed HTTP Live
     Streaming (HLS) together with its MP4, never leaving playback artifacts without their local master.
@@ -270,7 +275,7 @@ definition_of_done:
       node.
     timeout_seconds: 2400
   assessment:
-    status: blocked
+    status: in_progress
     evidence:
     - kind: command
       reference: findmnt --mountpoint /mnt/endoreg-client-storage failed and findmnt -T resolved to /dev/mapper/cryptroot
@@ -284,17 +289,17 @@ definition_of_done:
       reference: '2026-08-25 focused receipt, reconciliation, cleanup, and import-smoke lane: 47 passed;
         focused Ruff, Pyright (0 errors), compileall, migration-drift, tracker validation, and diff checks
         passed'
-    note: 'Live transfer cannot be represented as safe or usable: /mnt/endoreg-client-storage resolves
-      to the root cryptroot rather than a separate mounted destination, the configured persisting-storage
-      mount unit lacks STORAGE_PERSISTING_HDD_ID, and hub-export health reports one terminal configuration_rejection.
-      The sender now persists a model-validated envelope receipt, requires it on direct and reconciled
-      applied paths, and exposes bounded dry-run-first processed-video reaping that blocks on digest,
-      size, identity, lease, and active-processing mismatches. Raw media and reports are not reaped. Central
-      AI reads the receiver-managed processed file, or the committed remote placement provider when Hub
-      storage balancing is enabled. No live media deletion or deployment occurred, and the live destination
-      blocker remains.'
-    assessed_by: codex-hub-transfer-20260825
-    assessed_at: '2026-08-25T09:45:00Z'
+    - kind: test
+      reference: '2026-11-24: Shared fresh-receiver cleanup verification: scoped Pyright 0 errors; 13
+        service tests passed. Two API tests initially blocked by mismatched installed endoreg/dtypes dependencies
+        before endpoint import; coordinated source integration rerun pending. Receiver retention between
+        proof and deletion remains a separate protocol limit; no production approval.'
+    - kind: test
+      reference: '2026-11-24: source-overlay LX integration lane passed all 15 cleanup tests, including
+        fresh authenticated receiver media verification; final actual receiver end-to-end suite passed
+        8 tests. No deployment or remote retention lease established.'
+    assessed_by: codex-flow-audit-20261124
+    assessed_at: '2026-11-24T10:39:37.989859Z'
 - id: lazy_transcoding
   category: functionality
   title: Playback-ready HLS is generated eagerly and regenerated safely

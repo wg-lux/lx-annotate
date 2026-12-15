@@ -344,14 +344,16 @@ Terminal behavior:
 
 The sender must compute a deterministic `transfer_key`.
 
-Recommended shape:
+New generation-bound jobs use:
 
-- `"{source_node_key}__{resource_kind}__{resource_hash}__processed_v1"`
+- `"processed_v2__{identity_digest}"`, with the digest derived from the canonical
+  source node, target node, resource kind, original resource hash and processed
+  media hash. Existing `processed_v1` keys retain their original identity.
 
 Required properties:
 
 - stable across retries
-- unique for a resource content hash and transfer mode
+- unique for the source, recipient and processed generation of a resource
 - independent of local database primary keys
 
 This key must be reused whenever the sender retries the same logical transfer.
@@ -360,7 +362,27 @@ For videos, `resource_hash` and every `raw_video_hash` reference come from
 `VideoFile.raw_video_hash`, calculated from the original input before processing
 with `endoreg_db.utils.hashs.get_file_hash`. Reimport uses this same identity.
 Anonymization, transcoding, and frame operations may change `processed_video_hash`,
-but cannot change the raw identity or transfer key. The local lx-dtypes contract
+but cannot change the raw identity. A newly approved processed generation gets
+its own transfer job; retries of that job retain its key and historical receipt.
+An older started transfer without verified completion blocks dispatch of a newer
+generation. The receiver also checks that the locally recorded publication
+predecessor has not changed before replacing its master.
+
+Recovery deliberately remains blocked when a historical transfer's source has
+already been replaced and its envelope cannot be reconciled safely. Incomplete
+legacy flat envelope pairs likewise require explicit recovery; do not recreate
+possibly transmitted ciphertext. Metadata changes with identical processed bytes
+remain a payload conflict rather than implicitly creating a metadata revision.
+
+Backend migration `0122_outbound_transfer_generation` adds immutable source and
+processed-generation snapshots. It backfills only matching authenticated receipt
+evidence; unknown historical identity remains unknown. Deploy compatible backend
+and sender code together. Once several generation jobs exist for one resource,
+the previous uniqueness constraints cannot be restored without discarding
+history. Use reviewed forward repair or restore a consistent pre-migration backup;
+do not delete transfer histories merely to reverse this migration.
+
+The local lx-dtypes contract
 uses `raw_video_hash` throughout; the former `video_hash` payload name is rejected.
 Upgrade both transfer endpoints together.
 
@@ -699,8 +721,12 @@ lx-annotate-manage reap_verified_hub_exports \
 ```
 
 After reviewing the candidate count and bytes, add `--apply` to remove only the
-local processed-video object. The reaper rechecks the receipt identity,
-plaintext digest and size, takes the video row lock, rejects active media leases
+local processed-video object. The reaper first requests authenticated
+`verify_media=true` evidence from the hub and requires the exact persisted
+receipt. Missing, corrupt or unreachable receiver media blocks reclamation.
+This network request runs outside database row locks. The reaper then rechecks
+the same receipt under its cleanup locks, verifies the local plaintext digest
+and size, takes the video row lock, rejects active media leases
 or processing histories, writes a durable `cleaning` marker, deletes through
 the audited endoreg-db storage wrapper, clears the local `processed_file`
 reference, and records `cleaned`. It never removes raw media. Processed reports
@@ -792,7 +818,15 @@ The sender-side workflow is intentionally explicit:
 
 ## Unresolved frame provenance
 
-**Frame-Herkunft reparieren** opens the same recovery panel on Hub Export and the
+When a complete recording-to-frame mapping is missing, the sender checks the approved
+processed file and decodes its presentation timestamps. The receiver verifies those
+timestamps against the uploaded bytes. The video and its processed-frame coordinates
+remain usable without a recording start or end time. The receipt uses
+`decoded_processed_timeline_v1` and carries no original-frame mapping. Deploy the
+updated lx-dtypes contract on the receiver before enabling the updated sender.
+
+For conflicting recording evidence, **Frame-Zuordnung prüfen** opens the recovery panel
+in the affected Hub Export row. The same recovery panel is available on the
 video examination page. It is available to authenticated users in the video's
 center, including ordinary users. Preview checks the current media and hash;
 explicit confirmation stores an unresolved frame-mapping receipt. Available
@@ -834,6 +868,12 @@ performed. See endoreg-db's `docs/hub_transfer_typed_contract.md` and authoritat
 
 ## Acknowledgement ownership and timeline authority
 
+Shared video/report eligibility and integrity evidence are owned by endoreg-db's
+`services/hub/outbound_export_readiness.py`. LX-Annotate retains compatibility
+imports of those exact objects, not a second implementation. The backend's
+`outbound_transfer_state.py` also owns resource-locked generation dispatch
+admission. Application code retains scheduling, audit events and receipt checks.
+
 `hub_export_status.py` owns acknowledgement identity checks and envelope receipt
 validation for both the sender worker and reconciliation. Rust's
 `hub_transfer_state_v2` owns every outbound status change as one typed event
@@ -850,6 +890,13 @@ failure-category enum; startup verifies the Python mirrors against Rust's
 exported local-status, receiver-status and failure vocabularies. A missing native
 capability or vocabulary mismatch blocks execution; there is no Python reducer
 fallback. The empty database failure value represents absence, not an enum member.
+
+Failure persistence records a nonblank reason before envelope cleanup. Receiver
+failure statuses without details retain the validated status as the reason;
+HTTP failures retain only validated rejection-code, phase and field tokens, never
+raw response bodies. Configuration and malformed-acknowledgement failures use the
+same failure writer. Cleanup errors still propagate and cannot erase the recorded
+failure or downgrade a completed transfer.
 
 Transitions refresh the job under its database row lock. The Rust reducer is pure
 and holds no shared mutable state; database and execution locks serialize writers
@@ -916,3 +963,16 @@ must use the separate authoring workflow instead of collection acceptance.
 Deploy matching lx-dtypes, endoreg-db and lx-annotate versions and apply the
 endoreg-db study transfer kind migration before enabling this workflow. Local
 verification does not establish connectivity or authorization on a deployed hub.
+
+### Timestamp recovery when export starts
+
+Export approval, hub marking (including bulk queueing), failed-job retry and worker
+payload preparation start legacy processed-timeline recovery before eligibility is
+checked. Authorized MP4 and CSV download requests do the same. The shared
+`endoreg_db` service decodes authenticated processed media and permits at most two
+seconds of unambiguous correction when frame counts and ordinals match. Labels
+are preserved; coordinate changes clear segment and export validation while
+preserving anonymization approval. The operator must review segments and complete
+cleanup/export approval again before transfer can proceed. Repairs persist when
+that subsequent eligibility check rejects the export. Overview and preflight
+remain read-only. Conflicting ancestry still requires review.

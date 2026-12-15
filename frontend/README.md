@@ -36,7 +36,18 @@ frontend/
 ## Prerequisites
 
 - Node.js 18+
+- Rust with the `wasm32-unknown-unknown` target for Vite and Vitest
 - Running Django backend
+
+The frontend Nix and devenv shells provide the compiler and linker. With a
+rustup-managed toolchain, install the target with
+`rustup target add wasm32-unknown-unknown`.
+
+Vite compiles `src/utils/segment_timeline.rs` for both the app and Vitest.
+The Rust code validates annotation timestamps and calculates ordinal frame
+offsets. The client uses the exact presentation timestamps returned by Django.
+Use the [frontend Rust and WebAssembly guide](../docs/guides/frontend-rust-webassembly.md)
+to choose migration candidates and verify their safety and performance.
 
 Optional for auth-related flows:
 

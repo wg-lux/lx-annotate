@@ -10,6 +10,15 @@ boundaries:
   - "Do not edit clinical data, secrets, generated bundles, or installed dependencies as source."
   - "Context metadata must not change application runtime or imply production approval."
 entrypoints:
+  - name: "application package"
+    file: "package.nix"
+    purpose: "Install the verified wheel and collect public assets without production settings or checkout data"
+  - name: "image release workflow"
+    file: "scripts/image-release.py"
+    purpose: "Build, load and verify an immutable Git revision before emitting an image candidate pin"
+  - name: "Nix image build"
+    file: "flake.nix"
+    purpose: "Expose the application, frontend and OCI-compatible image with locked Nix inputs"
   - name: "manage"
     file: "manage.py"
     purpose: "Django command entrypoint"
@@ -69,11 +78,11 @@ tests:
   directory: "tests/system"
   command: "python scripts/lint_structure.py"
 files:
-  - .github/legacy/gitlab-ci.yml.example
   - .github/workflows/ci-cd.yml
   - .github/workflows/wheel-testpypi.yml
   - conf_template/db.yaml
   - container/README.md
+  - container/tests/test_image.py
+  - container/tests/test_release.py
   - deployment_example/deploy.sh
-  - k8s/deployment.tmpl.yaml
   - static/silent-check-sso.html

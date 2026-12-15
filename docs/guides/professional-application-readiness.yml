@@ -137,7 +137,6 @@ references:
   recovery: docs/guides/secure-backup-disaster-recovery.md
   deployment: docs/guides/deployment-strategy.md
   wheel_deployment: docs/guides/wheel-deployment.md
-  release: docs/guides/release.md
 
 verification_record:
   date: '2026-09-28'

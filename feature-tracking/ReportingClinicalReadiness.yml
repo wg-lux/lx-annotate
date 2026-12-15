@@ -63,8 +63,22 @@ definition_of_done:
       behavior.
     timeout_seconds: 900
   assessment:
-    status: not_assessed
-    evidence: []
+    status: in_progress
+    evidence:
+    - kind: code
+      reference: frontend/src/views/reporting/ReportingShell.vue
+    - kind: code
+      reference: /home/admin/lx-data-models/lx_dtypes/models/contracts/knowledge_base_graph.py
+    - kind: test
+      reference: 485 frontend reporting/API/router tests and 74 lx-dtypes graph/template/draft tests passed
+    note: The shell verifies the draft patient and examination, then compares the published template name,
+      package module and version, template version, and digest when the API supplies one. An unavailable
+      or changed template leaves its confirmed draft readable. Explicit template replacement preserves
+      findings and indications and uses the current draft revision. Version-matched drafts from the pinned
+      pre-digest package remain editable while both identities lack a digest. The updated lx-dtypes package
+      and manual browser acceptance remain pending for deployment.
+    assessed_by: codex-reporting-11482
+    assessed_at: '2026-11-30T07:36:26.316793Z'
 - id: canonical_localized_labels
   category: requirements
   title: Clinical labels resolve from canonical localized terminology

@@ -19,7 +19,7 @@ Feature requirements and verification evidence live in
 - Django backend with REST APIs and optional OIDC authentication
 - Vue 3 SPA frontend integrated with Django via `django-vite`
 - File watcher for automated video and PDF processing
-- Reproducible environments via `devenv`/Nix and Docker
+- Reproducible environments and application images via Nix
 
 ## Repository Layout
 
@@ -28,7 +28,7 @@ Feature requirements and verification evidence live in
 - `scripts/` operational tooling and file watcher scripts
 - `data/` runtime data (raw videos, PDFs, model cache)
 - `conf_template/` sample configuration templates
-- `container/` Dockerfiles and container docs
+- `container/` Nix image workflow documentation and acceptance tests
 
 ## Requirements
 
@@ -43,7 +43,7 @@ Feature requirements and verification evidence live in
 2. `uv sync` (or install dependencies with `pip`)
 3. `cp conf_template/default.env .env` and update values
 4. `export DJANGO_SETTINGS_MODULE=lx_annotate.settings.settings_dev`
-5. `python manage.py load_base_db_data`
+5. `python manage.py load_base_db_data --module-version 2.0.0`
 6. `python manage.py runserver`
 
 Open `http://127.0.0.1:8000/`.
@@ -376,14 +376,15 @@ drop-to-watcher import path, see `docs/guides/deployment-strategy.md`.
 
 ## Containers
 
-Docker images now install Python packages into `/app/.devenv/state/venv` so the
-container path matches the repository's preferred virtualenv layout.
+The single image workflow builds with Nix, loads the immutable image, runs
+production acceptance tests, and writes a release record only after success:
 
-This does **not** mean Docker runs the full Nix/`devenv` shell. Inside the
-container, `uv` creates and manages the environment at that path, and the image
-`PATH` is configured to use `/app/.devenv/state/venv/bin`.
+```bash
+nix run .#image-release -- /absolute/durable/path/to/new-release
+```
 
-See `container/README.md` for development and production Docker usage.
+Run from a clean, reviewed Git checkout. See [the image workflow](container/README.md)
+for prerequisites, resulting pins and the migration boundary for current wheel hosts.
 
 ## Import monitoring
 
