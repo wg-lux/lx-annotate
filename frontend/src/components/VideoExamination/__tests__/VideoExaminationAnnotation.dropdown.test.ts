@@ -6,6 +6,7 @@ import { AxiosHeaders, type AxiosResponse } from 'axios'
 
 import VideoExaminationAnnotation from '../VideoExaminationAnnotation.vue'
 import Timeline from '../Timeline.vue'
+import AnnotationLabelSelector from '@/components/AnnotationLabelSelector.vue'
 import { useAnonymizationStore } from '@/stores/anonymizationStore'
 import { useVideoStore } from '@/stores/videoStore'
 
@@ -264,6 +265,22 @@ describe('VideoExaminationAnnotation dropdown status display', () => {
       global: {
         stubs: {
           Timeline: true,
+          RouterLink: {
+            props: ['to'],
+            template: '<a><slot /></a>'
+          }
+        }
+      }
+    })
+
+  // Attached to the document so keyboard events bubble to document-level shortcut handlers.
+  const mountAttachedComponent = () =>
+    mount(VideoExaminationAnnotation, {
+      attachTo: document.body,
+      global: {
+        stubs: {
+          Timeline: true,
+          AnnotationLabelSelector: true,
           RouterLink: {
             props: ['to'],
             template: '<a><slot /></a>'
@@ -678,6 +695,36 @@ describe('VideoExaminationAnnotation dropdown status display', () => {
     wrapper.unmount()
     for (const type of ['pointermove', 'pointerup', 'pointercancel', 'blur']) {
       expect(removeListener).toHaveBeenCalledWith(type, expect.any(Function))
+    }
+  })
+
+  it('lets keys the timeline height handle does not use reach document shortcuts', async () => {
+    videoLabelsFactory = () => [{ id: 1, name: 'outside', color: '#111111' }]
+    const wrapper = mountAttachedComponent()
+    await flushPromises()
+    await selectVideoFromDropdown(wrapper, 'ready-for-reporting.mp4')
+    const videoStore = useVideoStore()
+    await wrapper.find<HTMLSelectElement>('[data-cy="label-select"]').setValue('outside')
+    document.dispatchEvent(new KeyboardEvent('keydown', { key: '+', cancelable: true }))
+    await flushPromises()
+    expect(videoStore.draftSegment).not.toBeNull()
+
+    try {
+      const handle = wrapper.get('[role="separator"]')
+      const timeline = wrapper.getComponent({ name: 'Timeline' })
+      const heightBefore = timeline.props('height') as number
+      const arrow = new KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true, cancelable: true })
+      handle.element.dispatchEvent(arrow)
+      await flushPromises()
+      expect(timeline.props('height')).toBe(heightBefore + 56)
+      expect(videoStore.draftSegment).not.toBeNull()
+
+      handle.element.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }))
+      await flushPromises()
+
+      expect(videoStore.draftSegment).toBeNull()
+    } finally {
+      wrapper.unmount()
     }
   })
 
@@ -1905,5 +1952,66 @@ describe('VideoExaminationAnnotation dropdown status display', () => {
     expect(wrapper.find('[data-cy="start-label-button"]').exists()).toBe(true)
 
     wrapper.unmount()
+  })
+
+  const startOutsideDraft = async () => {
+    videoLabelsFactory = () => [
+      { id: 1, name: 'outside', color: '#111111' },
+      { id: 2, name: 'inside', color: '#222222' }
+    ]
+    const wrapper = mountAttachedComponent()
+    await flushPromises()
+    await selectVideoFromDropdown(wrapper, 'ready-for-reporting.mp4')
+    await wrapper.find<HTMLSelectElement>('[data-cy="label-select"]').setValue('outside')
+    document.dispatchEvent(new KeyboardEvent('keydown', { key: '+', cancelable: true }))
+    await flushPromises()
+    const videoStore = useVideoStore()
+    expect(videoStore.draftSegment).toMatchObject({ label: 'outside' })
+    return { wrapper, videoStore }
+  }
+  const catalogWithout = (studyCohortId: number) => ({
+    studyCohortId,
+    locked: true,
+    labels: [{ id: 2, name: 'inside', displayName: 'Inside', color: null }],
+    scopes: []
+  })
+
+  it('asks before discarding a draft whose label leaves the catalog and keeps it when declined', async () => {
+    const { wrapper, videoStore } = await startOutsideDraft()
+    const confirm = vi.spyOn(window, 'confirm').mockReturnValue(false)
+    try {
+      wrapper.findComponent(AnnotationLabelSelector).vm.$emit('catalog', catalogWithout(7))
+      await flushPromises()
+      expect(confirm).toHaveBeenCalledOnce()
+      expect(videoStore.draftSegment).toMatchObject({ label: 'outside' })
+      expect(wrapper.text()).not.toContain('nach Bestätigung verworfen')
+
+      confirm.mockReturnValue(true)
+      wrapper.findComponent(AnnotationLabelSelector).vm.$emit('catalog', catalogWithout(8))
+      await flushPromises()
+      expect(confirm).toHaveBeenCalledTimes(2)
+      expect(videoStore.draftSegment).toBeNull()
+      expect(wrapper.text()).toContain('nach Bestätigung verworfen')
+    } finally {
+      confirm.mockRestore()
+      wrapper.unmount()
+    }
+  })
+
+  it('does not ask twice when the label change was already confirmed for the same draft', async () => {
+    const { wrapper, videoStore } = await startOutsideDraft()
+    const confirm = vi.spyOn(window, 'confirm').mockReturnValue(true)
+    try {
+      const selector = wrapper.findComponent(AnnotationLabelSelector)
+      const beforeChange = selector.props('beforeChange') as () => boolean
+      expect(beforeChange()).toBe(true)
+      selector.vm.$emit('catalog', catalogWithout(7))
+      await flushPromises()
+      expect(confirm).toHaveBeenCalledOnce()
+      expect(videoStore.draftSegment).toBeNull()
+    } finally {
+      confirm.mockRestore()
+      wrapper.unmount()
+    }
   })
 })

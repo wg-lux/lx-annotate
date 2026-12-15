@@ -85,6 +85,22 @@ describe('AnonymizationMetricsComponent', () => {
     expect(wrapper.text()).toContain('2 h')
   })
 
+  it('shows missing workflow counts as missing instead of zero', async () => {
+    const data = buildStore().data
+    hoisted.storeRef.current = buildStore({
+      data: {
+        ...data,
+        workflow: { ...data.workflow, pendingValidation: null, validated: 0 }
+      }
+    })
+    const wrapper = mount(AnonymizationMetricsComponent)
+    await flushPromises()
+
+    const values = wrapper.findAll('.metric-summary-card .metric-value').map((node) => node.text())
+    expect(values[0]).toBe('-')
+    expect(values[1]).toBe('0')
+  })
+
   it('renders field quality rows', async () => {
     const wrapper = mount(AnonymizationMetricsComponent)
     await flushPromises()

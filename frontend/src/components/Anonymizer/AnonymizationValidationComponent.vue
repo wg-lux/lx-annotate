@@ -36,7 +36,6 @@
           v-else-if="!currentItem"
           class="alert alert-info"
           role="alert"
-          @loadstart="anonymizationStore.fetchNext()"
         >
           Alle Anonymisierungen wurden bearbeitet.
         </div>

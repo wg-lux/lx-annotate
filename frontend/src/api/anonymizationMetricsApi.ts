@@ -13,9 +13,9 @@ export interface AnonymizationMetricsFilters {
 }
 
 export interface AnonymizationWorkflowMetrics {
-  pendingValidation: number
-  validated: number
-  failedLost: number
+  pendingValidation: number | null
+  validated: number | null
+  failedLost: number | null
   medianTimeToValidationSeconds: number | null
   totalsByAnonymizationStatus: Record<string, number>
   totalsByValidationStatus: Record<string, number>
@@ -23,17 +23,17 @@ export interface AnonymizationWorkflowMetrics {
 
 export interface AnonymizationFieldQualityMetric {
   fieldName: string
-  support: number
+  support: number | null
   changedRate: number | null
   exactMatchRate: number | null
   meanSimilarity: number | null
-  missingAfterValidationCount: number
+  missingAfterValidationCount: number | null
 }
 
 export interface AnonymizationPhiRegionMetrics {
-  proposalCount: number
-  humanAnnotationCount: number
-  matchedCount: number
+  proposalCount: number | null
+  humanAnnotationCount: number | null
+  matchedCount: number | null
   precision: number | null
   recall: number | null
 }
@@ -102,11 +102,6 @@ function firstValue(record: Record<string, unknown>, keys: string[]): unknown {
   return undefined
 }
 
-function numberOrZero(value: unknown): number {
-  const parsed = Number(value)
-  return Number.isFinite(parsed) ? parsed : 0
-}
-
 function nullableNumber(value: unknown): number | null {
   if (value === null || value === undefined || value === '') {
     return null
@@ -141,8 +136,11 @@ function sanitizeKey(value: unknown): string {
 function sanitizeNumberRecord(value: unknown): Record<string, number> {
   const record = asRecord(value)
   return Object.entries(record).reduce<Record<string, number>>((acc, [key, count]) => {
-    const safeKey = sanitizeKey(key)
-    acc[safeKey] = numberOrZero(count)
+    // A status without a usable count is missing data, not a measured zero.
+    const parsed = nullableNumber(count)
+    if (parsed !== null) {
+      acc[sanitizeKey(key)] = parsed
+    }
     return acc
   }, {})
 }
@@ -162,11 +160,13 @@ function sanitizeFilters(value: unknown): AnonymizationMetricsFilters {
 function sanitizeWorkflow(value: unknown): AnonymizationWorkflowMetrics {
   const record = asRecord(value)
   return {
-    pendingValidation: numberOrZero(
+    pendingValidation: nullableNumber(
       firstValue(record, ['pendingValidation', 'pending_validation', 'pendingValidationCount'])
     ),
-    validated: numberOrZero(firstValue(record, ['validated', 'validatedCount', 'validated_count'])),
-    failedLost: numberOrZero(
+    validated: nullableNumber(
+      firstValue(record, ['validated', 'validatedCount', 'validated_count'])
+    ),
+    failedLost: nullableNumber(
       firstValue(record, ['failedLost', 'failed_lost', 'failedLostCount', 'failed_lost_count'])
     ),
     medianTimeToValidationSeconds: nullableNumber(
@@ -208,11 +208,11 @@ function sanitizeFieldQuality(value: unknown): AnonymizationFieldQualityMetric[]
     const record = asRecord(row)
     return {
       fieldName: sanitizeKey(firstValue(record, ['fieldName', 'field_name'])),
-      support: numberOrZero(firstValue(record, ['support', 'count'])),
+      support: nullableNumber(firstValue(record, ['support', 'count'])),
       changedRate: nullableNumber(firstValue(record, ['changedRate', 'changed_rate'])),
       exactMatchRate: nullableNumber(firstValue(record, ['exactMatchRate', 'exact_match_rate'])),
       meanSimilarity: nullableNumber(firstValue(record, ['meanSimilarity', 'mean_similarity'])),
-      missingAfterValidationCount: numberOrZero(
+      missingAfterValidationCount: nullableNumber(
         firstValue(record, ['missingAfterValidationCount', 'missing_after_validation_count'])
       )
     }
@@ -222,11 +222,11 @@ function sanitizeFieldQuality(value: unknown): AnonymizationFieldQualityMetric[]
 function sanitizePhiRegions(value: unknown): AnonymizationPhiRegionMetrics {
   const record = asRecord(value)
   return {
-    proposalCount: numberOrZero(firstValue(record, ['proposalCount', 'proposal_count'])),
-    humanAnnotationCount: numberOrZero(
+    proposalCount: nullableNumber(firstValue(record, ['proposalCount', 'proposal_count'])),
+    humanAnnotationCount: nullableNumber(
       firstValue(record, ['humanAnnotationCount', 'human_annotation_count'])
     ),
-    matchedCount: numberOrZero(firstValue(record, ['matchedCount', 'matched_count'])),
+    matchedCount: nullableNumber(firstValue(record, ['matchedCount', 'matched_count'])),
     precision: nullableNumber(firstValue(record, ['precision'])),
     recall: nullableNumber(firstValue(record, ['recall']))
   }

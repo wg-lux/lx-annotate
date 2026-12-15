@@ -433,21 +433,21 @@ const workflowCards = computed(() => [
   {
     key: 'pending-validation',
     label: 'Wartet auf Validierung',
-    value: formatInteger(workflow.value?.pendingValidation ?? 0),
+    value: formatInteger(workflow.value?.pendingValidation),
     icon: 'ni ni-time-alarm',
     iconClass: 'metric-icon-warning'
   },
   {
     key: 'validated',
     label: 'Validiert',
-    value: formatInteger(workflow.value?.validated ?? 0),
+    value: formatInteger(workflow.value?.validated),
     icon: 'ni ni-check-bold',
     iconClass: 'metric-icon-success'
   },
   {
     key: 'failed-lost',
     label: 'Fehler / LOST',
-    value: formatInteger(workflow.value?.failedLost ?? 0),
+    value: formatInteger(workflow.value?.failedLost),
     icon: 'ni ni-fat-remove',
     iconClass: 'metric-icon-danger'
   },
@@ -467,8 +467,8 @@ const validationStatusRows = computed(() =>
   statusRows(workflow.value?.totalsByValidationStatus ?? {})
 )
 
-function phiCountCard(key: string, label: string, value: number | undefined) {
-  return { key, label, value: formatInteger(value ?? 0), help: '' }
+function phiCountCard(key: string, label: string, value: number | null | undefined) {
+  return { key, label, value: formatInteger(value), help: value == null ? 'Keine Daten' : '' }
 }
 
 function phiRateCard(
@@ -521,7 +521,10 @@ function statusRows(record: Record<string, number>): StatusRow[] {
     .sort((a, b) => b.count - a.count || a.label.localeCompare(b.label))
 }
 
-function formatInteger(value: number): string {
+function formatInteger(value: number | null | undefined): string {
+  if (value === null || value === undefined) {
+    return '-'
+  }
   return new Intl.NumberFormat('de-DE', { maximumFractionDigits: 0 }).format(value)
 }
 

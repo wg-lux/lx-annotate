@@ -1122,7 +1122,6 @@ const startTimelineResize = (event: PointerEvent): void => {
 }
 
 const handleTimelineResizeKey = (event: KeyboardEvent): void => {
-  event.stopPropagation()
   switch (event.key) {
     case 'ArrowUp':
       setTimelineHeight(timelinePanelHeight.value - 56)
@@ -1137,8 +1136,10 @@ const handleTimelineResizeKey = (event: KeyboardEvent): void => {
       setTimelineHeight(MAX_TIMELINE_HEIGHT)
       break
     default:
+      // Unhandled keys (Escape, undo, Delete, …) must reach document-level shortcuts.
       return
   }
+  event.stopPropagation()
   event.preventDefault()
 }
 
@@ -1208,17 +1209,34 @@ const videoStore = useVideoStore()
 const { catalog: labelCatalog, scope: labelScope, studyCohortId, presentLabels, applyCatalog } = useAnnotationLabels()
 const labelContextBlocked = ref(false)
 const getTranslationForLabel = (name: string): string => videoStore.getTranslationForLabel(name)
+// The draft whose discard the user already confirmed for the pending label change.
+// A draft started after that confirmation must be confirmed separately.
+let draftDiscardConfirmedFor: typeof videoStore.draftSegment = null
 function confirmLabelContextChange(): boolean {
-  return !videoStore.draftSegment || window.confirm('Label-Auswahl ändern? Eine nicht mehr zulässige Markierung wird verworfen; gespeicherte Segmente bleiben erhalten.')
+  const draft = videoStore.draftSegment
+  if (!draft) return true
+  const confirmed = window.confirm('Label-Auswahl ändern? Eine nicht mehr zulässige Markierung wird verworfen; gespeicherte Segmente bleiben erhalten.')
+  draftDiscardConfirmedFor = confirmed ? draft : null
+  return confirmed
 }
 function applyLabelCatalog(catalog: AnnotationLabelCatalog | null): void {
+  const confirmedDraft = draftDiscardConfirmedFor
+  draftDiscardConfirmedFor = null
   applyCatalog(catalog)
   videoStore.setAnnotationLabelCatalog(catalog)
   if (catalog === null) return
   const allowed = new Set(catalog.labels.map((label) => label.name))
-  if (videoStore.draftSegment && !allowed.has(videoStore.draftSegment.label)) {
-    videoStore.cancelDraft()
-    showSuccessMessage('Die nicht mehr zulässige Label-Markierung wurde nach Bestätigung verworfen.')
+  const draft = videoStore.draftSegment
+  if (draft && !allowed.has(draft.label)) {
+    const discard = confirmedDraft === draft || window.confirm(
+      `Die laufende Markierung „${getTranslationForLabel(draft.label)}“ ist in der neuen Label-Auswahl nicht zulässig. Markierung verwerfen? Gespeicherte Segmente bleiben erhalten.`
+    )
+    if (discard) {
+      videoStore.cancelDraft()
+      showSuccessMessage('Die nicht mehr zulässige Label-Markierung wurde nach Bestätigung verworfen.')
+    } else {
+      showErrorMessage('Die laufende Markierung verwendet ein Label, das in der aktuellen Label-Auswahl nicht zulässig ist. Bitte verwerfen oder die vorherige Label-Auswahl wiederherstellen.')
+    }
   }
   if (!allowed.has(selectedLabelType.value)) selectedLabelType.value = catalog.labels[0]?.name ?? ''
 }

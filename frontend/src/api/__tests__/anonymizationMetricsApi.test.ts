@@ -125,6 +125,30 @@ describe('anonymizationMetricsApi', () => {
     expect(result.fieldQuality[0]).not.toHaveProperty('rawText')
   })
 
+  it('keeps missing, null and empty counts distinguishable from a measured zero', () => {
+    const result = sanitizeAnonymizationMetricsResponse({
+      workflow: {
+        pending_validation: null,
+        validated: '',
+        failed_lost: 0,
+        totals_by_anonymization_status: { validated: null, failed: 0 }
+      },
+      field_quality: [{ field_name: 'patient_first_name', support: '' }],
+      phi_regions: { proposal_count: null, matched_count: 0 }
+    })
+
+    expect(result.workflow.pendingValidation).toBeNull()
+    expect(result.workflow.validated).toBeNull()
+    expect(result.workflow.failedLost).toBe(0)
+    expect(result.workflow.totalsByAnonymizationStatus).toEqual({ failed: 0 })
+    expect(result.workflow.totalsByValidationStatus).toEqual({})
+    expect(result.fieldQuality[0]?.support).toBeNull()
+    expect(result.fieldQuality[0]?.missingAfterValidationCount).toBeNull()
+    expect(result.phiRegions.proposalCount).toBeNull()
+    expect(result.phiRegions.humanAnnotationCount).toBeNull()
+    expect(result.phiRegions.matchedCount).toBe(0)
+  })
+
   it('does not stringify malformed object values into metric identifiers or schema versions', () => {
     const result = sanitizeAnonymizationMetricsResponse({
       schema_version: { unexpected: true },
