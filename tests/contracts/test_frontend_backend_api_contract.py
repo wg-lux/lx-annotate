@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import ast
 import json
 import re
 import subprocess
@@ -9,18 +10,22 @@ from urllib.parse import urlsplit
 import pytest
 from django.test import Client, override_settings
 from django.urls import Resolver404, resolve
+from drf_spectacular.generators import EndpointEnumerator
 from endoreg_db.serializers.report.patient_examination_report import (
     SegmentFrameSelectorResponseSchema,
 )
 from endoreg_db.serializers.video.video_processing_history import (
     VideoProcessingHistorySerializer,
 )
+from endoreg_db.utils.rust_backend import native_state_vocabularies
 from lx_dtypes.models.contracts.patient_examination_report import (
     PatientExaminationReportMakeReportPayload,
     PatientExaminationReportSubmissionPayload,
     SegmentFrameSelectorPatchPayload,
 )
 from pydantic import BaseModel
+
+from lx_annotate.views.anonymization_overview import lifecycle_upload_job_cancel
 
 ROOT = Path(__file__).resolve().parents[2]
 ENDPOINTS_SOURCE = ROOT / "frontend/src/types/api/endpoints.ts"
@@ -101,6 +106,32 @@ def _resolve_endoreg_path(relative_path: str) -> None:
     pytest.fail(f"Frontend endpoint does not resolve: {', '.join(failures)}")
 
 
+@pytest.mark.parametrize(
+    ("typescript_name", "native_name"),
+    [
+        ("privacy", "clinical_privacy"),
+        ("annotation", "clinical_annotation"),
+        ("release", "clinical_release"),
+        ("allowedEvents", "clinical_event"),
+    ],
+)
+def test_media_workflow_client_accepts_exactly_the_native_vocabulary(
+    typescript_name: str,
+    native_name: str,
+) -> None:
+    source = (ROOT / "frontend/src/api/mediaWorkflowTokens.ts").read_text(
+        encoding="utf-8"
+    )
+    declaration = re.search(
+        rf"^\s*{typescript_name}:\s*(\[[^\]]*\])", source, re.MULTILINE
+    )
+    assert declaration is not None, (
+        f"Missing workflow parser vocabulary {typescript_name}"
+    )
+    tokens = ast.literal_eval(declaration.group(1))
+    assert sorted(tokens) == sorted(native_state_vocabularies()[native_name])
+
+
 def _typescript_object_fields(source: Path, type_name: str) -> set[str]:
     text = source.read_text(encoding="utf-8")
     match = re.search(
@@ -159,6 +190,41 @@ def test_every_registered_endoreg_frontend_endpoint_resolves() -> None:
         _resolve_endoreg_path(row["path"])
 
 
+def _ninja_methods(client: Client, path: str) -> set[str]:
+    response = client.options(path, secure=True)
+    assert response.status_code == 405, path
+    return set(response.headers["Allow"].split(", "))
+
+
+@pytest.mark.parametrize("api", ["endoreg-api", "dtypes-api"])
+@override_settings(ALLOWED_HOSTS=["testserver"])
+def test_documented_routes_reach_mounted_views(api: str) -> None:
+    schema = json.loads((ROOT / "frontend/openapi" / f"{api}.json").read_text())
+    enumerator = EndpointEnumerator()
+    client = Client()
+    for template, operations in schema["paths"].items():
+        for method, operation in operations.items():
+            path = template
+            for param in operation.get("parameters", []):
+                if param["in"] == "path":
+                    value = (
+                        UUID_SAMPLE if param["schema"].get("format") == "uuid" else "1"
+                    )
+                    path = path.replace("{" + param["name"] + "}", value)
+            callback = resolve(path).func
+            if callback is lifecycle_upload_job_cancel:
+                # The local permission wrapper delegates to the shared DRF view.
+                callback = resolve(
+                    path.removeprefix("/endoreg-api"), urlconf="endoreg_db.urls"
+                ).func
+            allowed = (
+                enumerator.get_allowed_methods(callback)
+                if hasattr(callback, "cls")
+                else _ninja_methods(client, path)
+            )
+            assert method.upper() in allowed, template
+
+
 def test_catalog_examination_calls_use_only_the_dtypes_api() -> None:
     editor_source = REPORT_EDITOR_SOURCE.read_text(encoding="utf-8")
     assert (
@@ -188,9 +254,7 @@ def test_reporting_methods_and_trailing_slashes_match_ninja_routes() -> None:
         "/endoreg-api/patient-examination-reports/1": {"GET", "DELETE"},
     }
     for path, methods in expected_methods.items():
-        response = client.options(path, secure=True)
-        assert response.status_code == 405
-        assert set(response.headers["Allow"].split(", ")) == methods
+        assert _ninja_methods(client, path) == methods
         with pytest.raises(Resolver404):
             resolve(f"{path}/")
 

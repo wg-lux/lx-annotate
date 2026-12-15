@@ -50,6 +50,7 @@ export const endpoints = {
     patientExaminationCreate: 'patient-examinations/create/',
     patientExaminationDetail: (id: Id) => `patient-examinations/${pathId(id)}/`,
     patientExaminationDraft: (id: Id) => `patient-examinations/${pathId(id)}/draft/`,
+    patientExaminationFhir: (id: Id) => `patient-examinations/${pathId(id)}/fhir/`,
     patientExaminationList: 'patient-examinations/list/'
   },
 
@@ -58,6 +59,8 @@ export const endpoints = {
     patientExaminationReportById: (id: Id) => `patient-examination-reports/${pathId(id)}`,
     patientExaminationReportsByPatientExamination: (patientExaminationId: Id) =>
       `patient-examination-reports/?patient_examination_id=${pathId(patientExaminationId)}`,
+    reportSourceDocuments: (patientExaminationId: Id) =>
+      `patient-examination-reports/source-documents?patient_examination_id=${pathId(patientExaminationId)}`,
     saveReportSubmission: 'patient-examination-reports/save-submission',
     makeReport: 'patient-examination-reports/make-report',
     segmentFrameSelectorBase: 'patient-examination-reports/segment-frame-selector',
@@ -79,6 +82,7 @@ export const endpoints = {
   },
 
   study: {
+    vocabulary: 'media/studies/vocabulary/',
     cohortPreview: 'media/studies/cohort-preview/',
     caseExportOptions: 'media/studies/case-export/options/',
     caseExportXlsx: 'media/studies/case-export.xlsx'
@@ -110,6 +114,7 @@ export const endpoints = {
   },
 
   administration: {
+    auditIntegrity: 'audit-ledger/integrity/',
     monitoring: 'administration/monitoring/',
     overview: 'administration/overview/',
     storageActions: 'administration/storage-balancing/actions/',
@@ -133,7 +138,6 @@ export const endpoints = {
     cancelUploadJob: (jobId: UUID) => `anonymization/upload-jobs/${pathId(jobId)}/cancel/`,
     retryUploadJob: (jobId: UUID) => `anonymization/upload-jobs/${jobId}/retry/`,
     dismissUploadJob: (jobId: UUID) => `anonymization/upload-jobs/${jobId}/dismiss/`,
-    documentTypesDropdown: 'anonymization/document-types/dropdown/',
     current: (fileId: Id) => `anonymization/${pathId(fileId)}/current/`,
     start: (fileId: Id) => `anonymization/${pathId(fileId)}/start/`,
     status: (fileId: Id) => `anonymization/${pathId(fileId)}/status/`,
@@ -154,6 +158,18 @@ export const endpoints = {
   mediaWorkflow: {
     video: (id: Id) => `media/videos/${pathId(id)}/workflow/`,
     report: (id: Id) => `media/pdfs/${pathId(id)}/workflow/`
+  },
+
+  mediaRecovery: {
+    runs: 'media/recovery/runs/',
+    run: (id: UUID) => `media/recovery/runs/${pathId(id)}/`,
+    decisions: (id: UUID) => `media/recovery/runs/${pathId(id)}/decisions/`,
+    apply: (id: UUID) => `media/recovery/runs/${pathId(id)}/apply/`,
+    cancel: (id: UUID) => `media/recovery/runs/${pathId(id)}/cancel/`,
+    displayLabel: (videoId: Id) => `media/videos/${pathId(videoId)}/recovery-display-label/`,
+    dismissNotice: (videoId: Id) => `media/videos/${pathId(videoId)}/recovery-notice/dismiss/`,
+    quarantine: 'media/storage/quarantine/',
+    purgeQuarantine: 'media/storage/quarantine/purge/'
   },
 
   media: {

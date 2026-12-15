@@ -75,6 +75,342 @@
         "title": "BuildReportTemplatePackageRequest",
         "type": "object"
       },
+      "ClassificationValidatorExecutionDataDict": {
+        "description": "Result of evaluating one :class:`ClassificationValidator`.\n\n``hint`` describes the expected value shape so a UI can prompt for it.",
+        "properties": {
+          "classification": {
+            "title": "Classification",
+            "type": "string"
+          },
+          "display_names": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "title": "Display Names",
+            "type": "object"
+          },
+          "finding": {
+            "title": "Finding",
+            "type": "string"
+          },
+          "hint": {
+            "$ref": "#/components/schemas/ClassificationValidatorHintDataDict"
+          },
+          "issues": {
+            "items": {
+              "$ref": "#/components/schemas/RuntimeValidationIssueDataDict"
+            },
+            "title": "Issues",
+            "type": "array"
+          },
+          "matched_occurrences": {
+            "title": "Matched Occurrences",
+            "type": "integer"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "ok": {
+            "title": "Ok",
+            "type": "boolean"
+          },
+          "operator": {
+            "title": "Operator",
+            "type": "string"
+          },
+          "precedence": {
+            "enum": [
+              "required",
+              "optional"
+            ],
+            "title": "Precedence",
+            "type": "string"
+          },
+          "triggered_occurrences": {
+            "title": "Triggered Occurrences",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "name",
+          "ok",
+          "operator",
+          "finding",
+          "classification",
+          "precedence",
+          "matched_occurrences",
+          "triggered_occurrences",
+          "hint",
+          "issues"
+        ],
+        "title": "ClassificationValidatorExecutionDataDict",
+        "type": "object"
+      },
+      "ClassificationValidatorHintDataDict": {
+        "properties": {
+          "allows_multiple": {
+            "title": "Allows Multiple",
+            "type": "boolean"
+          },
+          "choice_names": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Choice Names",
+            "type": "array"
+          },
+          "classification_name": {
+            "title": "Classification Name",
+            "type": "string"
+          },
+          "data_type_hint": {
+            "enum": [
+              "binary",
+              "non_categorical",
+              "ordered",
+              "unknown"
+            ],
+            "title": "Data Type Hint",
+            "type": "string"
+          },
+          "descriptor_free_choice_names": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Descriptor Free Choice Names",
+            "type": "array"
+          },
+          "descriptor_types": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Descriptor Types",
+            "type": "array"
+          },
+          "precedence": {
+            "enum": [
+              "required",
+              "optional"
+            ],
+            "title": "Precedence",
+            "type": "string"
+          }
+        },
+        "required": [
+          "classification_name",
+          "precedence",
+          "data_type_hint"
+        ],
+        "title": "ClassificationValidatorHintDataDict",
+        "type": "object"
+      },
+      "Coding": {
+        "additionalProperties": false,
+        "properties": {
+          "code": {
+            "$ref": "#/components/schemas/Key"
+          },
+          "system": {
+            "$ref": "#/components/schemas/System"
+          },
+          "version": {
+            "$ref": "#/components/schemas/Key"
+          }
+        },
+        "required": [
+          "system",
+          "version",
+          "code"
+        ],
+        "title": "Coding",
+        "type": "object"
+      },
+      "EvidenceNode": {
+        "additionalProperties": false,
+        "properties": {
+          "attributes": {
+            "additionalProperties": {
+              "anyOf": [
+                {
+                  "$ref": "#/components/schemas/Coding"
+                },
+                {
+                  "$ref": "#/components/schemas/Quantity"
+                }
+              ]
+            },
+            "propertyNames": {
+              "$ref": "#/components/schemas/Key"
+            },
+            "title": "Attributes",
+            "type": "object"
+          },
+          "external_ids": {
+            "additionalProperties": {
+              "$ref": "#/components/schemas/Key"
+            },
+            "propertyNames": {
+              "$ref": "#/components/schemas/System"
+            },
+            "title": "External Ids",
+            "type": "object"
+          },
+          "id": {
+            "$ref": "#/components/schemas/Key"
+          },
+          "kind": {
+            "$ref": "#/components/schemas/Key"
+          },
+          "parent": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Key"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "id",
+          "kind"
+        ],
+        "title": "EvidenceNode",
+        "type": "object"
+      },
+      "ExaminationValidatorDependencyStatusDataDict": {
+        "description": "Pass/fail status of one validator referenced by an examination validator.",
+        "properties": {
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "ok": {
+            "title": "Ok",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "name",
+          "ok"
+        ],
+        "title": "ExaminationValidatorDependencyStatusDataDict",
+        "type": "object"
+      },
+      "ExaminationValidatorExecutionDataDict": {
+        "description": "Result of evaluating one :class:`ExaminationValidator` and its dependencies.",
+        "properties": {
+          "display_names": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "title": "Display Names",
+            "type": "object"
+          },
+          "examination_validator_status": {
+            "items": {
+              "$ref": "#/components/schemas/ExaminationValidatorDependencyStatusDataDict"
+            },
+            "title": "Examination Validator Status",
+            "type": "array"
+          },
+          "finding_validator_status": {
+            "items": {
+              "$ref": "#/components/schemas/ExaminationValidatorDependencyStatusDataDict"
+            },
+            "title": "Finding Validator Status",
+            "type": "array"
+          },
+          "issues": {
+            "items": {
+              "$ref": "#/components/schemas/RuntimeValidationIssueDataDict"
+            },
+            "title": "Issues",
+            "type": "array"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "ok": {
+            "title": "Ok",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "name",
+          "ok",
+          "finding_validator_status",
+          "examination_validator_status",
+          "issues"
+        ],
+        "title": "ExaminationValidatorExecutionDataDict",
+        "type": "object"
+      },
+      "FindingsValidatorExecutionDataDict": {
+        "description": "Result of evaluating one :class:`FindingsValidator`.\n\n``matched_occurrences`` counts reported occurrences of the finding, and\n``triggered_occurrences`` counts those whose condition applied.",
+        "properties": {
+          "display_names": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "title": "Display Names",
+            "type": "object"
+          },
+          "finding": {
+            "title": "Finding",
+            "type": "string"
+          },
+          "issues": {
+            "items": {
+              "$ref": "#/components/schemas/RuntimeValidationIssueDataDict"
+            },
+            "title": "Issues",
+            "type": "array"
+          },
+          "matched_occurrences": {
+            "title": "Matched Occurrences",
+            "type": "integer"
+          },
+          "missing_required_classifications": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Missing Required Classifications",
+            "type": "array"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "ok": {
+            "title": "Ok",
+            "type": "boolean"
+          },
+          "operator": {
+            "title": "Operator",
+            "type": "string"
+          },
+          "triggered_occurrences": {
+            "title": "Triggered Occurrences",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "name",
+          "ok",
+          "operator",
+          "finding",
+          "matched_occurrences",
+          "triggered_occurrences",
+          "missing_required_classifications",
+          "issues"
+        ],
+        "title": "FindingsValidatorExecutionDataDict",
+        "type": "object"
+      },
       "ImportTerminologyBundleResponse": {
         "additionalProperties": false,
         "properties": {
@@ -105,6 +441,108 @@
         ],
         "title": "ImportTerminologyBundleResponse",
         "type": "object"
+      },
+      "InterventionValidatorExecutionDataDict": {
+        "description": "Result of evaluating one :class:`InterventionValidator`.",
+        "properties": {
+          "display_names": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "title": "Display Names",
+            "type": "object"
+          },
+          "finding": {
+            "title": "Finding",
+            "type": "string"
+          },
+          "hint": {
+            "$ref": "#/components/schemas/InterventionValidatorHintDataDict"
+          },
+          "intervention": {
+            "title": "Intervention",
+            "type": "string"
+          },
+          "issues": {
+            "items": {
+              "$ref": "#/components/schemas/RuntimeValidationIssueDataDict"
+            },
+            "title": "Issues",
+            "type": "array"
+          },
+          "matched_occurrences": {
+            "title": "Matched Occurrences",
+            "type": "integer"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "ok": {
+            "title": "Ok",
+            "type": "boolean"
+          },
+          "operator": {
+            "title": "Operator",
+            "type": "string"
+          },
+          "precedence": {
+            "enum": [
+              "required",
+              "optional"
+            ],
+            "title": "Precedence",
+            "type": "string"
+          },
+          "triggered_occurrences": {
+            "title": "Triggered Occurrences",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "name",
+          "ok",
+          "operator",
+          "finding",
+          "intervention",
+          "precedence",
+          "matched_occurrences",
+          "triggered_occurrences",
+          "hint",
+          "issues"
+        ],
+        "title": "InterventionValidatorExecutionDataDict",
+        "type": "object"
+      },
+      "InterventionValidatorHintDataDict": {
+        "properties": {
+          "intervention_name": {
+            "title": "Intervention Name",
+            "type": "string"
+          },
+          "intervention_types": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Intervention Types",
+            "type": "array"
+          },
+          "precedence": {
+            "enum": [
+              "required",
+              "optional"
+            ],
+            "title": "Precedence",
+            "type": "string"
+          }
+        },
+        "title": "InterventionValidatorHintDataDict",
+        "type": "object"
+      },
+      "Key": {
+        "minLength": 1,
+        "pattern": "^\\S+(?: \\S+)*$",
+        "type": "string"
       },
       "PExamination": {
         "additionalProperties": false,
@@ -194,6 +632,24 @@
             },
             "title": "Patient Indications",
             "type": "array"
+          },
+          "patient_interventions": {
+            "items": {
+              "minLength": 1,
+              "type": "string"
+            },
+            "title": "Patient Interventions",
+            "type": "array"
+          },
+          "process_evidence": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ProcessEvidence"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "source_file": {
             "anyOf": [
@@ -959,6 +1415,17 @@
         "title": "PIndicationClassificationDescriptor",
         "type": "object"
       },
+      "PackageKind": {
+        "description": "The exact set of package kinds of the shared package contract v1.",
+        "enum": [
+          "terminology",
+          "report_templates",
+          "study",
+          "application_data"
+        ],
+        "title": "PackageKind",
+        "type": "string"
+      },
       "PatientFindingClassificationInput": {
         "properties": {
           "choice": {
@@ -1072,6 +1539,297 @@
           }
         },
         "title": "PatientFindingUpdateRequest",
+        "type": "object"
+      },
+      "ProcessEvidence": {
+        "additionalProperties": false,
+        "properties": {
+          "nodes": {
+            "items": {
+              "$ref": "#/components/schemas/EvidenceNode"
+            },
+            "minItems": 1,
+            "title": "Nodes",
+            "type": "array"
+          },
+          "profile": {
+            "$ref": "#/components/schemas/System"
+          },
+          "schema_version": {
+            "const": "process_evidence_v1",
+            "title": "Schema Version",
+            "type": "string"
+          },
+          "version": {
+            "$ref": "#/components/schemas/Key"
+          }
+        },
+        "required": [
+          "schema_version",
+          "profile",
+          "version",
+          "nodes"
+        ],
+        "title": "ProcessEvidence",
+        "type": "object"
+      },
+      "Quantity": {
+        "additionalProperties": false,
+        "properties": {
+          "measurement_type": {
+            "$ref": "#/components/schemas/Key"
+          },
+          "reference_high": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reference High"
+          },
+          "reference_low": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reference Low"
+          },
+          "unit": {
+            "$ref": "#/components/schemas/Coding"
+          },
+          "value": {
+            "title": "Value",
+            "type": "number"
+          }
+        },
+        "required": [
+          "measurement_type",
+          "value",
+          "unit"
+        ],
+        "title": "Quantity",
+        "type": "object"
+      },
+      "ReportConceptApplicability": {
+        "additionalProperties": false,
+        "description": "Whether a concept applies to a report, and why.\n\nA ``conditional`` status must name the ``rule`` that decides it, and a\n``not_applicable`` status must give a ``reason``.",
+        "properties": {
+          "reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reason"
+          },
+          "rule": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Rule"
+          },
+          "status": {
+            "enum": [
+              "required",
+              "conditional",
+              "not_applicable",
+              "unknown"
+            ],
+            "title": "Status",
+            "type": "string"
+          }
+        },
+        "required": [
+          "status"
+        ],
+        "title": "ReportConceptApplicability",
+        "type": "object"
+      },
+      "ReportConceptCoverage": {
+        "additionalProperties": false,
+        "description": "Versioned, reproducible technical coverage for one report template.",
+        "properties": {
+          "concepts": {
+            "default": [],
+            "items": {
+              "$ref": "#/components/schemas/ReportConceptCoverageItem"
+            },
+            "title": "Concepts",
+            "type": "array"
+          },
+          "contract_version": {
+            "const": "report_concept_coverage_v1",
+            "default": "report_concept_coverage_v1",
+            "title": "Contract Version",
+            "type": "string"
+          },
+          "identity": {
+            "$ref": "#/components/schemas/ReportConceptCoverageIdentity"
+          },
+          "provenance": {
+            "$ref": "#/components/schemas/ReportConceptCoverageProvenance"
+          }
+        },
+        "required": [
+          "identity",
+          "provenance"
+        ],
+        "title": "ReportConceptCoverage",
+        "type": "object"
+      },
+      "ReportConceptCoverageIdentity": {
+        "additionalProperties": false,
+        "description": "Immutable identity of the module and template that produced coverage.",
+        "properties": {
+          "module_digest": {
+            "pattern": "^[0-9a-f]{64}$",
+            "title": "Module Digest",
+            "type": "string"
+          },
+          "module_name": {
+            "minLength": 1,
+            "title": "Module Name",
+            "type": "string"
+          },
+          "module_version": {
+            "minLength": 1,
+            "title": "Module Version",
+            "type": "string"
+          },
+          "template_digest": {
+            "pattern": "^[0-9a-f]{64}$",
+            "title": "Template Digest",
+            "type": "string"
+          },
+          "template_name": {
+            "minLength": 1,
+            "title": "Template Name",
+            "type": "string"
+          },
+          "template_version": {
+            "minLength": 1,
+            "title": "Template Version",
+            "type": "string"
+          }
+        },
+        "required": [
+          "module_name",
+          "module_version",
+          "module_digest",
+          "template_name",
+          "template_version",
+          "template_digest"
+        ],
+        "title": "ReportConceptCoverageIdentity",
+        "type": "object"
+      },
+      "ReportConceptCoverageItem": {
+        "additionalProperties": false,
+        "description": "Coverage status of one concept within a report template.\n\nAttributes:\n    concept_id: Stable lowercase identifier of the concept.\n    label: Human-readable concept label.\n    applicability: Whether the concept applies to the report.\n    validation_status: Whether captured data satisfies the concept.\n    evidence_path: Primary path to the data that provides evidence.\n    evidence_paths: Additional evidence paths, if any.\n    guideline_citations: Guideline sections that require the concept.",
+        "properties": {
+          "applicability": {
+            "$ref": "#/components/schemas/ReportConceptApplicability"
+          },
+          "concept_id": {
+            "pattern": "^[a-z][a-z0-9_.:-]*$",
+            "title": "Concept Id",
+            "type": "string"
+          },
+          "evidence_path": {
+            "items": {
+              "type": "string"
+            },
+            "minItems": 1,
+            "title": "Evidence Path",
+            "type": "array"
+          },
+          "evidence_paths": {
+            "default": [],
+            "items": {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            "title": "Evidence Paths",
+            "type": "array"
+          },
+          "guideline_citations": {
+            "default": [],
+            "items": {
+              "type": "string"
+            },
+            "title": "Guideline Citations",
+            "type": "array"
+          },
+          "label": {
+            "minLength": 1,
+            "title": "Label",
+            "type": "string"
+          },
+          "validation_status": {
+            "enum": [
+              "present",
+              "missing",
+              "invalid",
+              "unknown",
+              "undetermined"
+            ],
+            "title": "Validation Status",
+            "type": "string"
+          }
+        },
+        "required": [
+          "concept_id",
+          "label",
+          "applicability",
+          "validation_status",
+          "evidence_path"
+        ],
+        "title": "ReportConceptCoverageItem",
+        "type": "object"
+      },
+      "ReportConceptCoverageProvenance": {
+        "additionalProperties": false,
+        "description": "Tool and evidence that produced a coverage result.\n\nAttributes:\n    resolver: Name of the component that computed the coverage.\n    resolver_version: Version of that component.\n    evidence_digest: SHA-256 hex digest of the evidence that was evaluated.",
+        "properties": {
+          "evidence_digest": {
+            "pattern": "^[0-9a-f]{64}$",
+            "title": "Evidence Digest",
+            "type": "string"
+          },
+          "resolver": {
+            "minLength": 1,
+            "title": "Resolver",
+            "type": "string"
+          },
+          "resolver_version": {
+            "minLength": 1,
+            "title": "Resolver Version",
+            "type": "string"
+          }
+        },
+        "required": [
+          "resolver",
+          "resolver_version",
+          "evidence_digest"
+        ],
+        "title": "ReportConceptCoverageProvenance",
         "type": "object"
       },
       "ReportTemplateBuilderClassification": {
@@ -1343,6 +2101,32 @@
             "title": "Module Name",
             "type": "string"
           },
+          "package_kind": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/PackageKind"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "package_kind_source": {
+            "anyOf": [
+              {
+                "enum": [
+                  "declared",
+                  "catalog",
+                  "migrated"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Package Kind Source"
+          },
           "templates": {
             "items": {
               "$ref": "#/components/schemas/ReportTemplateCatalogTemplate"
@@ -1436,6 +2220,149 @@
           "examination"
         ],
         "title": "ReportTemplateCatalogTemplate",
+        "type": "object"
+      },
+      "ReportTemplateRuntimeValidationResponseDataDict": {
+        "description": "Validator results with the resolved knowledge base and concept coverage.\n\nReturned by the ``validate`` and ``validate-from-ledger`` report-template\nroutes. ``knowledge_base_module`` and ``knowledge_base_version`` identify\nthe knowledge base that evaluated the examination. ``concept_coverage``\nis serialized in JSON mode.",
+        "properties": {
+          "classification_validators": {
+            "items": {
+              "$ref": "#/components/schemas/ClassificationValidatorExecutionDataDict"
+            },
+            "title": "Classification Validators",
+            "type": "array"
+          },
+          "concept_coverage": {
+            "$ref": "#/components/schemas/ReportConceptCoverage"
+          },
+          "display_names": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "title": "Display Names",
+            "type": "object"
+          },
+          "evaluated_findings_count": {
+            "title": "Evaluated Findings Count",
+            "type": "integer"
+          },
+          "examination_validators": {
+            "items": {
+              "$ref": "#/components/schemas/ExaminationValidatorExecutionDataDict"
+            },
+            "title": "Examination Validators",
+            "type": "array"
+          },
+          "findings_validators": {
+            "items": {
+              "$ref": "#/components/schemas/FindingsValidatorExecutionDataDict"
+            },
+            "title": "Findings Validators",
+            "type": "array"
+          },
+          "intervention_validators": {
+            "items": {
+              "$ref": "#/components/schemas/InterventionValidatorExecutionDataDict"
+            },
+            "title": "Intervention Validators",
+            "type": "array"
+          },
+          "issues": {
+            "items": {
+              "$ref": "#/components/schemas/RuntimeValidationIssueDataDict"
+            },
+            "title": "Issues",
+            "type": "array"
+          },
+          "knowledge_base_module": {
+            "title": "Knowledge Base Module",
+            "type": "string"
+          },
+          "knowledge_base_version": {
+            "title": "Knowledge Base Version",
+            "type": "string"
+          },
+          "ok": {
+            "title": "Ok",
+            "type": "boolean"
+          },
+          "template_name": {
+            "title": "Template Name",
+            "type": "string"
+          },
+          "unit_validators": {
+            "items": {
+              "$ref": "#/components/schemas/UnitValidatorExecutionDataDict"
+            },
+            "title": "Unit Validators",
+            "type": "array"
+          }
+        },
+        "required": [
+          "template_name",
+          "ok",
+          "evaluated_findings_count",
+          "classification_validators",
+          "intervention_validators",
+          "findings_validators",
+          "examination_validators",
+          "unit_validators",
+          "issues",
+          "knowledge_base_module",
+          "knowledge_base_version",
+          "concept_coverage"
+        ],
+        "title": "ReportTemplateRuntimeValidationResponseDataDict",
+        "type": "object"
+      },
+      "RuntimeValidationIssueDataDict": {
+        "description": "Issue reported by a validator during runtime evaluation.\n\n``level`` is ``\"error\"`` for violated rules and ``\"warning\"`` when the\ndata needed to evaluate a condition is missing.",
+        "properties": {
+          "code": {
+            "title": "Code",
+            "type": "string"
+          },
+          "details": {
+            "$ref": "#/components/schemas/ValidationIssueDetails"
+          },
+          "level": {
+            "enum": [
+              "error",
+              "warning"
+            ],
+            "title": "Level",
+            "type": "string"
+          },
+          "message": {
+            "title": "Message",
+            "type": "string"
+          },
+          "validator_kind": {
+            "enum": [
+              "classification_validator",
+              "intervention_validator",
+              "findings_validator",
+              "examination_validator",
+              "template",
+              "unit_validator"
+            ],
+            "title": "Validator Kind",
+            "type": "string"
+          },
+          "validator_name": {
+            "title": "Validator Name",
+            "type": "string"
+          }
+        },
+        "required": [
+          "code",
+          "level",
+          "message",
+          "validator_name",
+          "validator_kind",
+          "details"
+        ],
+        "title": "RuntimeValidationIssueDataDict",
         "type": "object"
       },
       "SaveReportTemplateRequest": {
@@ -1545,6 +2472,10 @@
         "title": "SelectTerminologyBundleResponse",
         "type": "object"
       },
+      "System": {
+        "pattern": "^[a-zA-Z][a-zA-Z0-9+.\\-]*:\\S+$",
+        "type": "string"
+      },
       "TerminologyBundleListResponse": {
         "additionalProperties": false,
         "properties": {
@@ -1601,6 +2532,32 @@
             "title": "Module Name",
             "type": "string"
           },
+          "package_kind": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/PackageKind"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "package_kind_source": {
+            "anyOf": [
+              {
+                "enum": [
+                  "declared",
+                  "catalog",
+                  "migrated"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Package Kind Source"
+          },
           "version": {
             "title": "Version",
             "type": "string"
@@ -1612,6 +2569,160 @@
         ],
         "title": "TerminologyBundleVersion",
         "type": "object"
+      },
+      "UnitValidatorExecutionDataDict": {
+        "description": "Result of evaluating one :class:`UnitValidator`.",
+        "properties": {
+          "classification": {
+            "title": "Classification",
+            "type": "string"
+          },
+          "display_names": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "title": "Display Names",
+            "type": "object"
+          },
+          "finding": {
+            "title": "Finding",
+            "type": "string"
+          },
+          "hint": {
+            "$ref": "#/components/schemas/UnitValidatorHintDataDict"
+          },
+          "issues": {
+            "items": {
+              "$ref": "#/components/schemas/RuntimeValidationIssueDataDict"
+            },
+            "title": "Issues",
+            "type": "array"
+          },
+          "matched_occurrences": {
+            "title": "Matched Occurrences",
+            "type": "integer"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "ok": {
+            "title": "Ok",
+            "type": "boolean"
+          },
+          "operator": {
+            "title": "Operator",
+            "type": "string"
+          },
+          "precedence": {
+            "enum": [
+              "required",
+              "optional"
+            ],
+            "title": "Precedence",
+            "type": "string"
+          },
+          "triggered_occurrences": {
+            "title": "Triggered Occurrences",
+            "type": "integer"
+          },
+          "unit": {
+            "title": "Unit",
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "ok",
+          "operator",
+          "finding",
+          "classification",
+          "unit",
+          "precedence",
+          "matched_occurrences",
+          "triggered_occurrences",
+          "hint",
+          "issues"
+        ],
+        "title": "UnitValidatorExecutionDataDict",
+        "type": "object"
+      },
+      "UnitValidatorHintDataDict": {
+        "properties": {
+          "abbreviation": {
+            "title": "Abbreviation",
+            "type": "string"
+          },
+          "precedence": {
+            "enum": [
+              "required",
+              "optional"
+            ],
+            "title": "Precedence",
+            "type": "string"
+          },
+          "unit_name": {
+            "title": "Unit Name",
+            "type": "string"
+          },
+          "unit_types": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Unit Types",
+            "type": "array"
+          }
+        },
+        "title": "UnitValidatorHintDataDict",
+        "type": "object"
+      },
+      "ValidationIssueDetails": {
+        "additionalProperties": {
+          "$ref": "#/components/schemas/ValidationIssueValue"
+        },
+        "type": "object"
+      },
+      "ValidationIssueScalar": {
+        "anyOf": [
+          {
+            "$ref": "#/components/schemas/ValidationScalar"
+          },
+          {
+            "type": "null"
+          }
+        ]
+      },
+      "ValidationIssueValue": {
+        "anyOf": [
+          {
+            "$ref": "#/components/schemas/ValidationIssueScalar"
+          },
+          {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          {
+            "items": {
+              "anyOf": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "number"
+                }
+              ]
+            },
+            "type": "array"
+          },
+          {
+            "items": {
+              "type": "boolean"
+            },
+            "type": "array"
+          }
+        ]
       },
       "ValidationScalar": {
         "anyOf": [
@@ -1640,6 +2751,7 @@
   "paths": {
     "/dtypes-api/classifications/{classification_id}/choices/": {
       "get": {
+        "description": "List the choices allowed for a host classification.\n\nThe response is an object with a ``choices`` list. The knowledge base is\nchosen as in ``findings_by_examination``. No authentication is required.\n\nErrors: ``404`` if the classification or patient examination does not\nexist, ``409`` if the knowledge-base identity is incomplete or conflicting.",
         "operationId": "lx_dtypes_django_api_findings_routes_choices_by_classification",
         "parameters": [
           {
@@ -1710,7 +2822,7 @@
     },
     "/dtypes-api/core-concepts/{module_name}": {
       "get": {
-        "description": "Return canonical core concept payloads for one KB module.",
+        "description": "Return the core terminology concepts of a knowledge-base module.\n\nWithout ``module_version`` the active version is used. The response adds\n``knowledge_base_module`` and ``knowledge_base_version`` so the caller can\nrecord which version it received. No authentication is required.",
         "operationId": "lx_dtypes_django_api_findings_routes_core_concepts_by_module",
         "parameters": [
           {
@@ -1749,6 +2861,7 @@
     },
     "/dtypes-api/examinations/": {
       "get": {
+        "description": "List all host examinations with their available findings.\n\nFindings are filtered by the active knowledge-base version, which stays\nthe same for the whole response. No authentication is required.",
         "operationId": "lx_dtypes_django_api_examinations_routes_examinations_catalog",
         "parameters": [],
         "responses": {
@@ -1761,6 +2874,7 @@
     },
     "/dtypes-api/examinations/{examination_id}/": {
       "get": {
+        "description": "Return one host examination with its available findings.\n\nFindings are filtered by the active knowledge-base version. No\nauthentication is required.\n\nErrors: ``404`` if the examination does not exist.",
         "operationId": "lx_dtypes_django_api_examinations_routes_examination_detail",
         "parameters": [
           {
@@ -1783,6 +2897,7 @@
     },
     "/dtypes-api/examinations/{examination_id}/findings/": {
       "get": {
+        "description": "List the findings available for a host examination.\n\nOmit ``limit`` for the legacy array. With ``limit`` (1–200), return\n``count``, ``offset`` and ``results`` in ascending finding ID order.\nOffset counts permitted findings only. Pages omit the duplicate\n``FindingClassifications`` alias. Invalid page bounds return ``422``.\n\nOnly findings that the knowledge base defines for this examination are\nreturned, each with its allowed classifications. The knowledge base is\nchosen as follows: an explicit ``module_name`` and ``module_version`` (both\nrequired together); otherwise the version pinned on\n``patient_examination_id``; otherwise the active version. An explicit\nidentity must match a given patient examination. No authentication is\nrequired.\n\nErrors: ``404`` if the examination or patient examination does not exist\nor they do not belong together, ``409`` if the knowledge-base identity is\nincomplete or conflicts with the patient examination.",
         "operationId": "lx_dtypes_django_api_findings_routes_findings_by_examination",
         "parameters": [
           {
@@ -1841,6 +2956,32 @@
               ],
               "title": "Patient Examination Id"
             }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Limit"
+            }
+          },
+          {
+            "in": "query",
+            "name": "offset",
+            "required": false,
+            "schema": {
+              "default": 0,
+              "title": "Offset",
+              "type": "integer"
+            }
           }
         ],
         "responses": {
@@ -1853,6 +2994,7 @@
     },
     "/dtypes-api/examinations/{examination_id}/indications/": {
       "get": {
+        "description": "List indications, allowed choices and interventions for a host examination.\n\nUse limit (1–200) and offset for pages in ascending host ID order.\n\nOnly indications that the knowledge base defines for this examination are\nreturned. The knowledge base is chosen as in ``findings_by_examination``.\nNo authentication is required.\n\nErrors: ``404`` if the examination or patient examination does not exist\nor they do not belong together, ``409`` if the knowledge-base identity is\nincomplete or conflicting.",
         "operationId": "lx_dtypes_django_api_indications_routes_indications_by_examination",
         "parameters": [
           {
@@ -1911,6 +3053,32 @@
               ],
               "title": "Patient Examination Id"
             }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Limit"
+            }
+          },
+          {
+            "in": "query",
+            "name": "offset",
+            "required": false,
+            "schema": {
+              "default": 0,
+              "title": "Offset",
+              "type": "integer"
+            }
           }
         ],
         "responses": {
@@ -1921,8 +3089,106 @@
         "summary": "Indications By Examination"
       }
     },
+    "/dtypes-api/examinations/{examination_id}/interventions/": {
+      "get": {
+        "description": "List interventions by canonical name with separate treatment, causal and indication edges.\n\nUses the same knowledge-base identity and optional limit (1–200) and offset\nas findings. No authentication is required. Names are the stable keys for\nexamination-level recording. No patient observations are returned.",
+        "operationId": "lx_dtypes_django_api_indications_routes_interventions_by_examination",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "examination_id",
+            "required": true,
+            "schema": {
+              "title": "Examination Id",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "module_name",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Module Name"
+            }
+          },
+          {
+            "in": "query",
+            "name": "module_version",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Module Version"
+            }
+          },
+          {
+            "in": "query",
+            "name": "patient_examination_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Patient Examination Id"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Limit"
+            }
+          },
+          {
+            "in": "query",
+            "name": "offset",
+            "required": false,
+            "schema": {
+              "default": 0,
+              "title": "Offset",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        },
+        "summary": "Interventions By Examination"
+      }
+    },
     "/dtypes-api/findings/{finding_id}/classifications/": {
       "get": {
+        "description": "List the classifications allowed for a host finding.\n\nThe knowledge base is chosen as in ``findings_by_examination``. No\nauthentication is required.\n\nErrors: ``404`` if the finding or patient examination does not exist,\n``409`` if the knowledge-base identity is incomplete or conflicting.",
         "operationId": "lx_dtypes_django_api_findings_routes_classifications_by_finding",
         "parameters": [
           {
@@ -1993,6 +3259,7 @@
     },
     "/dtypes-api/indications/tree/": {
       "get": {
+        "description": "Return the indications with the examinations they apply to.\n\nEach indication lists the host examinations where the knowledge base\nallows it, with their available findings. Covers every host\nexamination, or only the examination of ``patient_examination_id``\nwhen given. The knowledge base is chosen as in\n``findings_by_examination``. No authentication is required.\n\nErrors: ``404`` if the patient examination does not exist, ``409`` if the\nknowledge-base identity is incomplete or conflicting.",
         "operationId": "lx_dtypes_django_api_indications_routes_indications_tree",
         "parameters": [
           {
@@ -2052,9 +3319,50 @@
         "summary": "Indications Tree"
       }
     },
+    "/dtypes-api/knowledge-bases/{module_name}/{version}/examinations/{examination_name}/indications": {
+      "get": {
+        "description": "List declared indications without host database IDs or template placement.\n\nReturns core indication records sorted by name, including localized names\nand classification/intervention references. No authentication is required.\nErrors: ``404`` for an unknown examination, ``409`` for an invalid graph.",
+        "operationId": "lx_dtypes_django_api_knowledge_base_graph_routes_examination_indications",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "module_name",
+            "required": true,
+            "schema": {
+              "title": "Module Name",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "version",
+            "required": true,
+            "schema": {
+              "title": "Version",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "examination_name",
+            "required": true,
+            "schema": {
+              "title": "Examination Name",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        },
+        "summary": "Examination Indications"
+      }
+    },
     "/dtypes-api/knowledge-bases/{module_name}/{version}/examinations/{examination_name}/reporting-context": {
       "get": {
-        "description": "Return the closed terminology/template projection for one examination.",
+        "description": "Return the terminology and templates relevant to one examination.\n\nThe response is a closed projection of the graph: the examination, its\nfindings, classifications, choices, indications, and report templates. No\nauthentication is required.\n\nErrors: ``404`` if the examination is unknown, ``409`` if the knowledge\nbase cannot produce a coherent context.",
         "operationId": "lx_dtypes_django_api_knowledge_base_graph_routes_examination_reporting_context",
         "parameters": [
           {
@@ -2095,7 +3403,7 @@
     },
     "/dtypes-api/knowledge-bases/{module_name}/{version}/graph": {
       "get": {
-        "description": "Return one deterministic, fully resolved terminology graph snapshot.",
+        "description": "Return the terminology graph of one knowledge-base version.\n\nThe snapshot is deterministic for a given ``module_name`` and ``version``\nand contains every concept node and relationship edge. Results are cached.\nNo authentication is required.\n\nErrors: ``409`` if the knowledge base cannot produce a coherent graph.",
         "operationId": "lx_dtypes_django_api_knowledge_base_graph_routes_knowledge_base_graph",
         "parameters": [
           {
@@ -2127,6 +3435,7 @@
     },
     "/dtypes-api/patient-examinations/{patient_examination_id}/dtypes-record/": {
       "get": {
+        "description": "Return the persisted LXDM record of a patient examination.\n\nReturns an empty object if the examination has no record yet.\n\nThis route performs no authentication or authorization itself. Hosts that\nmount it must restrict access to the examination.\n\nErrors: ``404`` if the patient examination does not exist.",
         "operationId": "lx_dtypes_django_api_report_template_routes_get_patient_examination_dtypes_record",
         "parameters": [
           {
@@ -2147,6 +3456,7 @@
         "summary": "Get Patient Examination Dtypes Record"
       },
       "post": {
+        "description": "Replace the persisted LXDM record of a patient examination.\n\nThe request body is a complete ``PExamination``. Persistence is delegated\nto the host's ``persist_patient_examination_dtypes_record`` callback.\n\nThis route performs no authentication or authorization itself. Hosts that\nmount it must restrict access to the examination.\n\nErrors: ``404`` if the patient examination does not exist, ``422`` if the\nhost rejects the record, ``501`` if the host has not configured\npersistence.",
         "operationId": "lx_dtypes_django_api_report_template_routes_persist_patient_examination_dtypes_record_route",
         "parameters": [
           {
@@ -2179,6 +3489,7 @@
     },
     "/dtypes-api/patient-findings/": {
       "get": {
+        "description": "List the active patient findings visible to the caller.\n\nResults are limited by the host's ``patient_findings_queryset_for_request``\ncallback, normally to the caller's center. ``patient_examination`` filters\nthe list to one examination. With ``reporting_fields``, each occurrence\nalso includes stored descriptor observations and active intervention details.\n\nAuthentication: required.\n\nErrors: ``401`` without credentials.",
         "operationId": "lx_dtypes_django_api_findings_routes_list_patient_findings",
         "parameters": [
           {
@@ -2196,6 +3507,16 @@
               ],
               "title": "Patient Examination"
             }
+          },
+          {
+            "in": "query",
+            "name": "reporting_fields",
+            "required": false,
+            "schema": {
+              "default": false,
+              "title": "Reporting Fields",
+              "type": "boolean"
+            }
           }
         ],
         "responses": {
@@ -2206,6 +3527,7 @@
         "summary": "List Patient Findings"
       },
       "post": {
+        "description": "Record a finding for a patient examination.\n\nThe finding must be allowed for the examination by both the host and the\nexamination's knowledge-base version. Optional classifications are saved\nwith it, and the examination's LXDM record is refreshed in the same\ntransaction.\n\nThe request is idempotent when ``instance_id`` is set: repeating it with\nthe same finding and classifications returns the stored finding.\n\nAuthentication: required, with access to the patient examination.\n\nErrors: ``401`` without credentials; ``404`` if the examination is missing\nor not accessible, or the finding is missing; ``400`` for a finding or\nchoice that is not allowed, or a duplicate active finding; ``409`` if a\nrepeated ``instance_id`` request differs from the stored finding, or the\nexamination has no pinned knowledge-base version.",
         "operationId": "lx_dtypes_django_api_findings_routes_create_patient_finding",
         "parameters": [],
         "requestBody": {
@@ -2228,6 +3550,7 @@
     },
     "/dtypes-api/patient-findings/{patient_finding_id}/": {
       "delete": {
+        "description": "Deactivate a patient finding.\n\nThe finding is not deleted: it is marked inactive with the actor and time.\nThe examination's LXDM record is refreshed in the same transaction.\n\nAuthentication: required, with access to the patient finding.\n\nErrors: ``401`` without credentials, ``404`` if the patient finding is\nmissing or not accessible.",
         "operationId": "lx_dtypes_django_api_findings_routes_delete_patient_finding",
         "parameters": [
           {
@@ -2248,6 +3571,7 @@
         "summary": "Delete Patient Finding"
       },
       "patch": {
+        "description": "Update a patient finding.\n\nEach field is optional. ``finding`` replaces the finding type,\n``is_active`` deactivates or reactivates it (recording the actor and\ntime), and ``classifications`` replaces all classifications. The\nexamination's LXDM record is refreshed in the same transaction.\n\nAuthentication: required, with access to the patient finding.\n\nErrors: ``401`` without credentials, ``404`` if the patient finding is\nmissing or not accessible, ``400`` for values not allowed by the knowledge\nbase, ``409`` if the examination has no pinned knowledge-base version.",
         "operationId": "lx_dtypes_django_api_findings_routes_patch_patient_finding",
         "parameters": [
           {
@@ -2280,6 +3604,7 @@
     },
     "/dtypes-api/patient-findings/{patient_finding_id}/classifications/": {
       "post": {
+        "description": "Set the classifications of a patient finding.\n\nWith ``replace`` (the default) existing classifications are removed first;\notherwise the given ones are added. Every classification and choice must\nbe allowed for the finding by the knowledge base. The examination's LXDM\nrecord is refreshed in the same transaction.\n\nAuthentication: required, with access to the patient finding.\n\nErrors: ``401`` without credentials, ``404`` if the patient finding is\nmissing or not accessible, ``400`` for unknown or disallowed\nclassifications or choices, ``409`` if the examination has no pinned\nknowledge-base version.",
         "operationId": "lx_dtypes_django_api_findings_routes_set_patient_finding_classifications",
         "parameters": [
           {
@@ -2312,7 +3637,7 @@
     },
     "/dtypes-api/report-templates/builder/by-examination/{module_name}/{examination_name}": {
       "get": {
-        "description": "Return preview exports for all builder templates, including drafts.",
+        "description": "List all report templates for one examination, including drafts.\n\nReturns builder preview exports, which include draft templates and their\nreadiness information.\n\nAuthentication: requires the ``report_template:read`` capability.\n\nErrors: ``401``/``403`` for missing credentials or capability, ``400`` if\n``version`` is empty.",
         "operationId": "lx_dtypes_django_api_report_template_routes_builder_report_templates_by_examination",
         "parameters": [
           {
@@ -2353,6 +3678,7 @@
     },
     "/dtypes-api/report-templates/builder/package": {
       "post": {
+        "description": "Build a downloadable knowledge-base package from report-template builder input.\n\nThe response contains the generated ``config.yaml``, report-template YAML,\nand validator YAML as strings. Nothing is written to disk.\n\nAuthentication: requires the ``report_template:write`` capability.\n\nErrors: ``401`` without credentials, ``403`` without the capability,\n``400`` if the builder input cannot form a valid package.",
         "operationId": "lx_dtypes_django_api_report_template_routes_export_report_template_package",
         "parameters": [],
         "requestBody": {
@@ -2375,7 +3701,7 @@
     },
     "/dtypes-api/report-templates/builder/templates": {
       "post": {
-        "description": "Persist a new report-template YAML file into one lx_dtypes knowledge-base module.",
+        "description": "Save a new draft report template into a knowledge-base module.\n\nThe template is written as YAML into the module identified by\n``module_name`` and ``module_version``, then compiled in preview mode. The\nresponse includes the written file and the template's readiness summary.\nNew templates are saved as drafts; publish them separately.\n\nAuthentication: requires the ``report_template:write`` capability.\n\nErrors: ``401``/``403`` for missing credentials or capability, ``400`` for\nan invalid template or missing version, ``409`` if the template file\nalready exists.",
         "operationId": "lx_dtypes_django_api_report_template_routes_save_report_template",
         "parameters": [],
         "requestBody": {
@@ -2398,6 +3724,7 @@
     },
     "/dtypes-api/report-templates/builder/templates/{module_name}/{template_name}/publish": {
       "post": {
+        "description": "Publish a draft report template.\n\nThe template is compiled in publish mode first. Publishing is refused while\nthe readiness summary reports blocking issues. On success the stored\nlifecycle status becomes ``published`` and the response includes the\nproduction readiness summary.\n\nAuthentication: requires the ``report_template:write`` capability.\n\nErrors: ``401``/``403`` for missing credentials or capability, ``400`` if\n``version`` is empty, ``404`` if the template does not exist, ``409`` if\nblocking issues remain.",
         "operationId": "lx_dtypes_django_api_report_template_routes_publish_report_template",
         "parameters": [
           {
@@ -2438,6 +3765,7 @@
     },
     "/dtypes-api/report-templates/builder/templates/{module_name}/{template_name}/unpublish": {
       "post": {
+        "description": "Return a published report template to draft status.\n\nDraft templates are no longer offered by the published listing routes.\n\nAuthentication: requires the ``report_template:write`` capability.\n\nErrors: ``401``/``403`` for missing credentials or capability, ``400`` if\n``version`` is empty, ``404`` if the template does not exist.",
         "operationId": "lx_dtypes_django_api_report_template_routes_unpublish_report_template",
         "parameters": [
           {
@@ -2478,7 +3806,7 @@
     },
     "/dtypes-api/report-templates/by-examination/{module_name}/{examination_name}": {
       "get": {
-        "description": "Return all resolved report templates for the given examination in one module.",
+        "description": "List the published report templates for one examination.\n\nOnly templates whose lifecycle status is ``published`` and that pass\nproduction compilation are returned. Each entry carries the resolved\nknowledge-base module and version. No authentication is required.\n\nErrors: ``400`` if ``version`` is empty.",
         "operationId": "lx_dtypes_django_api_report_template_routes_report_templates_by_examination",
         "parameters": [
           {
@@ -2519,7 +3847,7 @@
     },
     "/dtypes-api/report-templates/{module_name}/{template_name}": {
       "get": {
-        "description": "Return a resolved report template JSON payload by module/template name.",
+        "description": "Return one published report template.\n\nThe template is resolved from the exact ``module_name`` and ``version``\nand returned with its knowledge-base identity. No authentication is\nrequired.\n\nErrors: ``400`` if ``version`` is empty, ``404`` if no published template\nhas this name.",
         "operationId": "lx_dtypes_django_api_report_template_routes_report_template_by_name",
         "parameters": [
           {
@@ -2560,6 +3888,7 @@
     },
     "/dtypes-api/report-templates/{module_name}/{template_name}/preview": {
       "get": {
+        "description": "Return the builder preview of one report template, including drafts.\n\nAuthentication: requires the ``report_template:read`` capability.\n\nErrors: ``401``/``403`` for missing credentials or capability, ``400`` if\n``version`` is empty, ``404`` if the template does not exist.",
         "operationId": "lx_dtypes_django_api_report_template_routes_preview_report_template_by_name",
         "parameters": [
           {
@@ -2600,7 +3929,7 @@
     },
     "/dtypes-api/report-templates/{module_name}/{template_name}/validate": {
       "post": {
-        "description": "Execute report-template validator logic against typed patient examination state.",
+        "description": "Validate a patient examination against a report template's rules.\n\nThe request body is a complete ``PExamination``. Its knowledge-base module\nand version must match the route and the ``version`` query parameter. The\nresponse contains the result of every template validator and a\n``concept_coverage`` section. Findings are advisory and nothing is\npersisted. No authentication is required.\n\nErrors: ``404`` if no published template has this name, ``409`` if the\npayload's knowledge-base identity differs from the request, ``422`` if the\npayload is not admissible for the knowledge base.",
         "operationId": "lx_dtypes_django_api_report_template_routes_validate_report_template_runtime",
         "parameters": [
           {
@@ -2657,6 +3986,13 @@
         },
         "responses": {
           "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReportTemplateRuntimeValidationResponseDataDict"
+                }
+              }
+            },
             "description": "OK"
           }
         },
@@ -2665,6 +4001,7 @@
     },
     "/dtypes-api/report-templates/{module_name}/{template_name}/validate-definition": {
       "get": {
+        "description": "Check a report template definition and return its readiness summary.\n\nCompiles the template in preview mode without patient data. Use this to\nfind blocking issues before publishing.\n\nAuthentication: requires the ``report_template:read`` capability.\n\nErrors: ``401``/``403`` for missing credentials or capability, ``400`` if\n``version`` is empty, ``404`` if the template does not exist.",
         "operationId": "lx_dtypes_django_api_report_template_routes_validate_report_template_definition",
         "parameters": [
           {
@@ -2693,6 +4030,20 @@
               "title": "Version",
               "type": "string"
             }
+          },
+          {
+            "in": "query",
+            "name": "language",
+            "required": false,
+            "schema": {
+              "default": "de",
+              "enum": [
+                "de",
+                "en"
+              ],
+              "title": "Language",
+              "type": "string"
+            }
           }
         ],
         "responses": {
@@ -2705,6 +4056,7 @@
     },
     "/dtypes-api/report-templates/{module_name}/{template_name}/validate-from-ledger/{patient_examination_id}": {
       "post": {
+        "description": "Validate a stored patient examination against a report template's rules.\n\nLike the ``validate`` route, but the ``PExamination`` is built from the\nhost's ledger records for ``patient_examination_id`` instead of being sent\nin the request. Nothing is persisted.\n\nThis route performs no authentication or authorization itself. Hosts that\nmount it must restrict access to the examination.\n\nErrors: ``404`` if the examination or published template does not exist,\n``409`` if the ledger's knowledge-base version differs from ``version``,\n``422`` if the ledger cannot be converted or is not admissible.",
         "operationId": "lx_dtypes_django_api_report_template_routes_validate_report_template_runtime_from_ledger",
         "parameters": [
           {
@@ -2760,6 +4112,13 @@
         ],
         "responses": {
           "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReportTemplateRuntimeValidationResponseDataDict"
+                }
+              }
+            },
             "description": "OK"
           }
         },
@@ -2768,7 +4127,7 @@
     },
     "/dtypes-api/reporting/languages": {
       "get": {
-        "description": "Return the report languages supported by LXDM concept labels.",
+        "description": "Return the report languages supported by concept labels.\n\nThe response names the default language and lists every supported language\ncode with its display label. No authentication is required.",
         "operationId": "lx_dtypes_django_api_main_reporting_languages",
         "parameters": [],
         "responses": {
@@ -2781,6 +4140,7 @@
     },
     "/dtypes-api/terminology/active/fhir": {
       "get": {
+        "description": "Export the active terminology bundle as a FHIR Bundle.\n\nNo authentication is required.\n\nErrors: ``404`` if no bundle is active, ``409`` if the bundle cannot\nbe exported.",
         "operationId": "lx_dtypes_django_api_terminology_routes_export_active_terminology_fhir",
         "parameters": [],
         "responses": {
@@ -2802,6 +4162,7 @@
     },
     "/dtypes-api/terminology/bundles": {
       "get": {
+        "description": "List the installed terminology bundles and their versions.\n\nThe response names the active bundle and the registry ``revision``\nthat ``select`` expects. No authentication is required.",
         "operationId": "lx_dtypes_django_api_terminology_routes_list_terminology_bundles",
         "parameters": [],
         "responses": {
@@ -2821,6 +4182,7 @@
     },
     "/dtypes-api/terminology/bundles/import": {
       "post": {
+        "description": "Install a terminology bundle from an uploaded ZIP archive.\n\nThe archive is validated before installation. Importing does not activate\nthe bundle; use ``select`` for that.\n\nAuthentication: requires terminology write access, which the host must\nconfigure.\n\nErrors: ``401`` without credentials, ``403`` without write access or when\nwrites are not configured, ``400`` for an invalid upload.",
         "operationId": "lx_dtypes_django_api_terminology_routes_import_terminology_bundle",
         "parameters": [],
         "requestBody": {
@@ -2861,6 +4223,7 @@
     },
     "/dtypes-api/terminology/bundles/select": {
       "post": {
+        "description": "Make an installed terminology bundle version the active one.\n\n``expected_revision`` guards against concurrent changes: the selection\nfails if the active state changed since the caller read it. Application\ncaches are cleared after the switch.\n\nAuthentication: requires terminology write access, which the host must\nconfigure.\n\nErrors: ``401`` without credentials, ``403`` without write access or when\nwrites are not configured, ``404`` if the version is not installed,\n``409`` if ``expected_revision`` is stale or the loaded bundle reports a\ndifferent identity.",
         "operationId": "lx_dtypes_django_api_terminology_routes_select_terminology_bundle",
         "parameters": [],
         "requestBody": {
@@ -2890,6 +4253,7 @@
     },
     "/dtypes-api/terminology/bundles/{module_name}/{version}/fhir": {
       "get": {
+        "description": "Export one installed terminology bundle version as a FHIR Bundle.\n\nNo authentication is required.\n\nErrors: ``404`` if the bundle version is not installed, ``409`` if it\ncannot be exported.",
         "operationId": "lx_dtypes_django_api_terminology_routes_export_terminology_bundle_fhir",
         "parameters": [
           {
@@ -2930,6 +4294,7 @@
     },
     "/dtypes-api/terminology/report-templates": {
       "get": {
+        "description": "List the report templates of all installed terminology bundles.\n\n``examination`` restricts the list to templates for that examination. No\nauthentication is required.",
         "operationId": "lx_dtypes_django_api_terminology_routes_list_report_template_catalog",
         "parameters": [
           {
@@ -2966,6 +4331,7 @@
     },
     "/dtypes-api/validators/{module_name}/{validator_kind}/{validator_name}/validate": {
       "post": {
+        "description": "Evaluate one named validator against a patient examination.\n\n``validator_kind`` is one of ``findings_validator``,\n``classification_validator``, ``intervention_validator``,\n``unit_validator``, or ``examination_validator``. The request body is a\ncomplete ``PExamination`` whose knowledge-base identity must match the\nrequest. Nothing is persisted. No authentication is required.\n\nErrors: ``404`` for an unknown validator kind or name, ``409`` if the\npayload's knowledge-base identity differs from the request, ``422`` if the\npayload is not admissible.",
         "operationId": "lx_dtypes_django_api_report_template_routes_validate_single_validator_runtime",
         "parameters": [
           {

@@ -1,6 +1,16 @@
 {
   "components": {
     "schemas": {
+      "AcademicTitlesEnum": {
+        "description": "* `bsc` - Bachelor (B.Sc.)\n* `msc` - Master (M.Sc.)\n* `doctorate` - Doktorgrad\n* `professor` - Professur",
+        "enum": [
+          "bsc",
+          "msc",
+          "doctorate",
+          "professor"
+        ],
+        "type": "string"
+      },
       "AiModelReference": {
         "additionalProperties": false,
         "properties": {
@@ -70,6 +80,24 @@
         "title": "AiModelReference",
         "type": "object"
       },
+      "AnnotationAcademicTitle": {
+        "description": "Self-declared academic qualifications, independent of the annotator's profession.",
+        "enum": [
+          "bsc",
+          "msc",
+          "doctorate",
+          "professor"
+        ],
+        "title": "AnnotationAcademicTitle",
+        "type": "string"
+      },
+      "AnnotationAcademicTitles": {
+        "items": {
+          "$ref": "#/components/schemas/AnnotationAcademicTitle"
+        },
+        "maxItems": 4,
+        "type": "array"
+      },
       "AnnotationComparison": {
         "properties": {
           "agreeing": {
@@ -114,6 +142,42 @@
           "practitioner",
           "shared",
           "union"
+        ],
+        "type": "object"
+      },
+      "AnnotationProfession": {
+        "description": "A professional category declared by the authenticated annotator.",
+        "enum": [
+          "physician",
+          "medical_student",
+          "nurse",
+          "medical_assistant",
+          "medical_informatics",
+          "non_medical"
+        ],
+        "title": "AnnotationProfession",
+        "type": "string"
+      },
+      "AnnotatorProfile": {
+        "properties": {
+          "academic_titles": {
+            "items": {
+              "$ref": "#/components/schemas/AcademicTitlesEnum"
+            },
+            "type": "array"
+          },
+          "profession": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/ProfessionEnum"
+              }
+            ],
+            "nullable": true
+          }
+        },
+        "required": [
+          "academic_titles",
+          "profession"
         ],
         "type": "object"
       },
@@ -728,6 +792,36 @@
           "choices"
         ],
         "title": "ClassificationSubcategoryDefinition",
+        "type": "object"
+      },
+      "CodeEnum": {
+        "description": "* `file_changed` - file_changed\n* `not_found` - not_found\n* `storage_unavailable` - storage_unavailable",
+        "enum": [
+          "file_changed",
+          "not_found",
+          "storage_unavailable"
+        ],
+        "type": "string"
+      },
+      "Coding": {
+        "additionalProperties": false,
+        "properties": {
+          "code": {
+            "$ref": "#/components/schemas/Key"
+          },
+          "system": {
+            "$ref": "#/components/schemas/System"
+          },
+          "version": {
+            "$ref": "#/components/schemas/Key"
+          }
+        },
+        "required": [
+          "system",
+          "version",
+          "code"
+        ],
+        "title": "Coding",
         "type": "object"
       },
       "ComparisonPage": {
@@ -1745,6 +1839,25 @@
             "title": "Patient Indications",
             "type": "array"
           },
+          "patient_interventions": {
+            "items": {
+              "minLength": 1,
+              "type": "string"
+            },
+            "title": "Patient Interventions",
+            "type": "array"
+          },
+          "process_evidence": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ProcessEvidence"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
+          },
           "tags": {
             "anyOf": [
               {
@@ -2207,6 +2320,61 @@
         "title": "EventReference",
         "type": "object"
       },
+      "EvidenceNode": {
+        "additionalProperties": false,
+        "properties": {
+          "attributes": {
+            "additionalProperties": {
+              "anyOf": [
+                {
+                  "$ref": "#/components/schemas/Coding"
+                },
+                {
+                  "$ref": "#/components/schemas/Quantity"
+                }
+              ]
+            },
+            "propertyNames": {
+              "$ref": "#/components/schemas/Key"
+            },
+            "title": "Attributes",
+            "type": "object"
+          },
+          "external_ids": {
+            "additionalProperties": {
+              "$ref": "#/components/schemas/Key"
+            },
+            "propertyNames": {
+              "$ref": "#/components/schemas/System"
+            },
+            "title": "External Ids",
+            "type": "object"
+          },
+          "id": {
+            "$ref": "#/components/schemas/Key"
+          },
+          "kind": {
+            "$ref": "#/components/schemas/Key"
+          },
+          "parent": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Key"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
+          }
+        },
+        "required": [
+          "id",
+          "kind"
+        ],
+        "title": "EvidenceNode",
+        "type": "object"
+      },
       "ExaminationAnnotationSnapshot": {
         "additionalProperties": false,
         "properties": {
@@ -2390,6 +2558,40 @@
             "default": null,
             "title": "Processed Sha256"
           },
+          "report_author_academic_titles": {
+            "$ref": "#/components/schemas/AnnotationAcademicTitles"
+          },
+          "report_author_id": {
+            "anyOf": [
+              {
+                "exclusiveMinimum": 0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Report Author Id"
+          },
+          "report_author_profession": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/AnnotationProfession"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
+          },
+          "report_documents": {
+            "items": {
+              "$ref": "#/components/schemas/ExaminationReportDocument"
+            },
+            "title": "Report Documents",
+            "type": "array"
+          },
           "report_id": {
             "anyOf": [
               {
@@ -2533,6 +2735,19 @@
             ],
             "default": null,
             "title": "Report Id"
+          },
+          "report_version": {
+            "anyOf": [
+              {
+                "exclusiveMinimum": 0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Report Version"
           },
           "video_id": {
             "anyOf": [
@@ -2761,6 +2976,33 @@
           "information_sources"
         ],
         "title": "ExaminationReference",
+        "type": "object"
+      },
+      "ExaminationReportDocument": {
+        "additionalProperties": false,
+        "properties": {
+          "document_id": {
+            "exclusiveMinimum": 0,
+            "title": "Document Id",
+            "type": "integer"
+          },
+          "document_uuid": {
+            "format": "uuid",
+            "title": "Document Uuid",
+            "type": "string"
+          },
+          "processed_sha256": {
+            "pattern": "^[0-9a-f]{64}$",
+            "title": "Processed Sha256",
+            "type": "string"
+          }
+        },
+        "required": [
+          "document_id",
+          "document_uuid",
+          "processed_sha256"
+        ],
+        "title": "ExaminationReportDocument",
         "type": "object"
       },
       "ExaminationRevisionCreate": {
@@ -3142,7 +3384,7 @@
       "FindingComparison": {
         "properties": {
           "kind": {
-            "$ref": "#/components/schemas/KindEnum"
+            "$ref": "#/components/schemas/FindingComparisonKindEnum"
           },
           "matching": {
             "items": {
@@ -3185,6 +3427,21 @@
           "report"
         ],
         "type": "object"
+      },
+      "FindingComparisonKindEnum": {
+        "description": "* `annotations` - annotations\n* `report` - report",
+        "enum": [
+          "annotations",
+          "report"
+        ],
+        "type": "string"
+      },
+      "FindingEnum": {
+        "description": "* `inventory_orphan_transient` - inventory_orphan_transient",
+        "enum": [
+          "inventory_orphan_transient"
+        ],
+        "type": "string"
       },
       "FindingInterventionReference": {
         "additionalProperties": false,
@@ -3342,6 +3599,35 @@
           "information_sources"
         ],
         "title": "FindingReference",
+        "type": "object"
+      },
+      "FindingTagInput": {
+        "properties": {
+          "name": {
+            "maxLength": 100,
+            "type": "string"
+          }
+        },
+        "required": [
+          "name"
+        ],
+        "type": "object"
+      },
+      "FindingTagOutput": {
+        "properties": {
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "source": {
+            "$ref": "#/components/schemas/Source"
+          }
+        },
+        "required": [
+          "name",
+          "source"
+        ],
+        "title": "FindingTagOutput",
         "type": "object"
       },
       "FindingTypeReference": {
@@ -3612,11 +3898,16 @@
           "name": {
             "maxLength": 255,
             "type": "string"
+          },
+          "name_de": {
+            "readOnly": true,
+            "type": "string"
           }
         },
         "required": [
           "id",
-          "name"
+          "name",
+          "name_de"
         ],
         "type": "object"
       },
@@ -3856,12 +4147,9 @@
           }
         ]
       },
-      "KindEnum": {
-        "description": "* `annotations` - annotations\n* `report` - report",
-        "enum": [
-          "annotations",
-          "report"
-        ],
+      "Key": {
+        "minLength": 1,
+        "pattern": "^\\S+(?: \\S+)*$",
         "type": "string"
       },
       "LabValueNormalRangeBandPayload": {
@@ -4251,6 +4539,545 @@
           "emission_factor"
         ],
         "title": "MaterialReference",
+        "type": "object"
+      },
+      "MediaRecoveryAction": {
+        "enum": [
+          "none_required",
+          "blocked",
+          "quarantine",
+          "route_to_generation_cleanup",
+          "keep_and_retain",
+          "offer_identity_preserving_revalidation",
+          "delete_record",
+          "queue_reprocessing_from_raw",
+          "mark_lost",
+          "repair_integrity"
+        ],
+        "type": "string"
+      },
+      "MediaRecoveryApplyRequest": {
+        "additionalProperties": false,
+        "properties": {
+          "plan_digest": {
+            "$ref": "#/components/schemas/_PlanDigest"
+          },
+          "state_version": {
+            "$ref": "#/components/schemas/_StateVersion"
+          }
+        },
+        "required": [
+          "state_version",
+          "plan_digest"
+        ],
+        "title": "MediaRecoveryApplyRequest",
+        "type": "object"
+      },
+      "MediaRecoveryCheck": {
+        "enum": [
+          "inventory",
+          "identity",
+          "processed_output",
+          "integrity",
+          "deletion"
+        ],
+        "type": "string"
+      },
+      "MediaRecoveryConsequence": {
+        "enum": [
+          "file_moved_to_quarantine",
+          "manual_purge_required",
+          "generation_cleanup_requested",
+          "file_retained",
+          "identity_retained",
+          "record_and_files_deleted",
+          "not_reversible",
+          "hub_copy_not_retracted",
+          "shared_pseudonym_retained",
+          "raw_source_reprocessed",
+          "superseded_data_removed",
+          "hub_reimport_notice",
+          "record_marked_lost",
+          "integrity_repair_applied"
+        ],
+        "type": "string"
+      },
+      "MediaRecoveryDecision": {
+        "additionalProperties": false,
+        "properties": {
+          "action": {
+            "$ref": "#/components/schemas/MediaRecoveryAction"
+          },
+          "item_id": {
+            "$ref": "#/components/schemas/_Identifier"
+          }
+        },
+        "required": [
+          "item_id",
+          "action"
+        ],
+        "title": "MediaRecoveryDecision",
+        "type": "object"
+      },
+      "MediaRecoveryDecisionsRequest": {
+        "additionalProperties": false,
+        "properties": {
+          "decisions": {
+            "items": {
+              "$ref": "#/components/schemas/MediaRecoveryDecision"
+            },
+            "minItems": 1,
+            "title": "Decisions",
+            "type": "array"
+          },
+          "state_version": {
+            "$ref": "#/components/schemas/_StateVersion"
+          }
+        },
+        "required": [
+          "state_version",
+          "decisions"
+        ],
+        "title": "MediaRecoveryDecisionsRequest",
+        "type": "object"
+      },
+      "MediaRecoveryDeletionBlocker": {
+        "enum": [
+          "status_not_successful",
+          "successful_replacement_missing",
+          "source_still_referenced",
+          "retention_policy_blocks",
+          "source_not_persisted",
+          "cleanup_status_blocks",
+          "not_due",
+          "retry_allowed",
+          "active_processing_lease",
+          "fencing_token_changed",
+          "unsupported_media_type",
+          "processing_history_missing",
+          "target_integrity_failed",
+          "video_hls_not_ready",
+          "video_hls_generation_mismatch",
+          "active_media_operation_lease",
+          "source_name_missing",
+          "source_missing_unexpected",
+          "source_path_unsafe",
+          "source_symlink",
+          "source_not_regular",
+          "source_file_type_unexpected",
+          "source_identity_changed",
+          "cleanup_receipt_invalid",
+          "delete_failed"
+        ],
+        "type": "string"
+      },
+      "MediaRecoveryErrorCode": {
+        "enum": [
+          "invalid_request",
+          "not_found",
+          "state_conflict",
+          "digest_mismatch",
+          "access_revoked",
+          "dispatch_failed",
+          "option_not_offered",
+          "decision_required"
+        ],
+        "type": "string"
+      },
+      "MediaRecoveryErrorResponse": {
+        "additionalProperties": false,
+        "properties": {
+          "code": {
+            "$ref": "#/components/schemas/MediaRecoveryErrorCode"
+          }
+        },
+        "required": [
+          "code"
+        ],
+        "title": "MediaRecoveryErrorResponse",
+        "type": "object"
+      },
+      "MediaRecoveryEvidence": {
+        "additionalProperties": false,
+        "properties": {
+          "blocker": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/MediaRecoveryDeletionBlocker"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
+          },
+          "inventory_id": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/_RecordId"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
+          }
+        },
+        "title": "MediaRecoveryEvidence",
+        "type": "object"
+      },
+      "MediaRecoveryFinding": {
+        "enum": [
+          "inventory_entry_removed_absent",
+          "inventory_orphan_transient",
+          "inventory_unreferenced_generation",
+          "inventory_unsafe_unknown",
+          "erased_identity_revalidation_available",
+          "erased_identity_unverified",
+          "legacy_exemption_without_validation",
+          "erased_identity_no_raw",
+          "processed_output_missing",
+          "processed_output_missing_no_raw",
+          "integrity_hash_mismatch",
+          "integrity_storage_mode_drift",
+          "integrity_streamable_probe",
+          "integrity_ffmpeg_metadata",
+          "deletion_blocked"
+        ],
+        "type": "string"
+      },
+      "MediaRecoveryItem": {
+        "additionalProperties": false,
+        "properties": {
+          "decision": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/MediaRecoveryAction"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
+          },
+          "evidence": {
+            "$ref": "#/components/schemas/MediaRecoveryEvidence"
+          },
+          "finding": {
+            "$ref": "#/components/schemas/MediaRecoveryFinding"
+          },
+          "id": {
+            "$ref": "#/components/schemas/_Identifier"
+          },
+          "options": {
+            "items": {
+              "$ref": "#/components/schemas/MediaRecoveryOption"
+            },
+            "title": "Options",
+            "type": "array"
+          },
+          "status": {
+            "$ref": "#/components/schemas/MediaRecoveryItemStatus"
+          },
+          "video_id": {
+            "$ref": "#/components/schemas/_RecordId"
+          }
+        },
+        "required": [
+          "finding",
+          "options",
+          "id",
+          "video_id",
+          "status"
+        ],
+        "title": "MediaRecoveryItem",
+        "type": "object"
+      },
+      "MediaRecoveryItemStatus": {
+        "enum": [
+          "planned",
+          "decided",
+          "applying",
+          "applied",
+          "deferred",
+          "blocked",
+          "drifted",
+          "failed"
+        ],
+        "type": "string"
+      },
+      "MediaRecoveryOption": {
+        "additionalProperties": false,
+        "properties": {
+          "action": {
+            "$ref": "#/components/schemas/MediaRecoveryAction"
+          },
+          "consequences": {
+            "default": [],
+            "items": {
+              "$ref": "#/components/schemas/MediaRecoveryConsequence"
+            },
+            "title": "Consequences",
+            "type": "array"
+          }
+        },
+        "required": [
+          "action"
+        ],
+        "title": "MediaRecoveryOption",
+        "type": "object"
+      },
+      "MediaRecoveryRunCounts": {
+        "additionalProperties": false,
+        "properties": {
+          "applied": {
+            "minimum": 0,
+            "title": "Applied",
+            "type": "integer"
+          },
+          "blocked": {
+            "minimum": 0,
+            "title": "Blocked",
+            "type": "integer"
+          },
+          "deferred": {
+            "minimum": 0,
+            "title": "Deferred",
+            "type": "integer"
+          },
+          "drifted": {
+            "minimum": 0,
+            "title": "Drifted",
+            "type": "integer"
+          },
+          "failed": {
+            "minimum": 0,
+            "title": "Failed",
+            "type": "integer"
+          },
+          "total": {
+            "minimum": 0,
+            "title": "Total",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "total",
+          "applied",
+          "deferred",
+          "blocked",
+          "drifted",
+          "failed"
+        ],
+        "title": "MediaRecoveryRunCounts",
+        "type": "object"
+      },
+      "MediaRecoveryRunDetail": {
+        "additionalProperties": false,
+        "properties": {
+          "actor_id": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/_RecordId"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
+          },
+          "counts": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/MediaRecoveryRunCounts"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
+          },
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "id": {
+            "$ref": "#/components/schemas/_Identifier"
+          },
+          "items": {
+            "default": [],
+            "items": {
+              "$ref": "#/components/schemas/MediaRecoveryItem"
+            },
+            "title": "Items",
+            "type": "array"
+          },
+          "plan_digest": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/_PlanDigest"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
+          },
+          "state_version": {
+            "$ref": "#/components/schemas/_StateVersion"
+          },
+          "status": {
+            "$ref": "#/components/schemas/MediaRecoveryRunStatus"
+          },
+          "updated_at": {
+            "format": "date-time",
+            "title": "Updated At",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "status",
+          "state_version",
+          "created_at",
+          "updated_at"
+        ],
+        "title": "MediaRecoveryRunDetail",
+        "type": "object"
+      },
+      "MediaRecoveryRunListResponse": {
+        "additionalProperties": false,
+        "properties": {
+          "runs": {
+            "items": {
+              "$ref": "#/components/schemas/MediaRecoveryRunSummary"
+            },
+            "title": "Runs",
+            "type": "array"
+          }
+        },
+        "required": [
+          "runs"
+        ],
+        "title": "MediaRecoveryRunListResponse",
+        "type": "object"
+      },
+      "MediaRecoveryRunStatus": {
+        "enum": [
+          "planning_queued",
+          "planning",
+          "awaiting_decision",
+          "apply_queued",
+          "applying",
+          "completed",
+          "completed_with_blocks",
+          "failed",
+          "cancelled"
+        ],
+        "type": "string"
+      },
+      "MediaRecoveryRunSummary": {
+        "additionalProperties": false,
+        "properties": {
+          "actor_id": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/_RecordId"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
+          },
+          "counts": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/MediaRecoveryRunCounts"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
+          },
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "id": {
+            "$ref": "#/components/schemas/_Identifier"
+          },
+          "plan_digest": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/_PlanDigest"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
+          },
+          "state_version": {
+            "$ref": "#/components/schemas/_StateVersion"
+          },
+          "status": {
+            "$ref": "#/components/schemas/MediaRecoveryRunStatus"
+          },
+          "updated_at": {
+            "format": "date-time",
+            "title": "Updated At",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "status",
+          "state_version",
+          "created_at",
+          "updated_at"
+        ],
+        "title": "MediaRecoveryRunSummary",
+        "type": "object"
+      },
+      "MediaRecoveryStartRequest": {
+        "additionalProperties": false,
+        "description": "Require an explicit video list or all centers in the caller's scope.",
+        "properties": {
+          "all_centers_in_scope": {
+            "default": false,
+            "title": "All Centers In Scope",
+            "type": "boolean"
+          },
+          "checks": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/MediaRecoveryCheck"
+                },
+                "minItems": 1,
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Checks"
+          },
+          "video_ids": {
+            "default": [],
+            "items": {
+              "$ref": "#/components/schemas/_RecordId"
+            },
+            "title": "Video Ids",
+            "type": "array"
+          }
+        },
+        "title": "MediaRecoveryStartRequest",
         "type": "object"
       },
       "MedicationDosingSchedule": {
@@ -4933,6 +5760,13 @@
         "title": "MultipleCategoricalValueDistributionReference",
         "type": "object"
       },
+      "NoMoreNamesConfirmedEnum": {
+        "description": "* `True` - True",
+        "enum": [
+          true
+        ],
+        "type": "boolean"
+      },
       "NumericValueDistributionReference": {
         "additionalProperties": false,
         "properties": {
@@ -5288,7 +6122,7 @@
         },
         "type": "object"
       },
-      "PatchedPatientExamination": {
+      "PatchedPatientExaminationPatchResponse": {
         "properties": {
           "date_end": {
             "format": "date",
@@ -5304,13 +6138,37 @@
             "nullable": true,
             "type": "string"
           },
+          "examination_id": {
+            "nullable": true,
+            "readOnly": true,
+            "type": "integer"
+          },
           "examination_name": {
             "readOnly": true,
             "type": "string"
           },
+          "examination_name_de": {
+            "nullable": true,
+            "readOnly": true,
+            "type": "string"
+          },
+          "examiners": {
+            "items": {
+              "type": "string"
+            },
+            "readOnly": true,
+            "type": "array"
+          },
           "id": {
             "readOnly": true,
             "type": "integer"
+          },
+          "indications": {
+            "items": {
+              "$ref": "#/components/schemas/_SelectedIndication"
+            },
+            "readOnly": true,
+            "type": "array"
           },
           "knowledge_base_module": {
             "maxLength": 255,
@@ -5318,6 +6176,10 @@
           },
           "knowledge_base_version": {
             "maxLength": 255,
+            "type": "string"
+          },
+          "message": {
+            "readOnly": true,
             "type": "string"
           },
           "patient": {
@@ -5339,6 +6201,13 @@
             },
             "readOnly": true,
             "type": "object"
+          },
+          "patient_interventions": {
+            "items": {
+              "type": "string"
+            },
+            "readOnly": true,
+            "type": "array"
           },
           "patient_name": {
             "readOnly": true,
@@ -5730,7 +6599,17 @@
             "nullable": true,
             "type": "string"
           },
+          "examination_id": {
+            "nullable": true,
+            "readOnly": true,
+            "type": "integer"
+          },
           "examination_name": {
+            "readOnly": true,
+            "type": "string"
+          },
+          "examination_name_de": {
+            "nullable": true,
             "readOnly": true,
             "type": "string"
           },
@@ -5772,7 +6651,9 @@
           }
         },
         "required": [
+          "examination_id",
           "examination_name",
+          "examination_name_de",
           "id",
           "patient",
           "patient_data",
@@ -5780,9 +6661,470 @@
         ],
         "type": "object"
       },
+      "PatientExaminationDetail": {
+        "properties": {
+          "date_end": {
+            "format": "date",
+            "nullable": true,
+            "type": "string"
+          },
+          "date_start": {
+            "format": "date",
+            "nullable": true,
+            "type": "string"
+          },
+          "examination": {
+            "nullable": true,
+            "type": "string"
+          },
+          "examination_id": {
+            "nullable": true,
+            "readOnly": true,
+            "type": "integer"
+          },
+          "examination_name": {
+            "readOnly": true,
+            "type": "string"
+          },
+          "examination_name_de": {
+            "nullable": true,
+            "readOnly": true,
+            "type": "string"
+          },
+          "examiners": {
+            "items": {
+              "type": "string"
+            },
+            "readOnly": true,
+            "type": "array"
+          },
+          "id": {
+            "readOnly": true,
+            "type": "integer"
+          },
+          "indications": {
+            "items": {
+              "$ref": "#/components/schemas/_SelectedIndication"
+            },
+            "readOnly": true,
+            "type": "array"
+          },
+          "knowledge_base_module": {
+            "maxLength": 255,
+            "type": "string"
+          },
+          "knowledge_base_version": {
+            "maxLength": 255,
+            "type": "string"
+          },
+          "patient": {
+            "description": "Local patient ID",
+            "minimum": 1,
+            "type": "integer",
+            "writeOnly": true
+          },
+          "patient_data": {
+            "additionalProperties": {
+              "oneOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "integer"
+                }
+              ]
+            },
+            "readOnly": true,
+            "type": "object"
+          },
+          "patient_interventions": {
+            "items": {
+              "type": "string"
+            },
+            "readOnly": true,
+            "type": "array"
+          },
+          "patient_name": {
+            "readOnly": true,
+            "type": "string"
+          }
+        },
+        "required": [
+          "examination_id",
+          "examination_name",
+          "examination_name_de",
+          "examiners",
+          "id",
+          "indications",
+          "patient",
+          "patient_data",
+          "patient_interventions",
+          "patient_name"
+        ],
+        "type": "object"
+      },
+      "PatientExaminationDetails": {
+        "properties": {
+          "examination": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/PatientExaminationDetail"
+              }
+            ],
+            "readOnly": true
+          },
+          "findings": {
+            "readOnly": true,
+            "type": "integer"
+          },
+          "indications": {
+            "readOnly": true,
+            "type": "integer"
+          },
+          "patient_age_at_examination": {
+            "nullable": true,
+            "readOnly": true,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "examination",
+          "findings",
+          "indications",
+          "patient_age_at_examination"
+        ],
+        "type": "object"
+      },
+      "PatientExaminationHistoryContextData": {
+        "properties": {
+          "history_depth": {
+            "title": "History Depth",
+            "type": "integer"
+          },
+          "patient_examination_id": {
+            "title": "Patient Examination Id",
+            "type": "integer"
+          },
+          "patient_id": {
+            "title": "Patient Id",
+            "type": "integer"
+          },
+          "previous_examinations": {
+            "items": {
+              "$ref": "#/components/schemas/PreviousPatientExaminationHistoryData"
+            },
+            "title": "Previous Examinations",
+            "type": "array"
+          }
+        },
+        "required": [
+          "patient_id",
+          "patient_examination_id",
+          "history_depth",
+          "previous_examinations"
+        ],
+        "title": "PatientExaminationHistoryContextData",
+        "type": "object"
+      },
+      "PatientExaminationPage": {
+        "properties": {
+          "has_more": {
+            "readOnly": true,
+            "type": "boolean"
+          },
+          "limit": {
+            "readOnly": true,
+            "type": "integer"
+          },
+          "offset": {
+            "readOnly": true,
+            "type": "integer"
+          },
+          "results": {
+            "items": {
+              "$ref": "#/components/schemas/PatientExamination"
+            },
+            "readOnly": true,
+            "type": "array"
+          },
+          "total_count": {
+            "readOnly": true,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "has_more",
+          "limit",
+          "offset",
+          "results",
+          "total_count"
+        ],
+        "type": "object"
+      },
+      "PatientExaminationPatchResponse": {
+        "properties": {
+          "date_end": {
+            "format": "date",
+            "nullable": true,
+            "type": "string"
+          },
+          "date_start": {
+            "format": "date",
+            "nullable": true,
+            "type": "string"
+          },
+          "examination": {
+            "nullable": true,
+            "type": "string"
+          },
+          "examination_id": {
+            "nullable": true,
+            "readOnly": true,
+            "type": "integer"
+          },
+          "examination_name": {
+            "readOnly": true,
+            "type": "string"
+          },
+          "examination_name_de": {
+            "nullable": true,
+            "readOnly": true,
+            "type": "string"
+          },
+          "examiners": {
+            "items": {
+              "type": "string"
+            },
+            "readOnly": true,
+            "type": "array"
+          },
+          "id": {
+            "readOnly": true,
+            "type": "integer"
+          },
+          "indications": {
+            "items": {
+              "$ref": "#/components/schemas/_SelectedIndication"
+            },
+            "readOnly": true,
+            "type": "array"
+          },
+          "knowledge_base_module": {
+            "maxLength": 255,
+            "type": "string"
+          },
+          "knowledge_base_version": {
+            "maxLength": 255,
+            "type": "string"
+          },
+          "message": {
+            "readOnly": true,
+            "type": "string"
+          },
+          "patient": {
+            "description": "Local patient ID",
+            "minimum": 1,
+            "type": "integer",
+            "writeOnly": true
+          },
+          "patient_data": {
+            "additionalProperties": {
+              "oneOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "integer"
+                }
+              ]
+            },
+            "readOnly": true,
+            "type": "object"
+          },
+          "patient_interventions": {
+            "items": {
+              "type": "string"
+            },
+            "readOnly": true,
+            "type": "array"
+          },
+          "patient_name": {
+            "readOnly": true,
+            "type": "string"
+          }
+        },
+        "required": [
+          "examination_id",
+          "examination_name",
+          "examination_name_de",
+          "examiners",
+          "id",
+          "indications",
+          "message",
+          "patient",
+          "patient_data",
+          "patient_interventions",
+          "patient_name"
+        ],
+        "type": "object"
+      },
+      "PatientExaminationReportMakeReportPayload": {
+        "properties": {
+          "knowledge_base_module": {
+            "minLength": 1,
+            "title": "Knowledge Base Module",
+            "type": "string"
+          },
+          "knowledge_base_version": {
+            "minLength": 1,
+            "title": "Knowledge Base Version",
+            "type": "string"
+          },
+          "max_frames": {
+            "default": 12,
+            "maximum": 24,
+            "minimum": 1,
+            "title": "Max Frames",
+            "type": "integer"
+          },
+          "patient": {
+            "$ref": "#/components/schemas/PatientReportIdentityPayload"
+          },
+          "patient_examination_id": {
+            "minimum": 1,
+            "title": "Patient Examination Id",
+            "type": "integer"
+          },
+          "preferred_frame": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/PreferredReportFramePayload"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "report_id": {
+            "anyOf": [
+              {
+                "minimum": 1,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Report Id"
+          },
+          "selected_frames": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/PreferredReportFramePayload"
+                },
+                "maxItems": 24,
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Selected Frames"
+          }
+        },
+        "required": [
+          "patient_examination_id",
+          "knowledge_base_module",
+          "knowledge_base_version",
+          "patient"
+        ],
+        "title": "PatientExaminationReportMakeReportPayload",
+        "type": "object"
+      },
+      "PatientExaminationReportMakeReportResponseSchema": {
+        "description": "Response of ``make-report`` after the final PDF report was generated.\n\nEvery field is always present. ``persisted_*`` fields are ``null`` when no\nartifact was persisted.",
+        "properties": {
+          "included_frame_count": {
+            "title": "Included Frame Count",
+            "type": "integer"
+          },
+          "included_frames": {
+            "items": {
+              "$ref": "#/components/schemas/ReportExportFrameDetailDisplayData"
+            },
+            "title": "Included Frames",
+            "type": "array"
+          },
+          "persisted_artifacts": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ReportPersistedArtifactsData"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "persisted_pdf_artifact_id": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Persisted Pdf Artifact Id"
+          },
+          "persisted_report_artifact_id": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Persisted Report Artifact Id"
+          },
+          "report": {
+            "$ref": "#/components/schemas/PatientExaminationReportSchema"
+          },
+          "warnings": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Warnings",
+            "type": "array"
+          }
+        },
+        "required": [
+          "report",
+          "warnings",
+          "included_frame_count",
+          "included_frames",
+          "persisted_report_artifact_id",
+          "persisted_pdf_artifact_id",
+          "persisted_artifacts"
+        ],
+        "title": "PatientExaminationReportMakeReportResponseSchema",
+        "type": "object"
+      },
       "PatientExaminationReportSchema": {
         "description": "Response schema for PatientExaminationReport.\n\nThe dtypes fields are the report's persisted snapshot, independent of later\nexamination edits or terminology migrations.",
         "properties": {
+          "author_academic_titles": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Author Academic Titles",
+            "type": "array"
+          },
+          "author_profession": {
+            "title": "Author Profession",
+            "type": "string"
+          },
           "created_at": {
             "format": "date-time",
             "title": "Created At",
@@ -5884,6 +7226,13 @@
           "runtime_validation_snapshot": {
             "$ref": "#/components/schemas/ReportJsonObject"
           },
+          "source_document_ids": {
+            "items": {
+              "type": "integer"
+            },
+            "title": "Source Document Ids",
+            "type": "array"
+          },
           "status": {
             "title": "Status",
             "type": "string"
@@ -5920,6 +7269,11 @@
             ],
             "title": "Updated By Id"
           },
+          "uuid": {
+            "format": "uuid",
+            "title": "Uuid",
+            "type": "string"
+          },
           "version": {
             "title": "Version",
             "type": "integer"
@@ -5927,6 +7281,10 @@
         },
         "required": [
           "id",
+          "uuid",
+          "author_academic_titles",
+          "author_profession",
+          "source_document_ids",
           "patient_examination_id",
           "template_name",
           "template_version",
@@ -5947,6 +7305,448 @@
           "updated_at"
         ],
         "title": "PatientExaminationReportSchema",
+        "type": "object"
+      },
+      "PatientExaminationReportSubmissionPayload": {
+        "properties": {
+          "editor_payload": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/ReportJsonObject"
+              }
+            ]
+          },
+          "expected_version": {
+            "anyOf": [
+              {
+                "minimum": 1,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Expected Version"
+          },
+          "findings": {
+            "items": {
+              "$ref": "#/components/schemas/ReportJsonObject"
+            },
+            "title": "Findings",
+            "type": "array"
+          },
+          "history_limit": {
+            "default": 5,
+            "maximum": 50,
+            "minimum": 1,
+            "title": "History Limit",
+            "type": "integer"
+          },
+          "indications": {
+            "items": {
+              "$ref": "#/components/schemas/ReportJsonObject"
+            },
+            "title": "Indications",
+            "type": "array"
+          },
+          "knowledge_base_module": {
+            "minLength": 1,
+            "title": "Knowledge Base Module",
+            "type": "string"
+          },
+          "knowledge_base_version": {
+            "minLength": 1,
+            "title": "Knowledge Base Version",
+            "type": "string"
+          },
+          "patient_data": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/ReportJsonObject"
+              }
+            ]
+          },
+          "patient_examination_id": {
+            "minimum": 1,
+            "title": "Patient Examination Id",
+            "type": "integer"
+          },
+          "patient_interventions": {
+            "items": {
+              "minLength": 1,
+              "type": "string"
+            },
+            "title": "Patient Interventions",
+            "type": "array"
+          },
+          "rendered_text": {
+            "default": "",
+            "title": "Rendered Text",
+            "type": "string"
+          },
+          "report_id": {
+            "anyOf": [
+              {
+                "minimum": 1,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Report Id"
+          },
+          "source_document_ids": {
+            "anyOf": [
+              {
+                "items": {
+                  "exclusiveMinimum": 0,
+                  "type": "integer"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Source Document Ids"
+          },
+          "status": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/ReportStatus"
+              }
+            ],
+            "default": "draft"
+          },
+          "template_hash": {
+            "default": "",
+            "title": "Template Hash",
+            "type": "string"
+          },
+          "template_name": {
+            "minLength": 1,
+            "title": "Template Name",
+            "type": "string"
+          },
+          "template_version": {
+            "default": "",
+            "title": "Template Version",
+            "type": "string"
+          },
+          "title": {
+            "default": "",
+            "title": "Title",
+            "type": "string"
+          }
+        },
+        "required": [
+          "patient_examination_id",
+          "template_name",
+          "knowledge_base_module",
+          "knowledge_base_version"
+        ],
+        "title": "PatientExaminationReportSubmissionPayload",
+        "type": "object"
+      },
+      "PatientExaminationReportSubmissionResponseSchema": {
+        "description": "Response of ``save-submission``: ``201`` if the report was created, else ``200``.\n\nEvery field is always present. ``persisted_*`` fields are ``null`` when the\nsubmission persisted no ledger record or artifact.",
+        "properties": {
+          "created": {
+            "title": "Created",
+            "type": "boolean"
+          },
+          "history_context": {
+            "$ref": "#/components/schemas/PatientExaminationHistoryContextData"
+          },
+          "persisted_artifacts": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ReportPersistedArtifactsData"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "persisted_dtypes_record": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ReportJsonObject"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "persisted_dtypes_record_updated_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Persisted Dtypes Record Updated At"
+          },
+          "persisted_pdf_artifact_id": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Persisted Pdf Artifact Id"
+          },
+          "persisted_report_artifact_id": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Persisted Report Artifact Id"
+          },
+          "report": {
+            "$ref": "#/components/schemas/PatientExaminationReportSchema"
+          },
+          "warnings": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Warnings",
+            "type": "array"
+          }
+        },
+        "required": [
+          "report",
+          "created",
+          "warnings",
+          "history_context",
+          "persisted_dtypes_record",
+          "persisted_dtypes_record_updated_at",
+          "persisted_report_artifact_id",
+          "persisted_pdf_artifact_id",
+          "persisted_artifacts"
+        ],
+        "title": "PatientExaminationReportSubmissionResponseSchema",
+        "type": "object"
+      },
+      "PatientFindingClassificationHistoryData": {
+        "properties": {
+          "classification_choice_id": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Classification Choice Id"
+          },
+          "classification_choice_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Classification Choice Name"
+          },
+          "classification_id": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Classification Id"
+          },
+          "classification_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Classification Name"
+          },
+          "id": {
+            "title": "Id",
+            "type": "integer"
+          },
+          "numerical_descriptors": {
+            "$ref": "#/components/schemas/ReportJsonObject"
+          },
+          "subcategories": {
+            "$ref": "#/components/schemas/ReportJsonObject"
+          }
+        },
+        "required": [
+          "id",
+          "classification_id",
+          "classification_choice_id",
+          "classification_name",
+          "classification_choice_name",
+          "subcategories",
+          "numerical_descriptors"
+        ],
+        "title": "PatientFindingClassificationHistoryData",
+        "type": "object"
+      },
+      "PatientFindingHistoryData": {
+        "properties": {
+          "classifications": {
+            "items": {
+              "$ref": "#/components/schemas/PatientFindingClassificationHistoryData"
+            },
+            "title": "Classifications",
+            "type": "array"
+          },
+          "finding_id": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Finding Id"
+          },
+          "finding_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Finding Name"
+          },
+          "instance_id": {
+            "title": "Instance Id",
+            "type": "string"
+          },
+          "interventions": {
+            "items": {
+              "$ref": "#/components/schemas/PatientFindingInterventionHistoryData"
+            },
+            "title": "Interventions",
+            "type": "array"
+          },
+          "patient_finding_id": {
+            "title": "Patient Finding Id",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "patient_finding_id",
+          "finding_id",
+          "finding_name",
+          "classifications",
+          "interventions"
+        ],
+        "title": "PatientFindingHistoryData",
+        "type": "object"
+      },
+      "PatientFindingInterventionHistoryData": {
+        "properties": {
+          "date": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Date"
+          },
+          "id": {
+            "title": "Id",
+            "type": "integer"
+          },
+          "intervention_id": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Intervention Id"
+          },
+          "intervention_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Intervention Name"
+          },
+          "state": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "State"
+          },
+          "time_end": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Time End"
+          },
+          "time_start": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Time Start"
+          }
+        },
+        "required": [
+          "id",
+          "intervention_id",
+          "intervention_name",
+          "state",
+          "date",
+          "time_start",
+          "time_end"
+        ],
+        "title": "PatientFindingInterventionHistoryData",
         "type": "object"
       },
       "PatientLabSampleCreate": {
@@ -6456,6 +8256,35 @@
         "title": "PatientMedicationScheduleAggregateCreate",
         "type": "object"
       },
+      "PatientReportIdentityPayload": {
+        "additionalProperties": false,
+        "properties": {
+          "dob": {
+            "format": "date",
+            "title": "Dob",
+            "type": "string"
+          },
+          "first_name": {
+            "maxLength": 150,
+            "minLength": 1,
+            "title": "First Name",
+            "type": "string"
+          },
+          "last_name": {
+            "maxLength": 150,
+            "minLength": 1,
+            "title": "Last Name",
+            "type": "string"
+          }
+        },
+        "required": [
+          "first_name",
+          "last_name",
+          "dob"
+        ],
+        "title": "PatientReportIdentityPayload",
+        "type": "object"
+      },
       "PdfTypeReference": {
         "additionalProperties": false,
         "properties": {
@@ -6504,6 +8333,134 @@
           "cut_off_below_lines"
         ],
         "title": "PdfTypeReference",
+        "type": "object"
+      },
+      "PreferredReportFramePayload": {
+        "additionalProperties": false,
+        "properties": {
+          "frame_number": {
+            "minimum": 0,
+            "title": "Frame Number",
+            "type": "integer"
+          },
+          "timestamp": {
+            "minimum": 0,
+            "title": "Timestamp",
+            "type": "number"
+          },
+          "video_id": {
+            "minimum": 1,
+            "title": "Video Id",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "video_id",
+          "frame_number",
+          "timestamp"
+        ],
+        "title": "PreferredReportFramePayload",
+        "type": "object"
+      },
+      "PreviousPatientExaminationHistoryData": {
+        "properties": {
+          "date_end": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Date End"
+          },
+          "date_start": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Date Start"
+          },
+          "examination_id": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Examination Id"
+          },
+          "examination_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Examination Name"
+          },
+          "findings": {
+            "items": {
+              "$ref": "#/components/schemas/PatientFindingHistoryData"
+            },
+            "title": "Findings",
+            "type": "array"
+          },
+          "patient_examination_id": {
+            "title": "Patient Examination Id",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "patient_examination_id",
+          "examination_id",
+          "examination_name",
+          "date_start",
+          "date_end",
+          "findings"
+        ],
+        "title": "PreviousPatientExaminationHistoryData",
+        "type": "object"
+      },
+      "ProcessEvidence": {
+        "additionalProperties": false,
+        "properties": {
+          "nodes": {
+            "items": {
+              "$ref": "#/components/schemas/EvidenceNode"
+            },
+            "minItems": 1,
+            "title": "Nodes",
+            "type": "array"
+          },
+          "profile": {
+            "$ref": "#/components/schemas/System"
+          },
+          "schema_version": {
+            "const": "process_evidence_v1",
+            "title": "Schema Version",
+            "type": "string"
+          },
+          "version": {
+            "$ref": "#/components/schemas/Key"
+          }
+        },
+        "required": [
+          "schema_version",
+          "profile",
+          "version",
+          "nodes"
+        ],
+        "title": "ProcessEvidence",
         "type": "object"
       },
       "ProductGroupReference": {
@@ -6690,6 +8647,18 @@
         "title": "ProductWeightReference",
         "type": "object"
       },
+      "ProfessionEnum": {
+        "description": "* `physician` - Ärztin/Arzt\n* `medical_student` - Medizinstudierende\n* `nurse` - Pflegefachkraft\n* `medical_assistant` - Medizinische Fachassistenz\n* `medical_informatics` - Medizininformatik\n* `non_medical` - Nichtmedizinisches Personal",
+        "enum": [
+          "physician",
+          "medical_student",
+          "nurse",
+          "medical_assistant",
+          "medical_informatics",
+          "non_medical"
+        ],
+        "type": "string"
+      },
       "ProfessionReference": {
         "additionalProperties": false,
         "properties": {
@@ -6795,6 +8764,115 @@
         ],
         "type": "string"
       },
+      "PublicationReport": {
+        "additionalProperties": false,
+        "properties": {
+          "digest": {
+            "title": "Digest",
+            "type": "string"
+          },
+          "results": {
+            "items": {
+              "$ref": "#/components/schemas/PublicationResult"
+            },
+            "title": "Results",
+            "type": "array"
+          }
+        },
+        "required": [
+          "digest",
+          "results"
+        ],
+        "title": "PublicationReport",
+        "type": "object"
+      },
+      "PublicationRequest": {
+        "additionalProperties": false,
+        "properties": {
+          "cohort_id": {
+            "$ref": "#/components/schemas/_DatabaseId"
+          },
+          "target_ids": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/_DatabaseId"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Target Ids"
+          }
+        },
+        "required": [
+          "cohort_id"
+        ],
+        "title": "PublicationRequest",
+        "type": "object"
+      },
+      "PublicationResult": {
+        "additionalProperties": false,
+        "properties": {
+          "id": {
+            "title": "Id",
+            "type": "integer"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "status": {
+            "$ref": "#/components/schemas/_Status"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "status"
+        ],
+        "title": "PublicationResult",
+        "type": "object"
+      },
+      "PublicationTarget": {
+        "additionalProperties": false,
+        "properties": {
+          "id": {
+            "title": "Id",
+            "type": "integer"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "name"
+        ],
+        "title": "PublicationTarget",
+        "type": "object"
+      },
+      "PublicationTargets": {
+        "additionalProperties": false,
+        "properties": {
+          "targets": {
+            "items": {
+              "$ref": "#/components/schemas/PublicationTarget"
+            },
+            "title": "Targets",
+            "type": "array"
+          }
+        },
+        "required": [
+          "targets"
+        ],
+        "title": "PublicationTargets",
+        "type": "object"
+      },
       "QualificationReference": {
         "additionalProperties": false,
         "properties": {
@@ -6879,6 +8957,203 @@
           "is_active"
         ],
         "title": "QualificationTypeReference",
+        "type": "object"
+      },
+      "Quantity": {
+        "additionalProperties": false,
+        "properties": {
+          "measurement_type": {
+            "$ref": "#/components/schemas/Key"
+          },
+          "reference_high": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Reference High"
+          },
+          "reference_low": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Reference Low"
+          },
+          "unit": {
+            "$ref": "#/components/schemas/Coding"
+          },
+          "value": {
+            "title": "Value",
+            "type": "number"
+          }
+        },
+        "required": [
+          "measurement_type",
+          "value",
+          "unit"
+        ],
+        "title": "Quantity",
+        "type": "object"
+      },
+      "RecoveryDisplayLabelPayload": {
+        "additionalProperties": false,
+        "description": "Local authorized display label fetched separately from recovery evidence.",
+        "properties": {
+          "original_filename": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Original Filename"
+          }
+        },
+        "title": "RecoveryDisplayLabelPayload",
+        "type": "object"
+      },
+      "RecoveryNoticeDismiss": {
+        "properties": {
+          "kind": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/RecoveryNoticeDismissKindEnum"
+              }
+            ],
+            "default": "hub_reimport"
+          }
+        },
+        "type": "object"
+      },
+      "RecoveryNoticeDismissKindEnum": {
+        "description": "* `hub_reimport` - hub_reimport\n* `raw_reimport` - raw_reimport",
+        "enum": [
+          "hub_reimport",
+          "raw_reimport"
+        ],
+        "type": "string"
+      },
+      "RecoveryQuarantineItem": {
+        "properties": {
+          "actor_id": {
+            "nullable": true,
+            "type": "integer"
+          },
+          "finding": {
+            "$ref": "#/components/schemas/FindingEnum"
+          },
+          "id": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "quarantined_at": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "size_bytes": {
+            "minimum": 0,
+            "type": "integer"
+          },
+          "video_id": {
+            "nullable": true,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "actor_id",
+          "finding",
+          "id",
+          "quarantined_at",
+          "size_bytes",
+          "video_id"
+        ],
+        "type": "object"
+      },
+      "RecoveryQuarantineList": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/RecoveryQuarantineItem"
+            },
+            "type": "array"
+          },
+          "total_count": {
+            "minimum": 0,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "items",
+          "total_count"
+        ],
+        "type": "object"
+      },
+      "RecoveryQuarantinePurgeBlock": {
+        "properties": {
+          "code": {
+            "$ref": "#/components/schemas/CodeEnum"
+          },
+          "item_id": {
+            "format": "uuid",
+            "type": "string"
+          }
+        },
+        "required": [
+          "code",
+          "item_id"
+        ],
+        "type": "object"
+      },
+      "RecoveryQuarantinePurgeRequest": {
+        "properties": {
+          "entry_ids": {
+            "items": {
+              "format": "uuid",
+              "type": "string"
+            },
+            "maxItems": 50,
+            "minItems": 1,
+            "type": "array"
+          }
+        },
+        "required": [
+          "entry_ids"
+        ],
+        "type": "object"
+      },
+      "RecoveryQuarantinePurgeResponse": {
+        "properties": {
+          "blocked": {
+            "items": {
+              "$ref": "#/components/schemas/RecoveryQuarantinePurgeBlock"
+            },
+            "type": "array"
+          },
+          "purged_ids": {
+            "items": {
+              "format": "uuid",
+              "type": "string"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "blocked",
+          "purged_ids"
+        ],
         "type": "object"
       },
       "ReferenceCatalogPayload": {
@@ -7254,6 +9529,104 @@
           }
         ]
       },
+      "ReportExportFrameDetailDisplayData": {
+        "description": "Additive German display names; ``*_name`` fields stay identifiers.",
+        "properties": {
+          "caption": {
+            "title": "Caption",
+            "type": "string"
+          },
+          "finding_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Finding Name"
+          },
+          "finding_name_de": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Finding Name De"
+          },
+          "frame_id": {
+            "title": "Frame Id",
+            "type": "integer"
+          },
+          "frame_number": {
+            "title": "Frame Number",
+            "type": "integer"
+          },
+          "label_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Label Name"
+          },
+          "label_name_de": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Label Name De"
+          },
+          "segment_id": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Segment Id"
+          },
+          "stream_url": {
+            "title": "Stream Url",
+            "type": "string"
+          },
+          "timestamp": {
+            "title": "Timestamp",
+            "type": "number"
+          },
+          "video_id": {
+            "title": "Video Id",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "segment_id",
+          "video_id",
+          "frame_id",
+          "frame_number",
+          "label_name",
+          "finding_name",
+          "stream_url",
+          "caption",
+          "label_name_de",
+          "finding_name_de"
+        ],
+        "title": "ReportExportFrameDetailDisplayData",
+        "type": "object"
+      },
       "ReportFrameCandidate": {
         "additionalProperties": false,
         "properties": {
@@ -7383,6 +9756,74 @@
           }
         ]
       },
+      "ReportPersistedArtifactsData": {
+        "properties": {
+          "full_report_id": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Full Report Id"
+          },
+          "patient_timeline_url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Patient Timeline Url"
+          },
+          "pdf_download_url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Pdf Download Url"
+          },
+          "pdf_id": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Pdf Id"
+          },
+          "pdf_view_url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Pdf View Url"
+          }
+        },
+        "required": [
+          "full_report_id",
+          "pdf_id",
+          "pdf_view_url",
+          "pdf_download_url",
+          "patient_timeline_url"
+        ],
+        "title": "ReportPersistedArtifactsData",
+        "type": "object"
+      },
       "ReportReaderFlagReference": {
         "additionalProperties": false,
         "properties": {
@@ -7410,6 +9851,13 @@
         ],
         "title": "ReportReaderFlagReference",
         "type": "object"
+      },
+      "ReportStatus": {
+        "enum": [
+          "draft",
+          "final"
+        ],
+        "type": "string"
       },
       "ResourceReference": {
         "additionalProperties": false,
@@ -7574,6 +10022,17 @@
             ],
             "title": "Finding Name"
           },
+          "finding_name_de": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Finding Name De"
+          },
           "patient_finding_id": {
             "title": "Patient Finding Id",
             "type": "integer"
@@ -7702,6 +10161,17 @@
               }
             ],
             "title": "Label Name"
+          },
+          "label_name_de": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Label Name De"
           },
           "segment_duration_seconds": {
             "anyOf": [
@@ -7975,6 +10445,14 @@
         "title": "SingleCategoricalValueDistributionReference",
         "type": "object"
       },
+      "Source": {
+        "enum": [
+          "system",
+          "human"
+        ],
+        "title": "Source",
+        "type": "string"
+      },
       "StudyAnnotationLabel": {
         "additionalProperties": false,
         "properties": {
@@ -8098,6 +10576,10 @@
         ],
         "title": "StudyLabelScope",
         "type": "object"
+      },
+      "System": {
+        "pattern": "^[a-zA-Z][a-zA-Z0-9+.\\-]*:\\S+$",
+        "type": "string"
       },
       "TagReference": {
         "additionalProperties": false,
@@ -8266,6 +10748,74 @@
           "video"
         ],
         "type": "object"
+      },
+      "VideoDownloadName": {
+        "properties": {
+          "filename": {
+            "type": "string"
+          },
+          "renamed_for_privacy": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "filename",
+          "renamed_for_privacy"
+        ],
+        "type": "object"
+      },
+      "VideoIdentityReviewRequest": {
+        "description": "OpenAPI representation; validation uses the shared contract.",
+        "properties": {
+          "examination_date": {
+            "format": "date",
+            "nullable": true,
+            "type": "string"
+          },
+          "no_more_names_confirmed": {
+            "$ref": "#/components/schemas/NoMoreNamesConfirmedEnum"
+          },
+          "tags": {
+            "items": {
+              "maxLength": 100,
+              "type": "string"
+            },
+            "maxItems": 32,
+            "type": "array"
+          },
+          "validation_comment": {
+            "maxLength": 4000,
+            "nullable": true,
+            "type": "string"
+          }
+        },
+        "required": [
+          "no_more_names_confirmed"
+        ],
+        "type": "object"
+      },
+      "VideoIdentityReviewResponse": {
+        "properties": {
+          "status": {
+            "$ref": "#/components/schemas/VideoIdentityReviewResponseStatusEnum"
+          },
+          "video_id": {
+            "minimum": 1,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "status",
+          "video_id"
+        ],
+        "type": "object"
+      },
+      "VideoIdentityReviewResponseStatusEnum": {
+        "description": "* `validated` - validated",
+        "enum": [
+          "validated"
+        ],
+        "type": "string"
       },
       "VideoMaskCatalogue": {
         "properties": {
@@ -8459,6 +11009,57 @@
         ],
         "title": "WasteReference",
         "type": "object"
+      },
+      "_DatabaseId": {
+        "exclusiveMaximum": 9223372036854775808,
+        "exclusiveMinimum": 0,
+        "type": "integer"
+      },
+      "_Identifier": {
+        "format": "uuid",
+        "type": "string"
+      },
+      "_PlanDigest": {
+        "pattern": "^[a-f0-9]{64}$",
+        "type": "string"
+      },
+      "_RecordId": {
+        "exclusiveMinimum": 0,
+        "maximum": 9223372036854775807,
+        "type": "integer"
+      },
+      "_SelectedIndication": {
+        "properties": {
+          "examination_indication_id": {
+            "readOnly": true,
+            "type": "integer"
+          },
+          "indication_choice_id": {
+            "nullable": true,
+            "readOnly": true,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "examination_indication_id",
+          "indication_choice_id"
+        ],
+        "type": "object"
+      },
+      "_StateVersion": {
+        "minimum": 0,
+        "type": "integer"
+      },
+      "_Status": {
+        "enum": [
+          "applied",
+          "pending",
+          "failed",
+          "unreachable",
+          "review",
+          "rejected"
+        ],
+        "type": "string"
       }
     }
   },
@@ -8789,7 +11390,7 @@
     },
     "/endoreg-api/audit-ledger/integrity/": {
       "get": {
-        "description": "Cheap frontend status endpoint for the audit-ledger green tick.\n\nThis endpoint deliberately returns only the cached result of the last\nbackground verification. It must not call AuditLedger.verify_chain().",
+        "description": "Cheap frontend status endpoint for the audit-ledger green tick.\n\nThis endpoint deliberately returns only the stored result of the last\nbackground verification. It must not call AuditLedger.verify_chain().",
         "operationId": "audit_ledger_integrity_retrieve",
         "responses": {
           "200": {
@@ -9861,6 +12462,196 @@
         ]
       }
     },
+    "/endoreg-api/fhir/r4/Patient/{resource_id}/$everything": {
+      "get": {
+        "description": "Base class that supplies the mandatory fallback schema metadata.",
+        "operationId": "fhir_r4_Patient_$everything_retrieve",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "format",
+            "schema": {
+              "enum": [
+                "fhir-json",
+                "json"
+              ],
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "resource_id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "No response body"
+          }
+        },
+        "tags": [
+          "fhir"
+        ]
+      }
+    },
+    "/endoreg-api/fhir/r4/metadata": {
+      "get": {
+        "description": "Base class that supplies the mandatory fallback schema metadata.",
+        "operationId": "fhir_r4_metadata_retrieve",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "format",
+            "schema": {
+              "enum": [
+                "fhir-json",
+                "json"
+              ],
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "No response body"
+          }
+        },
+        "tags": [
+          "fhir"
+        ]
+      }
+    },
+    "/endoreg-api/fhir/r4/{resource_type}": {
+      "get": {
+        "description": "Base class that supplies the mandatory fallback schema metadata.",
+        "operationId": "fhir_r4_search",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "format",
+            "schema": {
+              "enum": [
+                "fhir-json",
+                "json"
+              ],
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "resource_type",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "No response body"
+          }
+        },
+        "tags": [
+          "fhir"
+        ]
+      }
+    },
+    "/endoreg-api/fhir/r4/{resource_type}/{resource_id}": {
+      "get": {
+        "description": "Base class that supplies the mandatory fallback schema metadata.",
+        "operationId": "fhir_r4_retrieve",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "format",
+            "schema": {
+              "enum": [
+                "fhir-json",
+                "json"
+              ],
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "resource_id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "resource_type",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "No response body"
+          }
+        },
+        "tags": [
+          "fhir"
+        ]
+      }
+    },
+    "/endoreg-api/findings/{finding_id}/tags/": {
+      "post": {
+        "operationId": "findings_tags_create",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "finding_id",
+            "required": true,
+            "schema": {
+              "type": "integer"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/FindingTagInput"
+              }
+            },
+            "application/x-www-form-urlencoded": {
+              "schema": {
+                "$ref": "#/components/schemas/FindingTagInput"
+              }
+            },
+            "multipart/form-data": {
+              "schema": {
+                "$ref": "#/components/schemas/FindingTagInput"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FindingTagOutput"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "tags": [
+          "findings"
+        ]
+      }
+    },
     "/endoreg-api/genders/": {
       "get": {
         "description": "API endpoint for Gender options.\nProvides read-only access to gender choices for patient forms.",
@@ -10802,6 +13593,473 @@
         ]
       }
     },
+    "/endoreg-api/media/recovery/runs/": {
+      "get": {
+        "description": "Base class that supplies the mandatory fallback schema metadata.",
+        "operationId": "media_recovery_runs_list",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MediaRecoveryRunListResponse"
+                }
+              }
+            },
+            "description": ""
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MediaRecoveryErrorResponse"
+                }
+              }
+            },
+            "description": "Invalid request"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MediaRecoveryErrorResponse"
+                }
+              }
+            },
+            "description": "Center or maintenance access denied"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MediaRecoveryErrorResponse"
+                }
+              }
+            },
+            "description": "Resource not found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MediaRecoveryErrorResponse"
+                }
+              }
+            },
+            "description": "Recovery state, version or digest conflict"
+          }
+        },
+        "tags": [
+          "media"
+        ]
+      },
+      "post": {
+        "description": "Base class that supplies the mandatory fallback schema metadata.",
+        "operationId": "media_recovery_runs_create",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/MediaRecoveryStartRequest"
+              }
+            },
+            "application/x-www-form-urlencoded": {
+              "schema": {
+                "$ref": "#/components/schemas/MediaRecoveryStartRequest"
+              }
+            },
+            "multipart/form-data": {
+              "schema": {
+                "$ref": "#/components/schemas/MediaRecoveryStartRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MediaRecoveryRunSummary"
+                }
+              }
+            },
+            "description": ""
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MediaRecoveryErrorResponse"
+                }
+              }
+            },
+            "description": "Invalid request"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MediaRecoveryErrorResponse"
+                }
+              }
+            },
+            "description": "Center or maintenance access denied"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MediaRecoveryErrorResponse"
+                }
+              }
+            },
+            "description": "Resource not found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MediaRecoveryErrorResponse"
+                }
+              }
+            },
+            "description": "Recovery state, version or digest conflict"
+          }
+        },
+        "tags": [
+          "media"
+        ]
+      }
+    },
+    "/endoreg-api/media/recovery/runs/{run_id}/": {
+      "get": {
+        "description": "Base class that supplies the mandatory fallback schema metadata.",
+        "operationId": "media_recovery_runs_retrieve",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "run_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MediaRecoveryRunDetail"
+                }
+              }
+            },
+            "description": ""
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MediaRecoveryErrorResponse"
+                }
+              }
+            },
+            "description": "Invalid request"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MediaRecoveryErrorResponse"
+                }
+              }
+            },
+            "description": "Center or maintenance access denied"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MediaRecoveryErrorResponse"
+                }
+              }
+            },
+            "description": "Resource not found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MediaRecoveryErrorResponse"
+                }
+              }
+            },
+            "description": "Recovery state, version or digest conflict"
+          }
+        },
+        "tags": [
+          "media"
+        ]
+      }
+    },
+    "/endoreg-api/media/recovery/runs/{run_id}/apply/": {
+      "post": {
+        "description": "Base class that supplies the mandatory fallback schema metadata.",
+        "operationId": "media_recovery_runs_apply_create",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "run_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/MediaRecoveryApplyRequest"
+              }
+            },
+            "application/x-www-form-urlencoded": {
+              "schema": {
+                "$ref": "#/components/schemas/MediaRecoveryApplyRequest"
+              }
+            },
+            "multipart/form-data": {
+              "schema": {
+                "$ref": "#/components/schemas/MediaRecoveryApplyRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MediaRecoveryRunSummary"
+                }
+              }
+            },
+            "description": ""
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MediaRecoveryErrorResponse"
+                }
+              }
+            },
+            "description": "Invalid request"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MediaRecoveryErrorResponse"
+                }
+              }
+            },
+            "description": "Center or maintenance access denied"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MediaRecoveryErrorResponse"
+                }
+              }
+            },
+            "description": "Resource not found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MediaRecoveryErrorResponse"
+                }
+              }
+            },
+            "description": "Recovery state, version or digest conflict"
+          }
+        },
+        "tags": [
+          "media"
+        ]
+      }
+    },
+    "/endoreg-api/media/recovery/runs/{run_id}/cancel/": {
+      "post": {
+        "description": "Base class that supplies the mandatory fallback schema metadata.",
+        "operationId": "media_recovery_runs_cancel_create",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "run_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MediaRecoveryRunSummary"
+                }
+              }
+            },
+            "description": ""
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MediaRecoveryErrorResponse"
+                }
+              }
+            },
+            "description": "Invalid request"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MediaRecoveryErrorResponse"
+                }
+              }
+            },
+            "description": "Center or maintenance access denied"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MediaRecoveryErrorResponse"
+                }
+              }
+            },
+            "description": "Resource not found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MediaRecoveryErrorResponse"
+                }
+              }
+            },
+            "description": "Recovery state, version or digest conflict"
+          }
+        },
+        "tags": [
+          "media"
+        ]
+      }
+    },
+    "/endoreg-api/media/recovery/runs/{run_id}/decisions/": {
+      "post": {
+        "description": "Base class that supplies the mandatory fallback schema metadata.",
+        "operationId": "media_recovery_runs_decisions_create",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "run_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/MediaRecoveryDecisionsRequest"
+              }
+            },
+            "application/x-www-form-urlencoded": {
+              "schema": {
+                "$ref": "#/components/schemas/MediaRecoveryDecisionsRequest"
+              }
+            },
+            "multipart/form-data": {
+              "schema": {
+                "$ref": "#/components/schemas/MediaRecoveryDecisionsRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MediaRecoveryRunSummary"
+                }
+              }
+            },
+            "description": ""
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MediaRecoveryErrorResponse"
+                }
+              }
+            },
+            "description": "Invalid request"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MediaRecoveryErrorResponse"
+                }
+              }
+            },
+            "description": "Center or maintenance access denied"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MediaRecoveryErrorResponse"
+                }
+              }
+            },
+            "description": "Resource not found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MediaRecoveryErrorResponse"
+                }
+              }
+            },
+            "description": "Recovery state, version or digest conflict"
+          }
+        },
+        "tags": [
+          "media"
+        ]
+      }
+    },
     "/endoreg-api/media/sensitive-media-id/{id}/{media_type}/": {
       "get": {
         "description": "A route to get the sensitive meta pk for a media type quickly.\n\nGET api/media/sensitive-media-id/<pk>/<str:media_type>\n\nArgs:\n    request (_type_): _description_\n    id (_type_): _description_\n\nReturns:\n    Response | None: _description_",
@@ -10841,6 +14099,68 @@
         "responses": {
           "200": {
             "description": "No response body"
+          }
+        },
+        "tags": [
+          "media"
+        ]
+      }
+    },
+    "/endoreg-api/media/storage/quarantine/": {
+      "get": {
+        "description": "Base class that supplies the mandatory fallback schema metadata.",
+        "operationId": "media_storage_quarantine_retrieve",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RecoveryQuarantineList"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "tags": [
+          "media"
+        ]
+      }
+    },
+    "/endoreg-api/media/storage/quarantine/purge/": {
+      "post": {
+        "description": "Base class that supplies the mandatory fallback schema metadata.",
+        "operationId": "media_storage_quarantine_purge_create",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RecoveryQuarantinePurgeRequest"
+              }
+            },
+            "application/x-www-form-urlencoded": {
+              "schema": {
+                "$ref": "#/components/schemas/RecoveryQuarantinePurgeRequest"
+              }
+            },
+            "multipart/form-data": {
+              "schema": {
+                "$ref": "#/components/schemas/RecoveryQuarantinePurgeRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RecoveryQuarantinePurgeResponse"
+                }
+              }
+            },
+            "description": ""
           }
         },
         "tags": [
@@ -10943,6 +14263,191 @@
             }
           }
         ],
+        "responses": {
+          "200": {
+            "description": "No response body"
+          }
+        },
+        "tags": [
+          "media"
+        ]
+      }
+    },
+    "/endoreg-api/media/studies/vocabulary/": {
+      "get": {
+        "description": "Base class that supplies the mandatory fallback schema metadata.",
+        "operationId": "media_studies_vocabulary_retrieve",
+        "responses": {
+          "200": {
+            "description": "No response body"
+          }
+        },
+        "tags": [
+          "media"
+        ]
+      }
+    },
+    "/endoreg-api/media/studies/vocabulary/clinical/": {
+      "get": {
+        "description": "Base class that supplies the mandatory fallback schema metadata.",
+        "operationId": "media_studies_vocabulary_clinical_retrieve",
+        "responses": {
+          "200": {
+            "description": "No response body"
+          }
+        },
+        "tags": [
+          "media"
+        ]
+      },
+      "post": {
+        "description": "Base class that supplies the mandatory fallback schema metadata.",
+        "operationId": "media_studies_vocabulary_clinical_create",
+        "responses": {
+          "200": {
+            "description": "No response body"
+          }
+        },
+        "tags": [
+          "media"
+        ]
+      }
+    },
+    "/endoreg-api/media/studies/vocabulary/conflicts/": {
+      "get": {
+        "description": "Base class that supplies the mandatory fallback schema metadata.",
+        "operationId": "media_studies_vocabulary_conflicts_retrieve",
+        "responses": {
+          "200": {
+            "description": "No response body"
+          }
+        },
+        "tags": [
+          "media"
+        ]
+      },
+      "post": {
+        "description": "Base class that supplies the mandatory fallback schema metadata.",
+        "operationId": "media_studies_vocabulary_conflicts_create",
+        "responses": {
+          "200": {
+            "description": "No response body"
+          }
+        },
+        "tags": [
+          "media"
+        ]
+      }
+    },
+    "/endoreg-api/media/studies/vocabulary/entries/": {
+      "get": {
+        "description": "Base class that supplies the mandatory fallback schema metadata.",
+        "operationId": "media_studies_vocabulary_entries_retrieve",
+        "responses": {
+          "200": {
+            "description": "No response body"
+          }
+        },
+        "tags": [
+          "media"
+        ]
+      },
+      "post": {
+        "description": "Base class that supplies the mandatory fallback schema metadata.",
+        "operationId": "media_studies_vocabulary_entries_create",
+        "responses": {
+          "200": {
+            "description": "No response body"
+          }
+        },
+        "tags": [
+          "media"
+        ]
+      }
+    },
+    "/endoreg-api/media/studies/vocabulary/publication/": {
+      "get": {
+        "description": "Base class that supplies the mandatory fallback schema metadata.",
+        "operationId": "media_studies_vocabulary_publication_retrieve",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PublicationTargets"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "tags": [
+          "media"
+        ]
+      },
+      "post": {
+        "description": "Base class that supplies the mandatory fallback schema metadata.",
+        "operationId": "media_studies_vocabulary_publication_create",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PublicationRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PublicationReport"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "tags": [
+          "media"
+        ]
+      }
+    },
+    "/endoreg-api/media/studies/vocabulary/receive/": {
+      "post": {
+        "description": "Base class that supplies the mandatory fallback schema metadata.",
+        "operationId": "media_studies_vocabulary_receive_create",
+        "responses": {
+          "200": {
+            "description": "No response body"
+          }
+        },
+        "security": [
+          {}
+        ],
+        "tags": [
+          "media"
+        ]
+      }
+    },
+    "/endoreg-api/media/studies/vocabulary/terminology/entries/": {
+      "get": {
+        "description": "Base class that supplies the mandatory fallback schema metadata.",
+        "operationId": "media_studies_vocabulary_terminology_entries_retrieve",
+        "responses": {
+          "200": {
+            "description": "No response body"
+          }
+        },
+        "tags": [
+          "media"
+        ]
+      },
+      "post": {
+        "description": "Base class that supplies the mandatory fallback schema metadata.",
+        "operationId": "media_studies_vocabulary_terminology_entries_create",
         "responses": {
           "200": {
             "description": "No response body"
@@ -11694,6 +15199,37 @@
         ]
       }
     },
+    "/endoreg-api/media/videos/{id}/download-name/": {
+      "get": {
+        "description": "Preview the safe download name using already recorded export evidence.",
+        "operationId": "media_videos_download_name_retrieve",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/VideoDownloadName"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "tags": [
+          "media"
+        ]
+      }
+    },
     "/endoreg-api/media/videos/{id}/download/": {
       "get": {
         "description": "Download accepted anonymized MP4 or CSV attachments.\n\nAnnotation CSV uses persisted frame coordinates and accepts use_export_flags.\nTimestamp CSV accepts timeline=original or processed and exports independent\ncanonical sequences. MP4 downloads support Range and content-hash If-Range.\nNegotiate application/json for errors; attachments declare their content type.",
@@ -11702,6 +15238,94 @@
           {
             "in": "path",
             "name": "id",
+            "required": true,
+            "schema": {
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "No response body"
+          }
+        },
+        "tags": [
+          "media"
+        ]
+      }
+    },
+    "/endoreg-api/media/videos/{id}/electrical-activations/{activation_log_id}/": {
+      "get": {
+        "description": "Read-only activation summaries, exposing values only inside verified coverage.",
+        "operationId": "media_videos_electrical_activations_retrieve",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "activation_log_id",
+            "required": true,
+            "schema": {
+              "type": "integer"
+            }
+          },
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "No response body"
+          }
+        },
+        "tags": [
+          "media"
+        ]
+      }
+    },
+    "/endoreg-api/media/videos/{id}/electrical-measurements/": {
+      "get": {
+        "description": "List imported series and whether the current generation can be aligned.",
+        "operationId": "media_videos_electrical_measurements_retrieve",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "No response body"
+          }
+        },
+        "tags": [
+          "media"
+        ]
+      }
+    },
+    "/endoreg-api/media/videos/{id}/electrical-measurements/{measurement_id}/frames/": {
+      "get": {
+        "description": "Bounded frame windows of one series on the published generation's PTS.",
+        "operationId": "media_videos_electrical_measurements_frames_retrieve",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "integer"
+            }
+          },
+          {
+            "in": "path",
+            "name": "measurement_id",
             "required": true,
             "schema": {
               "type": "integer"
@@ -12099,6 +15723,57 @@
         "responses": {
           "200": {
             "description": "No response body"
+          }
+        },
+        "tags": [
+          "media"
+        ]
+      }
+    },
+    "/endoreg-api/media/videos/{id}/revalidation/": {
+      "post": {
+        "description": "Base class that supplies the mandatory fallback schema metadata.",
+        "operationId": "media_videos_revalidation_create",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "integer"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/VideoIdentityReviewRequest"
+              }
+            },
+            "application/x-www-form-urlencoded": {
+              "schema": {
+                "$ref": "#/components/schemas/VideoIdentityReviewRequest"
+              }
+            },
+            "multipart/form-data": {
+              "schema": {
+                "$ref": "#/components/schemas/VideoIdentityReviewRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/VideoIdentityReviewResponse"
+                }
+              }
+            },
+            "description": ""
           }
         },
         "tags": [
@@ -12718,6 +16393,119 @@
         ]
       }
     },
+    "/endoreg-api/media/videos/{video_id}/recovery-display-label/": {
+      "get": {
+        "description": "Read an original basename only inside the local maintainer boundary.",
+        "operationId": "media_videos_recovery_display_label_retrieve",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "video_id",
+            "required": true,
+            "schema": {
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RecoveryDisplayLabelPayload"
+                }
+              }
+            },
+            "description": ""
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MediaRecoveryErrorResponse"
+                }
+              }
+            },
+            "description": "Invalid request"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MediaRecoveryErrorResponse"
+                }
+              }
+            },
+            "description": "Center or maintenance access denied"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MediaRecoveryErrorResponse"
+                }
+              }
+            },
+            "description": "Resource not found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MediaRecoveryErrorResponse"
+                }
+              }
+            },
+            "description": "Recovery state, version or digest conflict"
+          }
+        },
+        "tags": [
+          "media"
+        ]
+      }
+    },
+    "/endoreg-api/media/videos/{video_id}/recovery-notice/dismiss/": {
+      "post": {
+        "operationId": "media_videos_recovery_notice_dismiss_create",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "video_id",
+            "required": true,
+            "schema": {
+              "type": "integer"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RecoveryNoticeDismiss"
+              }
+            },
+            "application/x-www-form-urlencoded": {
+              "schema": {
+                "$ref": "#/components/schemas/RecoveryNoticeDismiss"
+              }
+            },
+            "multipart/form-data": {
+              "schema": {
+                "$ref": "#/components/schemas/RecoveryNoticeDismiss"
+              }
+            }
+          }
+        },
+        "responses": {
+          "204": {
+            "description": "Recovery notice dismissed for this reviewer"
+          }
+        },
+        "tags": [
+          "media"
+        ]
+      }
+    },
     "/endoreg-api/media/workflow/stages/": {
       "get": {
         "description": "Worklist counts per actionable stage over the caller's centers.",
@@ -12814,6 +16602,16 @@
                 }
               ],
               "title": "Is Active"
+            }
+          },
+          {
+            "in": "query",
+            "name": "only_mine",
+            "required": false,
+            "schema": {
+              "default": false,
+              "title": "Only Mine",
+              "type": "boolean"
             }
           }
         ],
@@ -12963,18 +16761,40 @@
       "post": {
         "operationId": "endoreg_db_views_patient_report_patient_examination_report_make_report",
         "parameters": [],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PatientExaminationReportMakeReportPayload"
+              }
+            }
+          },
+          "required": true
+        },
         "responses": {
           "200": {
             "content": {
               "application/json": {
                 "schema": {
-                  "additionalProperties": true,
+                  "$ref": "#/components/schemas/PatientExaminationReportMakeReportResponseSchema"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": {
+                    "type": "string"
+                  },
                   "title": "Response",
                   "type": "object"
                 }
               }
             },
-            "description": "OK"
+            "description": "Bad Request"
           },
           "404": {
             "content": {
@@ -12989,6 +16809,34 @@
               }
             },
             "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": {
+                    "type": "string"
+                  },
+                  "title": "Response",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": {
+                    "type": "string"
+                  },
+                  "title": "Response",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
           },
           "500": {
             "content": {
@@ -13015,14 +16863,22 @@
       "post": {
         "operationId": "endoreg_db_views_patient_report_patient_examination_report_save_submission",
         "parameters": [],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PatientExaminationReportSubmissionPayload"
+              }
+            }
+          },
+          "required": true
+        },
         "responses": {
           "200": {
             "content": {
               "application/json": {
                 "schema": {
-                  "additionalProperties": true,
-                  "title": "Response",
-                  "type": "object"
+                  "$ref": "#/components/schemas/PatientExaminationReportSubmissionResponseSchema"
                 }
               }
             },
@@ -13032,13 +16888,67 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "additionalProperties": true,
+                  "$ref": "#/components/schemas/PatientExaminationReportSubmissionResponseSchema"
+                }
+              }
+            },
+            "description": "Created"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": {
+                    "type": "string"
+                  },
                   "title": "Response",
                   "type": "object"
                 }
               }
             },
-            "description": "Created"
+            "description": "Bad Request"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": {
+                    "type": "string"
+                  },
+                  "title": "Response",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": {
+                    "type": "string"
+                  },
+                  "title": "Response",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": {
+                    "type": "string"
+                  },
+                  "title": "Response",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Service Unavailable"
           }
         },
         "summary": "Save Submission",
@@ -13104,6 +17014,42 @@
           }
         },
         "summary": "Post Segment Frame Selector",
+        "tags": [
+          "patient-examination-reports"
+        ]
+      }
+    },
+    "/endoreg-api/patient-examination-reports/source-documents": {
+      "get": {
+        "operationId": "endoreg_db_views_patient_report_patient_examination_report_source_documents",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "patient_examination_id",
+            "required": true,
+            "schema": {
+              "title": "Patient Examination Id",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "type": "integer"
+                  },
+                  "title": "Response",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "summary": "Source Documents",
         "tags": [
           "patient-examination-reports"
         ]
@@ -13193,9 +17139,6 @@
             "description": ""
           }
         },
-        "security": [
-          {}
-        ],
         "tags": [
           "patient-examinations"
         ]
@@ -13310,26 +17253,20 @@
     },
     "/endoreg-api/patient-examinations/list/": {
       "get": {
-        "description": "list PatientExamination instances with filtering.\nGET /api/examinations/list/\n\nQuery parameters:\n- patient_id: Filter by patient ID\n- examination_name: Filter by examination name\n- limit: Number of results (default 20)\n- offset: Pagination offset (default 0)",
+        "description": "Paginated patient examinations within the authenticated user's centers.",
         "operationId": "patient_examinations_list_list",
         "responses": {
           "200": {
             "content": {
               "application/json": {
                 "schema": {
-                  "items": {
-                    "$ref": "#/components/schemas/PatientExamination"
-                  },
-                  "type": "array"
+                  "$ref": "#/components/schemas/PatientExaminationPage"
                 }
               }
             },
             "description": ""
           }
         },
-        "security": [
-          {}
-        ],
         "tags": [
           "patient-examinations"
         ]
@@ -13351,9 +17288,6 @@
             "description": ""
           }
         },
-        "security": [
-          {}
-        ],
         "tags": [
           "patient-examinations"
         ]
@@ -13375,43 +17309,13 @@
             "description": ""
           }
         },
-        "security": [
-          {}
-        ],
         "tags": [
           "patient-examinations"
         ]
       }
     },
     "/endoreg-api/patient-examinations/{id}/": {
-      "delete": {
-        "description": "ViewSet für PatientExamination mit vollständiger CRUD-Unterstützung",
-        "operationId": "patient_examinations_destroy",
-        "parameters": [
-          {
-            "description": "A unique integer value identifying this Patient Examination.",
-            "in": "path",
-            "name": "id",
-            "required": true,
-            "schema": {
-              "type": "integer"
-            }
-          }
-        ],
-        "responses": {
-          "204": {
-            "description": "No response body"
-          }
-        },
-        "security": [
-          {}
-        ],
-        "tags": [
-          "patient-examinations"
-        ]
-      },
       "get": {
-        "description": "Retrieve and update PatientExamination instances.\nGET /api/examinations/{id}/\nPATCH /api/examinations/{id}/",
         "operationId": "patient_examinations_retrieve",
         "parameters": [
           {
@@ -13428,22 +17332,18 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/PatientExamination"
+                  "$ref": "#/components/schemas/PatientExaminationDetail"
                 }
               }
             },
             "description": ""
           }
         },
-        "security": [
-          {}
-        ],
         "tags": [
           "patient-examinations"
         ]
       },
       "patch": {
-        "description": "Retrieve and update PatientExamination instances.\nGET /api/examinations/{id}/\nPATCH /api/examinations/{id}/",
         "operationId": "patient_examinations_partial_update",
         "parameters": [
           {
@@ -13459,17 +17359,17 @@
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/PatchedPatientExamination"
+                "$ref": "#/components/schemas/PatchedPatientExaminationPatchResponse"
               }
             },
             "application/x-www-form-urlencoded": {
               "schema": {
-                "$ref": "#/components/schemas/PatchedPatientExamination"
+                "$ref": "#/components/schemas/PatchedPatientExaminationPatchResponse"
               }
             },
             "multipart/form-data": {
               "schema": {
-                "$ref": "#/components/schemas/PatchedPatientExamination"
+                "$ref": "#/components/schemas/PatchedPatientExaminationPatchResponse"
               }
             }
           }
@@ -13479,22 +17379,18 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/PatientExamination"
+                  "$ref": "#/components/schemas/PatientExaminationPatchResponse"
                 }
               }
             },
             "description": ""
           }
         },
-        "security": [
-          {}
-        ],
         "tags": [
           "patient-examinations"
         ]
       },
       "put": {
-        "description": "Retrieve and update PatientExamination instances.\nGET /api/examinations/{id}/\nPATCH /api/examinations/{id}/",
         "operationId": "patient_examinations_update",
         "parameters": [
           {
@@ -13510,17 +17406,17 @@
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/PatientExamination"
+                "$ref": "#/components/schemas/PatientExaminationDetail"
               }
             },
             "application/x-www-form-urlencoded": {
               "schema": {
-                "$ref": "#/components/schemas/PatientExamination"
+                "$ref": "#/components/schemas/PatientExaminationDetail"
               }
             },
             "multipart/form-data": {
               "schema": {
-                "$ref": "#/components/schemas/PatientExamination"
+                "$ref": "#/components/schemas/PatientExaminationDetail"
               }
             }
           },
@@ -13531,16 +17427,13 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/PatientExamination"
+                  "$ref": "#/components/schemas/PatientExaminationDetail"
                 }
               }
             },
             "description": ""
           }
         },
-        "security": [
-          {}
-        ],
         "tags": [
           "patient-examinations"
         ]
@@ -13548,7 +17441,7 @@
     },
     "/endoreg-api/patient-examinations/{id}/details/": {
       "get": {
-        "description": "Detaillierte Informationen über eine PatientExamination\nGET /api/patient-examinations/{id}/details/",
+        "description": "ViewSet für PatientExamination mit vollständiger CRUD-Unterstützung",
         "operationId": "patient_examinations_details_retrieve",
         "parameters": [
           {
@@ -13566,16 +17459,13 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/PatientExamination"
+                  "$ref": "#/components/schemas/PatientExaminationDetails"
                 }
               }
             },
             "description": ""
           }
         },
-        "security": [
-          {}
-        ],
         "tags": [
           "patient-examinations"
         ]
@@ -13684,6 +17574,88 @@
             }
           }
         ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PatientExamination"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "tags": [
+          "patient-examinations"
+        ]
+      }
+    },
+    "/endoreg-api/patient-examinations/{id}/finding-recommendations/": {
+      "get": {
+        "description": "ViewSet für PatientExamination mit vollständiger CRUD-Unterstützung",
+        "operationId": "patient_examinations_finding_recommendations_retrieve",
+        "parameters": [
+          {
+            "description": "A unique integer value identifying this Patient Examination.",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PatientExamination"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "tags": [
+          "patient-examinations"
+        ]
+      },
+      "post": {
+        "description": "ViewSet für PatientExamination mit vollständiger CRUD-Unterstützung",
+        "operationId": "patient_examinations_finding_recommendations_create",
+        "parameters": [
+          {
+            "description": "A unique integer value identifying this Patient Examination.",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "integer"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PatientExamination"
+              }
+            },
+            "application/x-www-form-urlencoded": {
+              "schema": {
+                "$ref": "#/components/schemas/PatientExamination"
+              }
+            },
+            "multipart/form-data": {
+              "schema": {
+                "$ref": "#/components/schemas/PatientExamination"
+              }
+            }
+          },
+          "required": true
+        },
         "responses": {
           "200": {
             "content": {
@@ -14642,6 +18614,66 @@
         "responses": {
           "200": {
             "description": "No response body"
+          }
+        },
+        "tags": [
+          "settings"
+        ]
+      }
+    },
+    "/endoreg-api/settings/application/my-annotation-profile/": {
+      "get": {
+        "description": "Read or replace the authenticated user's professional self-description.",
+        "operationId": "settings_application_my_annotation_profile_retrieve",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AnnotatorProfile"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "tags": [
+          "settings"
+        ]
+      },
+      "put": {
+        "description": "Read or replace the authenticated user's professional self-description.",
+        "operationId": "settings_application_my_annotation_profile_update",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AnnotatorProfile"
+              }
+            },
+            "application/x-www-form-urlencoded": {
+              "schema": {
+                "$ref": "#/components/schemas/AnnotatorProfile"
+              }
+            },
+            "multipart/form-data": {
+              "schema": {
+                "$ref": "#/components/schemas/AnnotatorProfile"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AnnotatorProfile"
+                }
+              }
+            },
+            "description": ""
           }
         },
         "tags": [

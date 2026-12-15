@@ -254,7 +254,7 @@ export type paths = {
         /**
          * @description Cheap frontend status endpoint for the audit-ledger green tick.
          *
-         *     This endpoint deliberately returns only the cached result of the last
+         *     This endpoint deliberately returns only the stored result of the last
          *     background verification. It must not call AuditLedger.verify_chain().
          */
         get: operations["audit_ledger_integrity_retrieve"];
@@ -603,6 +603,90 @@ export type paths = {
         get: operations["examinations_interventions_retrieve"];
         put?: never;
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/endoreg-api/fhir/r4/Patient/{resource_id}/$everything": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** @description Base class that supplies the mandatory fallback schema metadata. */
+        get: operations["fhir_r4_Patient_$everything_retrieve"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/endoreg-api/fhir/r4/metadata": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** @description Base class that supplies the mandatory fallback schema metadata. */
+        get: operations["fhir_r4_metadata_retrieve"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/endoreg-api/fhir/r4/{resource_type}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** @description Base class that supplies the mandatory fallback schema metadata. */
+        get: operations["fhir_r4_search"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/endoreg-api/fhir/r4/{resource_type}/{resource_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** @description Base class that supplies the mandatory fallback schema metadata. */
+        get: operations["fhir_r4_retrieve"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/endoreg-api/findings/{finding_id}/tags/": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["findings_tags_create"];
         delete?: never;
         options?: never;
         head?: never;
@@ -1309,6 +1393,92 @@ export type paths = {
         patch?: never;
         trace?: never;
     };
+    "/endoreg-api/media/recovery/runs/": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** @description Base class that supplies the mandatory fallback schema metadata. */
+        get: operations["media_recovery_runs_list"];
+        put?: never;
+        /** @description Base class that supplies the mandatory fallback schema metadata. */
+        post: operations["media_recovery_runs_create"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/endoreg-api/media/recovery/runs/{run_id}/": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** @description Base class that supplies the mandatory fallback schema metadata. */
+        get: operations["media_recovery_runs_retrieve"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/endoreg-api/media/recovery/runs/{run_id}/apply/": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** @description Base class that supplies the mandatory fallback schema metadata. */
+        post: operations["media_recovery_runs_apply_create"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/endoreg-api/media/recovery/runs/{run_id}/cancel/": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** @description Base class that supplies the mandatory fallback schema metadata. */
+        post: operations["media_recovery_runs_cancel_create"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/endoreg-api/media/recovery/runs/{run_id}/decisions/": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** @description Base class that supplies the mandatory fallback schema metadata. */
+        post: operations["media_recovery_runs_decisions_create"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/endoreg-api/media/sensitive-media-id/{id}/{media_type}/": {
         parameters: {
             query?: never;
@@ -1359,6 +1529,40 @@ export type paths = {
         get: operations["media_sensitive_metadata_retrieve"];
         put?: never;
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/endoreg-api/media/storage/quarantine/": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** @description Base class that supplies the mandatory fallback schema metadata. */
+        get: operations["media_storage_quarantine_retrieve"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/endoreg-api/media/storage/quarantine/purge/": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** @description Base class that supplies the mandatory fallback schema metadata. */
+        post: operations["media_storage_quarantine_purge_create"];
         delete?: never;
         options?: never;
         head?: never;
@@ -1452,6 +1656,130 @@ export type paths = {
         get: operations["media_studies_table_mappings_retrieve"];
         put?: never;
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/endoreg-api/media/studies/vocabulary/": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** @description Base class that supplies the mandatory fallback schema metadata. */
+        get: operations["media_studies_vocabulary_retrieve"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/endoreg-api/media/studies/vocabulary/clinical/": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** @description Base class that supplies the mandatory fallback schema metadata. */
+        get: operations["media_studies_vocabulary_clinical_retrieve"];
+        put?: never;
+        /** @description Base class that supplies the mandatory fallback schema metadata. */
+        post: operations["media_studies_vocabulary_clinical_create"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/endoreg-api/media/studies/vocabulary/conflicts/": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** @description Base class that supplies the mandatory fallback schema metadata. */
+        get: operations["media_studies_vocabulary_conflicts_retrieve"];
+        put?: never;
+        /** @description Base class that supplies the mandatory fallback schema metadata. */
+        post: operations["media_studies_vocabulary_conflicts_create"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/endoreg-api/media/studies/vocabulary/entries/": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** @description Base class that supplies the mandatory fallback schema metadata. */
+        get: operations["media_studies_vocabulary_entries_retrieve"];
+        put?: never;
+        /** @description Base class that supplies the mandatory fallback schema metadata. */
+        post: operations["media_studies_vocabulary_entries_create"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/endoreg-api/media/studies/vocabulary/publication/": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** @description Base class that supplies the mandatory fallback schema metadata. */
+        get: operations["media_studies_vocabulary_publication_retrieve"];
+        put?: never;
+        /** @description Base class that supplies the mandatory fallback schema metadata. */
+        post: operations["media_studies_vocabulary_publication_create"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/endoreg-api/media/studies/vocabulary/receive/": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** @description Base class that supplies the mandatory fallback schema metadata. */
+        post: operations["media_studies_vocabulary_receive_create"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/endoreg-api/media/studies/vocabulary/terminology/entries/": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** @description Base class that supplies the mandatory fallback schema metadata. */
+        get: operations["media_studies_vocabulary_terminology_entries_retrieve"];
+        put?: never;
+        /** @description Base class that supplies the mandatory fallback schema metadata. */
+        post: operations["media_studies_vocabulary_terminology_entries_create"];
         delete?: never;
         options?: never;
         head?: never;
@@ -1931,6 +2259,23 @@ export type paths = {
         patch: operations["media_videos_details_partial_update"];
         trace?: never;
     };
+    "/endoreg-api/media/videos/{id}/download-name/": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** @description Preview the safe download name using already recorded export evidence. */
+        get: operations["media_videos_download_name_retrieve"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/endoreg-api/media/videos/{id}/download/": {
         parameters: {
             query?: never;
@@ -1947,6 +2292,57 @@ export type paths = {
          *     Negotiate application/json for errors; attachments declare their content type.
          */
         get: operations["media_videos_download_retrieve"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/endoreg-api/media/videos/{id}/electrical-activations/{activation_log_id}/": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** @description Read-only activation summaries, exposing values only inside verified coverage. */
+        get: operations["media_videos_electrical_activations_retrieve"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/endoreg-api/media/videos/{id}/electrical-measurements/": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** @description List imported series and whether the current generation can be aligned. */
+        get: operations["media_videos_electrical_measurements_retrieve"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/endoreg-api/media/videos/{id}/electrical-measurements/{measurement_id}/frames/": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** @description Bounded frame windows of one series on the published generation's PTS. */
+        get: operations["media_videos_electrical_measurements_frames_retrieve"];
         put?: never;
         post?: never;
         delete?: never;
@@ -2216,6 +2612,23 @@ export type paths = {
         put?: never;
         /** @description Remove frames from video. */
         post: operations["media_videos_remove_frames_create"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/endoreg-api/media/videos/{id}/revalidation/": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** @description Base class that supplies the mandatory fallback schema metadata. */
+        post: operations["media_videos_revalidation_create"];
         delete?: never;
         options?: never;
         head?: never;
@@ -2802,6 +3215,39 @@ export type paths = {
         patch?: never;
         trace?: never;
     };
+    "/endoreg-api/media/videos/{video_id}/recovery-display-label/": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** @description Read an original basename only inside the local maintainer boundary. */
+        get: operations["media_videos_recovery_display_label_retrieve"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/endoreg-api/media/videos/{video_id}/recovery-notice/dismiss/": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["media_videos_recovery_notice_dismiss_create"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/endoreg-api/media/workflow/stages/": {
         parameters: {
             query?: never;
@@ -2923,6 +3369,23 @@ export type paths = {
         patch: operations["endoreg_db_views_patient_report_patient_examination_report_patch_segment_frame_selector"];
         trace?: never;
     };
+    "/endoreg-api/patient-examination-reports/source-documents": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Source Documents */
+        get: operations["endoreg_db_views_patient_report_patient_examination_report_source_documents"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/endoreg-api/patient-examination-reports/{report_id}": {
         parameters: {
             query?: never;
@@ -3013,16 +3476,7 @@ export type paths = {
             path?: never;
             cookie?: never;
         };
-        /**
-         * @description list PatientExamination instances with filtering.
-         *     GET /api/examinations/list/
-         *
-         *     Query parameters:
-         *     - patient_id: Filter by patient ID
-         *     - examination_name: Filter by examination name
-         *     - limit: Number of results (default 20)
-         *     - offset: Pagination offset (default 0)
-         */
+        /** @description Paginated patient examinations within the authenticated user's centers. */
         get: operations["patient_examinations_list_list"];
         put?: never;
         post?: never;
@@ -3079,28 +3533,12 @@ export type paths = {
             path?: never;
             cookie?: never;
         };
-        /**
-         * @description Retrieve and update PatientExamination instances.
-         *     GET /api/examinations/{id}/
-         *     PATCH /api/examinations/{id}/
-         */
         get: operations["patient_examinations_retrieve"];
-        /**
-         * @description Retrieve and update PatientExamination instances.
-         *     GET /api/examinations/{id}/
-         *     PATCH /api/examinations/{id}/
-         */
         put: operations["patient_examinations_update"];
         post?: never;
-        /** @description ViewSet für PatientExamination mit vollständiger CRUD-Unterstützung */
-        delete: operations["patient_examinations_destroy"];
+        delete?: never;
         options?: never;
         head?: never;
-        /**
-         * @description Retrieve and update PatientExamination instances.
-         *     GET /api/examinations/{id}/
-         *     PATCH /api/examinations/{id}/
-         */
         patch: operations["patient_examinations_partial_update"];
         trace?: never;
     };
@@ -3111,10 +3549,7 @@ export type paths = {
             path?: never;
             cookie?: never;
         };
-        /**
-         * @description Detaillierte Informationen über eine PatientExamination
-         *     GET /api/patient-examinations/{id}/details/
-         */
+        /** @description ViewSet für PatientExamination mit vollständiger CRUD-Unterstützung */
         get: operations["patient_examinations_details_retrieve"];
         put?: never;
         post?: never;
@@ -3163,6 +3598,24 @@ export type paths = {
         get: operations["patient_examinations_fhir_retrieve"];
         put?: never;
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/endoreg-api/patient-examinations/{id}/finding-recommendations/": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** @description ViewSet für PatientExamination mit vollständiger CRUD-Unterstützung */
+        get: operations["patient_examinations_finding_recommendations_retrieve"];
+        put?: never;
+        /** @description ViewSet für PatientExamination mit vollständiger CRUD-Unterstützung */
+        post: operations["patient_examinations_finding_recommendations_create"];
         delete?: never;
         options?: never;
         head?: never;
@@ -3626,6 +4079,24 @@ export type paths = {
         patch?: never;
         trace?: never;
     };
+    "/endoreg-api/settings/application/my-annotation-profile/": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** @description Read or replace the authenticated user's professional self-description. */
+        get: operations["settings_application_my_annotation_profile_retrieve"];
+        /** @description Read or replace the authenticated user's professional self-description. */
+        put: operations["settings_application_my_annotation_profile_update"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/endoreg-api/settings/application/network_nodes/": {
         parameters: {
             query?: never;
@@ -3811,6 +4282,14 @@ export type JsonValue = null | string | number | boolean | JsonValue[] | {
 };
 export type components = {
     schemas: {
+        /**
+         * @description * `bsc` - Bachelor (B.Sc.)
+         *     * `msc` - Master (M.Sc.)
+         *     * `doctorate` - Doktorgrad
+         *     * `professor` - Professur
+         * @enum {string}
+         */
+        AcademicTitlesEnum: "bsc" | "msc" | "doctorate" | "professor";
         /** AiModelReference */
         AiModelReference: {
             /** Description */
@@ -3827,6 +4306,13 @@ export type components = {
             record_type: "ai_model";
             video_segmentation_labelset: components["schemas"]["CatalogIdentity"] | null;
         };
+        /**
+         * AnnotationAcademicTitle
+         * @description Self-declared academic qualifications, independent of the annotator's profession.
+         * @enum {string}
+         */
+        AnnotationAcademicTitle: "bsc" | "msc" | "doctorate" | "professor";
+        AnnotationAcademicTitles: components["schemas"]["AnnotationAcademicTitle"][];
         AnnotationComparison: {
             agreeing: number;
             /** Format: double */
@@ -3840,6 +4326,16 @@ export type components = {
             shared: number;
             /** Format: double */
             union: number | null;
+        };
+        /**
+         * AnnotationProfession
+         * @description A professional category declared by the authenticated annotator.
+         * @enum {string}
+         */
+        AnnotationProfession: "physician" | "medical_student" | "nurse" | "medical_assistant" | "medical_informatics" | "non_medical";
+        AnnotatorProfile: {
+            academic_titles: components["schemas"]["AcademicTitlesEnum"][];
+            profession: components["schemas"]["ProfessionEnum"] | null;
         };
         Case: {
             /** Format: date-time */
@@ -4039,6 +4535,19 @@ export type components = {
              * @default null
              */
             required: boolean | null;
+        };
+        /**
+         * @description * `file_changed` - file_changed
+         *     * `not_found` - not_found
+         *     * `storage_unavailable` - storage_unavailable
+         * @enum {string}
+         */
+        CodeEnum: "file_changed" | "not_found" | "storage_unavailable";
+        /** Coding */
+        Coding: {
+            code: components["schemas"]["Key"];
+            system: components["schemas"]["System"];
+            version: components["schemas"]["Key"];
         };
         ComparisonPage: {
             count: number;
@@ -4371,6 +4880,10 @@ export type components = {
             patient_findings?: components["schemas"]["DtypesRecordFindingPayload"][];
             /** Patient Indications */
             patient_indications?: components["schemas"]["DtypesRecordIndicationPayload"][];
+            /** Patient Interventions */
+            patient_interventions?: string[];
+            /** @default null */
+            process_evidence: components["schemas"]["ProcessEvidence"] | null;
             /** Tags */
             tags?: string | string[];
             /** Uuid */
@@ -4505,6 +5018,21 @@ export type components = {
              */
             record_type: "event";
         };
+        /** EvidenceNode */
+        EvidenceNode: {
+            /** Attributes */
+            attributes?: {
+                [key: string]: components["schemas"]["Coding"] | components["schemas"]["Quantity"];
+            };
+            /** External Ids */
+            external_ids?: {
+                [key: string]: components["schemas"]["Key"];
+            };
+            id: components["schemas"]["Key"];
+            kind: components["schemas"]["Key"];
+            /** @default null */
+            parent: components["schemas"]["Key"] | null;
+        };
         /** ExaminationAnnotationSnapshot */
         ExaminationAnnotationSnapshot: {
             /** Annotation Id */
@@ -4572,6 +5100,16 @@ export type components = {
              * @default null
              */
             processed_sha256: string | null;
+            report_author_academic_titles?: components["schemas"]["AnnotationAcademicTitles"];
+            /**
+             * Report Author Id
+             * @default null
+             */
+            report_author_id: number | null;
+            /** @default null */
+            report_author_profession: components["schemas"]["AnnotationProfession"] | null;
+            /** Report Documents */
+            report_documents?: components["schemas"]["ExaminationReportDocument"][];
             /**
              * Report Id
              * @default null
@@ -4626,6 +5164,11 @@ export type components = {
              * @default null
              */
             report_id: number | null;
+            /**
+             * Report Version
+             * @default null
+             */
+            report_version: number | null;
             /**
              * Video Id
              * @default null
@@ -4703,6 +5246,18 @@ export type components = {
              * @enum {string}
              */
             record_type: "examination";
+        };
+        /** ExaminationReportDocument */
+        ExaminationReportDocument: {
+            /** Document Id */
+            document_id: number;
+            /**
+             * Document Uuid
+             * Format: uuid
+             */
+            document_uuid: string;
+            /** Processed Sha256 */
+            processed_sha256: string;
         };
         /** ExaminationRevisionCreate */
         ExaminationRevisionCreate: {
@@ -4849,7 +5404,7 @@ export type components = {
             record_type: "finding_classification_type";
         };
         FindingComparison: {
-            kind: components["schemas"]["KindEnum"];
+            kind: components["schemas"]["FindingComparisonKindEnum"];
             matching: string[];
             other: string[];
             /** Format: double */
@@ -4858,6 +5413,17 @@ export type components = {
             practitioner: string;
             report: number | null;
         };
+        /**
+         * @description * `annotations` - annotations
+         *     * `report` - report
+         * @enum {string}
+         */
+        FindingComparisonKindEnum: "annotations" | "report";
+        /**
+         * @description * `inventory_orphan_transient` - inventory_orphan_transient
+         * @enum {string}
+         */
+        FindingEnum: "inventory_orphan_transient";
         /** FindingInterventionReference */
         FindingInterventionReference: {
             /** Description */
@@ -4907,6 +5473,15 @@ export type components = {
              * @enum {string}
              */
             record_type: "finding";
+        };
+        FindingTagInput: {
+            name: string;
+        };
+        /** FindingTagOutput */
+        FindingTagOutput: {
+            /** Name */
+            name: string;
+            source: components["schemas"]["Source"];
         };
         /** FindingTypeReference */
         FindingTypeReference: {
@@ -4990,6 +5565,7 @@ export type components = {
             description?: string | null;
             readonly id: number;
             name: string;
+            readonly name_de: string;
         };
         /**
          * GenderAliasReference
@@ -5057,12 +5633,7 @@ export type components = {
         };
         JsonScalar: string | number | boolean;
         JsonValue: JsonValue;
-        /**
-         * @description * `annotations` - annotations
-         *     * `report` - report
-         * @enum {string}
-         */
-        KindEnum: "annotations" | "report";
+        Key: string;
         /** LabValueNormalRangeBandPayload */
         LabValueNormalRangeBandPayload: {
             /**
@@ -5179,6 +5750,160 @@ export type components = {
              * @enum {string}
              */
             record_type: "material";
+        };
+        /** @enum {string} */
+        MediaRecoveryAction: "none_required" | "blocked" | "quarantine" | "route_to_generation_cleanup" | "keep_and_retain" | "offer_identity_preserving_revalidation" | "delete_record" | "queue_reprocessing_from_raw" | "mark_lost" | "repair_integrity";
+        /** MediaRecoveryApplyRequest */
+        MediaRecoveryApplyRequest: {
+            plan_digest: components["schemas"]["_PlanDigest"];
+            state_version: components["schemas"]["_StateVersion"];
+        };
+        /** @enum {string} */
+        MediaRecoveryCheck: "inventory" | "identity" | "processed_output" | "integrity" | "deletion";
+        /** @enum {string} */
+        MediaRecoveryConsequence: "file_moved_to_quarantine" | "manual_purge_required" | "generation_cleanup_requested" | "file_retained" | "identity_retained" | "record_and_files_deleted" | "not_reversible" | "hub_copy_not_retracted" | "shared_pseudonym_retained" | "raw_source_reprocessed" | "superseded_data_removed" | "hub_reimport_notice" | "record_marked_lost" | "integrity_repair_applied";
+        /** MediaRecoveryDecision */
+        MediaRecoveryDecision: {
+            action: components["schemas"]["MediaRecoveryAction"];
+            item_id: components["schemas"]["_Identifier"];
+        };
+        /** MediaRecoveryDecisionsRequest */
+        MediaRecoveryDecisionsRequest: {
+            /** Decisions */
+            decisions: components["schemas"]["MediaRecoveryDecision"][];
+            state_version: components["schemas"]["_StateVersion"];
+        };
+        /** @enum {string} */
+        MediaRecoveryDeletionBlocker: "status_not_successful" | "successful_replacement_missing" | "source_still_referenced" | "retention_policy_blocks" | "source_not_persisted" | "cleanup_status_blocks" | "not_due" | "retry_allowed" | "active_processing_lease" | "fencing_token_changed" | "unsupported_media_type" | "processing_history_missing" | "target_integrity_failed" | "video_hls_not_ready" | "video_hls_generation_mismatch" | "active_media_operation_lease" | "source_name_missing" | "source_missing_unexpected" | "source_path_unsafe" | "source_symlink" | "source_not_regular" | "source_file_type_unexpected" | "source_identity_changed" | "cleanup_receipt_invalid" | "delete_failed";
+        /** @enum {string} */
+        MediaRecoveryErrorCode: "invalid_request" | "not_found" | "state_conflict" | "digest_mismatch" | "access_revoked" | "dispatch_failed" | "option_not_offered" | "decision_required";
+        /** MediaRecoveryErrorResponse */
+        MediaRecoveryErrorResponse: {
+            code: components["schemas"]["MediaRecoveryErrorCode"];
+        };
+        /** MediaRecoveryEvidence */
+        MediaRecoveryEvidence: {
+            /** @default null */
+            blocker: components["schemas"]["MediaRecoveryDeletionBlocker"] | null;
+            /** @default null */
+            inventory_id: components["schemas"]["_RecordId"] | null;
+        };
+        /** @enum {string} */
+        MediaRecoveryFinding: "inventory_entry_removed_absent" | "inventory_orphan_transient" | "inventory_unreferenced_generation" | "inventory_unsafe_unknown" | "erased_identity_revalidation_available" | "erased_identity_unverified" | "legacy_exemption_without_validation" | "erased_identity_no_raw" | "processed_output_missing" | "processed_output_missing_no_raw" | "integrity_hash_mismatch" | "integrity_storage_mode_drift" | "integrity_streamable_probe" | "integrity_ffmpeg_metadata" | "deletion_blocked";
+        /** MediaRecoveryItem */
+        MediaRecoveryItem: {
+            /** @default null */
+            decision: components["schemas"]["MediaRecoveryAction"] | null;
+            evidence?: components["schemas"]["MediaRecoveryEvidence"];
+            finding: components["schemas"]["MediaRecoveryFinding"];
+            id: components["schemas"]["_Identifier"];
+            /** Options */
+            options: components["schemas"]["MediaRecoveryOption"][];
+            status: components["schemas"]["MediaRecoveryItemStatus"];
+            video_id: components["schemas"]["_RecordId"];
+        };
+        /** @enum {string} */
+        MediaRecoveryItemStatus: "planned" | "decided" | "applying" | "applied" | "deferred" | "blocked" | "drifted" | "failed";
+        /** MediaRecoveryOption */
+        MediaRecoveryOption: {
+            action: components["schemas"]["MediaRecoveryAction"];
+            /**
+             * Consequences
+             * @default []
+             */
+            consequences: components["schemas"]["MediaRecoveryConsequence"][];
+        };
+        /** MediaRecoveryRunCounts */
+        MediaRecoveryRunCounts: {
+            /** Applied */
+            applied: number;
+            /** Blocked */
+            blocked: number;
+            /** Deferred */
+            deferred: number;
+            /** Drifted */
+            drifted: number;
+            /** Failed */
+            failed: number;
+            /** Total */
+            total: number;
+        };
+        /** MediaRecoveryRunDetail */
+        MediaRecoveryRunDetail: {
+            /** @default null */
+            actor_id: components["schemas"]["_RecordId"] | null;
+            /** @default null */
+            counts: components["schemas"]["MediaRecoveryRunCounts"] | null;
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            id: components["schemas"]["_Identifier"];
+            /**
+             * Items
+             * @default []
+             */
+            items: components["schemas"]["MediaRecoveryItem"][];
+            /** @default null */
+            plan_digest: components["schemas"]["_PlanDigest"] | null;
+            state_version: components["schemas"]["_StateVersion"];
+            status: components["schemas"]["MediaRecoveryRunStatus"];
+            /**
+             * Updated At
+             * Format: date-time
+             */
+            updated_at: string;
+        };
+        /** MediaRecoveryRunListResponse */
+        MediaRecoveryRunListResponse: {
+            /** Runs */
+            runs: components["schemas"]["MediaRecoveryRunSummary"][];
+        };
+        /** @enum {string} */
+        MediaRecoveryRunStatus: "planning_queued" | "planning" | "awaiting_decision" | "apply_queued" | "applying" | "completed" | "completed_with_blocks" | "failed" | "cancelled";
+        /** MediaRecoveryRunSummary */
+        MediaRecoveryRunSummary: {
+            /** @default null */
+            actor_id: components["schemas"]["_RecordId"] | null;
+            /** @default null */
+            counts: components["schemas"]["MediaRecoveryRunCounts"] | null;
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            id: components["schemas"]["_Identifier"];
+            /** @default null */
+            plan_digest: components["schemas"]["_PlanDigest"] | null;
+            state_version: components["schemas"]["_StateVersion"];
+            status: components["schemas"]["MediaRecoveryRunStatus"];
+            /**
+             * Updated At
+             * Format: date-time
+             */
+            updated_at: string;
+        };
+        /**
+         * MediaRecoveryStartRequest
+         * @description Require an explicit video list or all centers in the caller's scope.
+         */
+        MediaRecoveryStartRequest: {
+            /**
+             * All Centers In Scope
+             * @default false
+             */
+            all_centers_in_scope: boolean;
+            /**
+             * Checks
+             * @default null
+             */
+            checks: components["schemas"]["MediaRecoveryCheck"][] | null;
+            /**
+             * Video Ids
+             * @default []
+             */
+            video_ids: components["schemas"]["_RecordId"][];
         };
         /**
          * MedicationDosingSchedule
@@ -5441,6 +6166,11 @@ export type components = {
              */
             record_type: "multiple_categorical_value_distribution";
         };
+        /**
+         * @description * `True` - True
+         * @enum {boolean}
+         */
+        NoMoreNamesConfirmedEnum: true;
         /** NumericValueDistributionReference */
         NumericValueDistributionReference: {
             /** Distribution Type */
@@ -5542,21 +6272,27 @@ export type components = {
             last_name?: string;
             phone?: string | null;
         };
-        PatchedPatientExamination: {
+        PatchedPatientExaminationPatchResponse: {
             /** Format: date */
             date_end?: string | null;
             /** Format: date */
             date_start?: string | null;
             examination?: string | null;
+            readonly examination_id?: number | null;
             readonly examination_name?: string;
+            readonly examination_name_de?: string | null;
+            readonly examiners?: string[];
             readonly id?: number;
+            readonly indications?: components["schemas"]["_SelectedIndication"][];
             knowledge_base_module?: string;
             knowledge_base_version?: string;
+            readonly message?: string;
             /** @description Local patient ID */
             patient?: number;
             readonly patient_data?: {
                 [key: string]: string | number;
             };
+            readonly patient_interventions?: string[];
             readonly patient_name?: string;
         };
         /** PatientMedicationUpdate */
@@ -5697,7 +6433,9 @@ export type components = {
             /** Format: date */
             date_start?: string | null;
             examination?: string | null;
+            readonly examination_id: number | null;
             readonly examination_name: string;
+            readonly examination_name_de: string | null;
             readonly id: number;
             knowledge_base_module?: string;
             knowledge_base_version?: string;
@@ -5708,6 +6446,116 @@ export type components = {
             };
             readonly patient_name: string;
         };
+        PatientExaminationDetail: {
+            /** Format: date */
+            date_end?: string | null;
+            /** Format: date */
+            date_start?: string | null;
+            examination?: string | null;
+            readonly examination_id: number | null;
+            readonly examination_name: string;
+            readonly examination_name_de: string | null;
+            readonly examiners: string[];
+            readonly id: number;
+            readonly indications: components["schemas"]["_SelectedIndication"][];
+            knowledge_base_module?: string;
+            knowledge_base_version?: string;
+            /** @description Local patient ID */
+            patient: number;
+            readonly patient_data: {
+                [key: string]: string | number;
+            };
+            readonly patient_interventions: string[];
+            readonly patient_name: string;
+        };
+        PatientExaminationDetails: {
+            readonly examination: components["schemas"]["PatientExaminationDetail"];
+            readonly findings: number;
+            readonly indications: number;
+            readonly patient_age_at_examination: number | null;
+        };
+        /** PatientExaminationHistoryContextData */
+        PatientExaminationHistoryContextData: {
+            /** History Depth */
+            history_depth: number;
+            /** Patient Examination Id */
+            patient_examination_id: number;
+            /** Patient Id */
+            patient_id: number;
+            /** Previous Examinations */
+            previous_examinations: components["schemas"]["PreviousPatientExaminationHistoryData"][];
+        };
+        PatientExaminationPage: {
+            readonly has_more: boolean;
+            readonly limit: number;
+            readonly offset: number;
+            readonly results: components["schemas"]["PatientExamination"][];
+            readonly total_count: number;
+        };
+        PatientExaminationPatchResponse: {
+            /** Format: date */
+            date_end?: string | null;
+            /** Format: date */
+            date_start?: string | null;
+            examination?: string | null;
+            readonly examination_id: number | null;
+            readonly examination_name: string;
+            readonly examination_name_de: string | null;
+            readonly examiners: string[];
+            readonly id: number;
+            readonly indications: components["schemas"]["_SelectedIndication"][];
+            knowledge_base_module?: string;
+            knowledge_base_version?: string;
+            readonly message: string;
+            /** @description Local patient ID */
+            patient: number;
+            readonly patient_data: {
+                [key: string]: string | number;
+            };
+            readonly patient_interventions: string[];
+            readonly patient_name: string;
+        };
+        /** PatientExaminationReportMakeReportPayload */
+        PatientExaminationReportMakeReportPayload: {
+            /** Knowledge Base Module */
+            knowledge_base_module: string;
+            /** Knowledge Base Version */
+            knowledge_base_version: string;
+            /**
+             * Max Frames
+             * @default 12
+             */
+            max_frames: number;
+            patient: components["schemas"]["PatientReportIdentityPayload"];
+            /** Patient Examination Id */
+            patient_examination_id: number;
+            preferred_frame?: components["schemas"]["PreferredReportFramePayload"] | null;
+            /** Report Id */
+            report_id?: number | null;
+            /** Selected Frames */
+            selected_frames?: components["schemas"]["PreferredReportFramePayload"][] | null;
+        };
+        /**
+         * PatientExaminationReportMakeReportResponseSchema
+         * @description Response of ``make-report`` after the final PDF report was generated.
+         *
+         *     Every field is always present. ``persisted_*`` fields are ``null`` when no
+         *     artifact was persisted.
+         */
+        PatientExaminationReportMakeReportResponseSchema: {
+            /** Included Frame Count */
+            included_frame_count: number;
+            /** Included Frames */
+            included_frames: components["schemas"]["ReportExportFrameDetailDisplayData"][];
+            persisted_artifacts: components["schemas"]["ReportPersistedArtifactsData"] | null;
+            /** Persisted Pdf Artifact Id */
+            persisted_pdf_artifact_id: number | null;
+            /** Persisted Report Artifact Id */
+            persisted_report_artifact_id: number | null;
+            report: components["schemas"]["PatientExaminationReportSchema"];
+            /** Warnings */
+            warnings: string[];
+        };
         /**
          * PatientExaminationReportSchema
          * @description Response schema for PatientExaminationReport.
@@ -5716,6 +6564,10 @@ export type components = {
          *     examination edits or terminology migrations.
          */
         PatientExaminationReportSchema: {
+            /** Author Academic Titles */
+            author_academic_titles: string[];
+            /** Author Profession */
+            author_profession: string;
             /**
              * Created At
              * Format: date-time
@@ -5748,6 +6600,8 @@ export type components = {
             /** Rendered Text */
             rendered_text: string;
             runtime_validation_snapshot: components["schemas"]["ReportJsonObject"];
+            /** Source Document Ids */
+            source_document_ids: number[];
             /** Status */
             status: string;
             /** Template Hash */
@@ -5765,8 +6619,135 @@ export type components = {
             updated_at: string;
             /** Updated By Id */
             updated_by_id?: number | null;
+            /**
+             * Uuid
+             * Format: uuid
+             */
+            uuid: string;
             /** Version */
             version: number;
+        };
+        /** PatientExaminationReportSubmissionPayload */
+        PatientExaminationReportSubmissionPayload: {
+            editor_payload?: components["schemas"]["ReportJsonObject"];
+            /** Expected Version */
+            expected_version?: number | null;
+            /** Findings */
+            findings?: components["schemas"]["ReportJsonObject"][];
+            /**
+             * History Limit
+             * @default 5
+             */
+            history_limit: number;
+            /** Indications */
+            indications?: components["schemas"]["ReportJsonObject"][];
+            /** Knowledge Base Module */
+            knowledge_base_module: string;
+            /** Knowledge Base Version */
+            knowledge_base_version: string;
+            patient_data?: components["schemas"]["ReportJsonObject"];
+            /** Patient Examination Id */
+            patient_examination_id: number;
+            /** Patient Interventions */
+            patient_interventions?: string[];
+            /**
+             * Rendered Text
+             * @default
+             */
+            rendered_text: string;
+            /** Report Id */
+            report_id?: number | null;
+            /** Source Document Ids */
+            source_document_ids?: number[] | null;
+            /** @default draft */
+            status: components["schemas"]["ReportStatus"];
+            /**
+             * Template Hash
+             * @default
+             */
+            template_hash: string;
+            /** Template Name */
+            template_name: string;
+            /**
+             * Template Version
+             * @default
+             */
+            template_version: string;
+            /**
+             * Title
+             * @default
+             */
+            title: string;
+        };
+        /**
+         * PatientExaminationReportSubmissionResponseSchema
+         * @description Response of ``save-submission``: ``201`` if the report was created, else ``200``.
+         *
+         *     Every field is always present. ``persisted_*`` fields are ``null`` when the
+         *     submission persisted no ledger record or artifact.
+         */
+        PatientExaminationReportSubmissionResponseSchema: {
+            /** Created */
+            created: boolean;
+            history_context: components["schemas"]["PatientExaminationHistoryContextData"];
+            persisted_artifacts: components["schemas"]["ReportPersistedArtifactsData"] | null;
+            persisted_dtypes_record: components["schemas"]["ReportJsonObject"] | null;
+            /** Persisted Dtypes Record Updated At */
+            persisted_dtypes_record_updated_at: string | null;
+            /** Persisted Pdf Artifact Id */
+            persisted_pdf_artifact_id: number | null;
+            /** Persisted Report Artifact Id */
+            persisted_report_artifact_id: number | null;
+            report: components["schemas"]["PatientExaminationReportSchema"];
+            /** Warnings */
+            warnings: string[];
+        };
+        /** PatientFindingClassificationHistoryData */
+        PatientFindingClassificationHistoryData: {
+            /** Classification Choice Id */
+            classification_choice_id: number | null;
+            /** Classification Choice Name */
+            classification_choice_name: string | null;
+            /** Classification Id */
+            classification_id: number | null;
+            /** Classification Name */
+            classification_name: string | null;
+            /** Id */
+            id: number;
+            numerical_descriptors: components["schemas"]["ReportJsonObject"];
+            subcategories: components["schemas"]["ReportJsonObject"];
+        };
+        /** PatientFindingHistoryData */
+        PatientFindingHistoryData: {
+            /** Classifications */
+            classifications: components["schemas"]["PatientFindingClassificationHistoryData"][];
+            /** Finding Id */
+            finding_id: number | null;
+            /** Finding Name */
+            finding_name: string | null;
+            /** Instance Id */
+            instance_id?: string;
+            /** Interventions */
+            interventions: components["schemas"]["PatientFindingInterventionHistoryData"][];
+            /** Patient Finding Id */
+            patient_finding_id: number;
+        };
+        /** PatientFindingInterventionHistoryData */
+        PatientFindingInterventionHistoryData: {
+            /** Date */
+            date: string | null;
+            /** Id */
+            id: number;
+            /** Intervention Id */
+            intervention_id: number | null;
+            /** Intervention Name */
+            intervention_name: string | null;
+            /** State */
+            state: string | null;
+            /** Time End */
+            time_end: string | null;
+            /** Time Start */
+            time_start: string | null;
         };
         /** PatientLabSampleCreate */
         PatientLabSampleCreate: {
@@ -5985,6 +6966,18 @@ export type components = {
             /** Medication Indices */
             medication_indices?: number[];
         };
+        /** PatientReportIdentityPayload */
+        PatientReportIdentityPayload: {
+            /**
+             * Dob
+             * Format: date
+             */
+            dob: string;
+            /** First Name */
+            first_name: string;
+            /** Last Name */
+            last_name: string;
+        };
         /** PdfTypeReference */
         PdfTypeReference: {
             /** Cut Off Above Lines */
@@ -6001,6 +6994,42 @@ export type components = {
              * @enum {string}
              */
             record_type: "pdf_type";
+        };
+        /** PreferredReportFramePayload */
+        PreferredReportFramePayload: {
+            /** Frame Number */
+            frame_number: number;
+            /** Timestamp */
+            timestamp: number;
+            /** Video Id */
+            video_id: number;
+        };
+        /** PreviousPatientExaminationHistoryData */
+        PreviousPatientExaminationHistoryData: {
+            /** Date End */
+            date_end: string | null;
+            /** Date Start */
+            date_start: string | null;
+            /** Examination Id */
+            examination_id: number | null;
+            /** Examination Name */
+            examination_name: string | null;
+            /** Findings */
+            findings: components["schemas"]["PatientFindingHistoryData"][];
+            /** Patient Examination Id */
+            patient_examination_id: number;
+        };
+        /** ProcessEvidence */
+        ProcessEvidence: {
+            /** Nodes */
+            nodes: components["schemas"]["EvidenceNode"][];
+            profile: components["schemas"]["System"];
+            /**
+             * Schema Version
+             * @constant
+             */
+            schema_version: "process_evidence_v1";
+            version: components["schemas"]["Key"];
         };
         /** ProductGroupReference */
         ProductGroupReference: {
@@ -6057,6 +7086,16 @@ export type components = {
             /** Verified */
             verified: number | null;
         };
+        /**
+         * @description * `physician` - Ärztin/Arzt
+         *     * `medical_student` - Medizinstudierende
+         *     * `nurse` - Pflegefachkraft
+         *     * `medical_assistant` - Medizinische Fachassistenz
+         *     * `medical_informatics` - Medizininformatik
+         *     * `non_medical` - Nichtmedizinisches Personal
+         * @enum {string}
+         */
+        ProfessionEnum: "physician" | "medical_student" | "nurse" | "medical_assistant" | "medical_informatics" | "non_medical";
         /** ProfessionReference */
         ProfessionReference: {
             /** Description */
@@ -6088,6 +7127,42 @@ export type components = {
          * @enum {string}
          */
         ProvenanceRecoveryStatusEnum: "preview" | "recovered";
+        /** PublicationReport */
+        PublicationReport: {
+            /** Digest */
+            digest: string;
+            /** Results */
+            results: components["schemas"]["PublicationResult"][];
+        };
+        /** PublicationRequest */
+        PublicationRequest: {
+            cohort_id: components["schemas"]["_DatabaseId"];
+            /**
+             * Target Ids
+             * @default null
+             */
+            target_ids: components["schemas"]["_DatabaseId"][] | null;
+        };
+        /** PublicationResult */
+        PublicationResult: {
+            /** Id */
+            id: number;
+            /** Name */
+            name: string;
+            status: components["schemas"]["_Status"];
+        };
+        /** PublicationTarget */
+        PublicationTarget: {
+            /** Id */
+            id: number;
+            /** Name */
+            name: string;
+        };
+        /** PublicationTargets */
+        PublicationTargets: {
+            /** Targets */
+            targets: components["schemas"]["PublicationTarget"][];
+        };
         /** QualificationReference */
         QualificationReference: {
             /** Description */
@@ -6118,6 +7193,70 @@ export type components = {
              */
             record_type: "qualification_type";
         };
+        /** Quantity */
+        Quantity: {
+            measurement_type: components["schemas"]["Key"];
+            /**
+             * Reference High
+             * @default null
+             */
+            reference_high: number | null;
+            /**
+             * Reference Low
+             * @default null
+             */
+            reference_low: number | null;
+            unit: components["schemas"]["Coding"];
+            /** Value */
+            value: number;
+        };
+        /**
+         * RecoveryDisplayLabelPayload
+         * @description Local authorized display label fetched separately from recovery evidence.
+         */
+        RecoveryDisplayLabelPayload: {
+            /**
+             * Original Filename
+             * @default null
+             */
+            original_filename: string | null;
+        };
+        RecoveryNoticeDismiss: {
+            /** @default hub_reimport */
+            kind: components["schemas"]["RecoveryNoticeDismissKindEnum"];
+        };
+        /**
+         * @description * `hub_reimport` - hub_reimport
+         *     * `raw_reimport` - raw_reimport
+         * @enum {string}
+         */
+        RecoveryNoticeDismissKindEnum: "hub_reimport" | "raw_reimport";
+        RecoveryQuarantineItem: {
+            actor_id: number | null;
+            finding: components["schemas"]["FindingEnum"];
+            /** Format: uuid */
+            id: string;
+            /** Format: date-time */
+            quarantined_at: string;
+            size_bytes: number;
+            video_id: number | null;
+        };
+        RecoveryQuarantineList: {
+            items: components["schemas"]["RecoveryQuarantineItem"][];
+            total_count: number;
+        };
+        RecoveryQuarantinePurgeBlock: {
+            code: components["schemas"]["CodeEnum"];
+            /** Format: uuid */
+            item_id: string;
+        };
+        RecoveryQuarantinePurgeRequest: {
+            entry_ids: string[];
+        };
+        RecoveryQuarantinePurgeResponse: {
+            blocked: components["schemas"]["RecoveryQuarantinePurgeBlock"][];
+            purged_ids: string[];
+        };
         /** ReferenceCatalogPayload */
         ReferenceCatalogPayload: {
             /** Records */
@@ -6145,6 +7284,34 @@ export type components = {
             record_type: "reference_product";
         };
         ReferenceRecord: components["schemas"]["AiModelReference"] | components["schemas"]["CenterReference"] | components["schemas"]["ContraindicationReference"] | components["schemas"]["DateValueDistributionReference"] | components["schemas"]["DiseaseReference"] | components["schemas"]["DiseaseClassificationReference"] | components["schemas"]["DiseaseClassificationChoiceReference"] | components["schemas"]["EndoscopeReference"] | components["schemas"]["EndoscopeTypeReference"] | components["schemas"]["EndoscopyProcessorReference"] | components["schemas"]["EventReference"] | components["schemas"]["ExaminationReference"] | components["schemas"]["ExaminationIndicationReference"] | components["schemas"]["ExaminationIndicationClassificationReference"] | components["schemas"]["ExaminationIndicationClassificationChoiceReference"] | components["schemas"]["ExaminationTimeReference"] | components["schemas"]["ExaminationTimeTypeReference"] | components["schemas"]["ExaminationTypeReference"] | components["schemas"]["FindingReference"] | components["schemas"]["FindingClassificationReference"] | components["schemas"]["FindingClassificationChoiceReference"] | components["schemas"]["FindingClassificationTypeReference"] | components["schemas"]["FindingInterventionReference"] | components["schemas"]["FindingInterventionTypeReference"] | components["schemas"]["FindingTypeReference"] | components["schemas"]["GenderReference"] | components["schemas"]["GenderAliasReference"] | components["schemas"]["InformationSourceReference"] | components["schemas"]["InformationSourceTypeReference"] | components["schemas"]["LabValueReference"] | components["schemas"]["LabelReference"] | components["schemas"]["LabelSetReference"] | components["schemas"]["LabelTypeReference"] | components["schemas"]["MedicationReference"] | components["schemas"]["MedicationIndicationReference"] | components["schemas"]["MedicationIndicationTypeReference"] | components["schemas"]["MedicationIntakeTimeReference"] | components["schemas"]["MedicationScheduleReference"] | components["schemas"]["ModelTypeReference"] | components["schemas"]["MultipleCategoricalValueDistributionReference"] | components["schemas"]["NumericValueDistributionReference"] | components["schemas"]["OrganReference"] | components["schemas"]["PatientLabSampleTypeReference"] | components["schemas"]["PdfTypeReference"] | components["schemas"]["ReportReaderFlagReference"] | components["schemas"]["RiskReference"] | components["schemas"]["RiskTypeReference"] | components["schemas"]["SingleCategoricalValueDistributionReference"] | components["schemas"]["TagReference"] | components["schemas"]["UnitReference"] | components["schemas"]["VideoSegmentationLabelReference"] | components["schemas"]["VideoSegmentationLabelSetReference"] | components["schemas"]["CenterResourceReference"] | components["schemas"]["CenterWasteReference"] | components["schemas"]["EmissionFactorReference"] | components["schemas"]["MaterialReference"] | components["schemas"]["ProductReference"] | components["schemas"]["ProductGroupReference"] | components["schemas"]["ProductMaterialReference"] | components["schemas"]["ProductWeightReference"] | components["schemas"]["ProfessionReference"] | components["schemas"]["QualificationReference"] | components["schemas"]["QualificationTypeReference"] | components["schemas"]["ReferenceProductReference"] | components["schemas"]["ResourceReference"] | components["schemas"]["ShiftReference"] | components["schemas"]["ShiftTypeReference"] | components["schemas"]["TransportRouteReference"] | components["schemas"]["WasteReference"];
+        /**
+         * ReportExportFrameDetailDisplayData
+         * @description Additive German display names; ``*_name`` fields stay identifiers.
+         */
+        ReportExportFrameDetailDisplayData: {
+            /** Caption */
+            caption: string;
+            /** Finding Name */
+            finding_name: string | null;
+            /** Finding Name De */
+            finding_name_de: string | null;
+            /** Frame Id */
+            frame_id: number;
+            /** Frame Number */
+            frame_number: number;
+            /** Label Name */
+            label_name: string | null;
+            /** Label Name De */
+            label_name_de: string | null;
+            /** Segment Id */
+            segment_id: number | null;
+            /** Stream Url */
+            stream_url: string;
+            /** Timestamp */
+            timestamp?: number;
+            /** Video Id */
+            video_id: number;
+        };
         /** ReportFrameCandidate */
         ReportFrameCandidate: {
             /** Frame Number */
@@ -6186,6 +7353,19 @@ export type components = {
             [key: string]: components["schemas"]["ReportJsonValue"];
         };
         ReportJsonValue: components["schemas"]["JsonValue"] | components["schemas"]["JsonNull"];
+        /** ReportPersistedArtifactsData */
+        ReportPersistedArtifactsData: {
+            /** Full Report Id */
+            full_report_id: number | null;
+            /** Patient Timeline Url */
+            patient_timeline_url: string | null;
+            /** Pdf Download Url */
+            pdf_download_url: string | null;
+            /** Pdf Id */
+            pdf_id: number | null;
+            /** Pdf View Url */
+            pdf_view_url: string | null;
+        };
         /** ReportReaderFlagReference */
         ReportReaderFlagReference: {
             /** Name */
@@ -6198,6 +7378,8 @@ export type components = {
             /** Value */
             value: string;
         };
+        /** @enum {string} */
+        ReportStatus: "draft" | "final";
         /** ResourceReference */
         ResourceReference: {
             /** Name */
@@ -6245,6 +7427,8 @@ export type components = {
             finding_id: number | null;
             /** Finding Name */
             finding_name: string | null;
+            /** Finding Name De */
+            finding_name_de?: string | null;
             /** Patient Finding Id */
             patient_finding_id: number;
         };
@@ -6284,6 +7468,8 @@ export type components = {
             label_id: number | null;
             /** Label Name */
             label_name: string | null;
+            /** Label Name De */
+            label_name_de?: string | null;
             /** Segment Duration Seconds */
             segment_duration_seconds: number | null;
             /** Segment Id */
@@ -6369,6 +7555,11 @@ export type components = {
              */
             record_type: "single_categorical_value_distribution";
         };
+        /**
+         * Source
+         * @enum {string}
+         */
+        Source: "system" | "human";
         /** StudyAnnotationLabel */
         StudyAnnotationLabel: {
             /**
@@ -6409,6 +7600,7 @@ export type components = {
             /** Name */
             name: string;
         };
+        System: string;
         /** TagReference */
         TagReference: {
             /** Name */
@@ -6456,6 +7648,27 @@ export type components = {
             unmapped: string[];
             video: number;
         };
+        VideoDownloadName: {
+            filename: string;
+            renamed_for_privacy: boolean;
+        };
+        /** @description OpenAPI representation; validation uses the shared contract. */
+        VideoIdentityReviewRequest: {
+            /** Format: date */
+            examination_date?: string | null;
+            no_more_names_confirmed: components["schemas"]["NoMoreNamesConfirmedEnum"];
+            tags?: string[];
+            validation_comment?: string | null;
+        };
+        VideoIdentityReviewResponse: {
+            status: components["schemas"]["VideoIdentityReviewResponseStatusEnum"];
+            video_id: number;
+        };
+        /**
+         * @description * `validated` - validated
+         * @enum {string}
+         */
+        VideoIdentityReviewResponseStatusEnum: "validated";
         VideoMaskCatalogue: {
             masks: components["schemas"]["VideoMaskProfile"][];
         };
@@ -6513,6 +7726,18 @@ export type components = {
              */
             record_type: "waste";
         };
+        _DatabaseId: number;
+        /** Format: uuid */
+        _Identifier: string;
+        _PlanDigest: string;
+        _RecordId: number;
+        _SelectedIndication: {
+            readonly examination_indication_id: number;
+            readonly indication_choice_id: number | null;
+        };
+        _StateVersion: number;
+        /** @enum {string} */
+        _Status: "applied" | "pending" | "failed" | "unreachable" | "review" | "rejected";
     };
     responses: never;
     parameters: never;
@@ -7469,6 +8694,120 @@ export interface operations {
             };
         };
     };
+    fhir_r4_Patient_$everything_retrieve: {
+        parameters: {
+            query?: {
+                format?: "fhir-json" | "json";
+            };
+            header?: never;
+            path: {
+                resource_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description No response body */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    fhir_r4_metadata_retrieve: {
+        parameters: {
+            query?: {
+                format?: "fhir-json" | "json";
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description No response body */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    fhir_r4_search: {
+        parameters: {
+            query?: {
+                format?: "fhir-json" | "json";
+            };
+            header?: never;
+            path: {
+                resource_type: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description No response body */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    fhir_r4_retrieve: {
+        parameters: {
+            query?: {
+                format?: "fhir-json" | "json";
+            };
+            header?: never;
+            path: {
+                resource_id: string;
+                resource_type: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description No response body */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    findings_tags_create: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                finding_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["FindingTagInput"];
+                "application/x-www-form-urlencoded": components["schemas"]["FindingTagInput"];
+                "multipart/form-data": components["schemas"]["FindingTagInput"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FindingTagOutput"];
+                };
+            };
+        };
+    };
     genders_list: {
         parameters: {
             query?: never;
@@ -8335,6 +9674,362 @@ export interface operations {
             };
         };
     };
+    media_recovery_runs_list: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MediaRecoveryRunListResponse"];
+                };
+            };
+            /** @description Invalid request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MediaRecoveryErrorResponse"];
+                };
+            };
+            /** @description Center or maintenance access denied */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MediaRecoveryErrorResponse"];
+                };
+            };
+            /** @description Resource not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MediaRecoveryErrorResponse"];
+                };
+            };
+            /** @description Recovery state, version or digest conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MediaRecoveryErrorResponse"];
+                };
+            };
+        };
+    };
+    media_recovery_runs_create: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: {
+            content: {
+                "application/json": components["schemas"]["MediaRecoveryStartRequest"];
+                "application/x-www-form-urlencoded": components["schemas"]["MediaRecoveryStartRequest"];
+                "multipart/form-data": components["schemas"]["MediaRecoveryStartRequest"];
+            };
+        };
+        responses: {
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MediaRecoveryRunSummary"];
+                };
+            };
+            /** @description Invalid request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MediaRecoveryErrorResponse"];
+                };
+            };
+            /** @description Center or maintenance access denied */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MediaRecoveryErrorResponse"];
+                };
+            };
+            /** @description Resource not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MediaRecoveryErrorResponse"];
+                };
+            };
+            /** @description Recovery state, version or digest conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MediaRecoveryErrorResponse"];
+                };
+            };
+        };
+    };
+    media_recovery_runs_retrieve: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                run_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MediaRecoveryRunDetail"];
+                };
+            };
+            /** @description Invalid request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MediaRecoveryErrorResponse"];
+                };
+            };
+            /** @description Center or maintenance access denied */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MediaRecoveryErrorResponse"];
+                };
+            };
+            /** @description Resource not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MediaRecoveryErrorResponse"];
+                };
+            };
+            /** @description Recovery state, version or digest conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MediaRecoveryErrorResponse"];
+                };
+            };
+        };
+    };
+    media_recovery_runs_apply_create: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                run_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["MediaRecoveryApplyRequest"];
+                "application/x-www-form-urlencoded": components["schemas"]["MediaRecoveryApplyRequest"];
+                "multipart/form-data": components["schemas"]["MediaRecoveryApplyRequest"];
+            };
+        };
+        responses: {
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MediaRecoveryRunSummary"];
+                };
+            };
+            /** @description Invalid request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MediaRecoveryErrorResponse"];
+                };
+            };
+            /** @description Center or maintenance access denied */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MediaRecoveryErrorResponse"];
+                };
+            };
+            /** @description Resource not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MediaRecoveryErrorResponse"];
+                };
+            };
+            /** @description Recovery state, version or digest conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MediaRecoveryErrorResponse"];
+                };
+            };
+        };
+    };
+    media_recovery_runs_cancel_create: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                run_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MediaRecoveryRunSummary"];
+                };
+            };
+            /** @description Invalid request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MediaRecoveryErrorResponse"];
+                };
+            };
+            /** @description Center or maintenance access denied */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MediaRecoveryErrorResponse"];
+                };
+            };
+            /** @description Resource not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MediaRecoveryErrorResponse"];
+                };
+            };
+            /** @description Recovery state, version or digest conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MediaRecoveryErrorResponse"];
+                };
+            };
+        };
+    };
+    media_recovery_runs_decisions_create: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                run_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["MediaRecoveryDecisionsRequest"];
+                "application/x-www-form-urlencoded": components["schemas"]["MediaRecoveryDecisionsRequest"];
+                "multipart/form-data": components["schemas"]["MediaRecoveryDecisionsRequest"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MediaRecoveryRunSummary"];
+                };
+            };
+            /** @description Invalid request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MediaRecoveryErrorResponse"];
+                };
+            };
+            /** @description Center or maintenance access denied */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MediaRecoveryErrorResponse"];
+                };
+            };
+            /** @description Resource not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MediaRecoveryErrorResponse"];
+                };
+            };
+            /** @description Recovery state, version or digest conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MediaRecoveryErrorResponse"];
+                };
+            };
+        };
+    };
     media_sensitive_media_id_retrieve: {
         parameters: {
             query?: never;
@@ -8371,6 +10066,50 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+        };
+    };
+    media_storage_quarantine_retrieve: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RecoveryQuarantineList"];
+                };
+            };
+        };
+    };
+    media_storage_quarantine_purge_create: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RecoveryQuarantinePurgeRequest"];
+                "application/x-www-form-urlencoded": components["schemas"]["RecoveryQuarantinePurgeRequest"];
+                "multipart/form-data": components["schemas"]["RecoveryQuarantinePurgeRequest"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RecoveryQuarantinePurgeResponse"];
+                };
             };
         };
     };
@@ -8489,6 +10228,228 @@ export interface operations {
             path: {
                 mapping_id: string;
             };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description No response body */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    media_studies_vocabulary_retrieve: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description No response body */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    media_studies_vocabulary_clinical_retrieve: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description No response body */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    media_studies_vocabulary_clinical_create: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description No response body */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    media_studies_vocabulary_conflicts_retrieve: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description No response body */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    media_studies_vocabulary_conflicts_create: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description No response body */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    media_studies_vocabulary_entries_retrieve: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description No response body */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    media_studies_vocabulary_entries_create: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description No response body */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    media_studies_vocabulary_publication_retrieve: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PublicationTargets"];
+                };
+            };
+        };
+    };
+    media_studies_vocabulary_publication_create: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PublicationRequest"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PublicationReport"];
+                };
+            };
+        };
+    };
+    media_studies_vocabulary_receive_create: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description No response body */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    media_studies_vocabulary_terminology_entries_retrieve: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description No response body */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    media_studies_vocabulary_terminology_entries_create: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
             cookie?: never;
         };
         requestBody?: never;
@@ -9141,12 +11102,95 @@ export interface operations {
             };
         };
     };
+    media_videos_download_name_retrieve: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["VideoDownloadName"];
+                };
+            };
+        };
+    };
     media_videos_download_retrieve: {
         parameters: {
             query?: never;
             header?: never;
             path: {
                 id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description No response body */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    media_videos_electrical_activations_retrieve: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                activation_log_id: number;
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description No response body */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    media_videos_electrical_measurements_retrieve: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description No response body */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    media_videos_electrical_measurements_frames_retrieve: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+                measurement_id: number;
             };
             cookie?: never;
         };
@@ -9448,6 +11492,33 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+        };
+    };
+    media_videos_revalidation_create: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["VideoIdentityReviewRequest"];
+                "application/x-www-form-urlencoded": components["schemas"]["VideoIdentityReviewRequest"];
+                "multipart/form-data": components["schemas"]["VideoIdentityReviewRequest"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["VideoIdentityReviewResponse"];
+                };
             };
         };
     };
@@ -9937,6 +12008,89 @@ export interface operations {
             };
         };
     };
+    media_videos_recovery_display_label_retrieve: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                video_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RecoveryDisplayLabelPayload"];
+                };
+            };
+            /** @description Invalid request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MediaRecoveryErrorResponse"];
+                };
+            };
+            /** @description Center or maintenance access denied */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MediaRecoveryErrorResponse"];
+                };
+            };
+            /** @description Resource not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MediaRecoveryErrorResponse"];
+                };
+            };
+            /** @description Recovery state, version or digest conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MediaRecoveryErrorResponse"];
+                };
+            };
+        };
+    };
+    media_videos_recovery_notice_dismiss_create: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                video_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: {
+            content: {
+                "application/json": components["schemas"]["RecoveryNoticeDismiss"];
+                "application/x-www-form-urlencoded": components["schemas"]["RecoveryNoticeDismiss"];
+                "multipart/form-data": components["schemas"]["RecoveryNoticeDismiss"];
+            };
+        };
+        responses: {
+            /** @description Recovery notice dismissed for this reviewer */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
     media_workflow_stages_retrieve: {
         parameters: {
             query?: never;
@@ -9963,6 +12117,7 @@ export interface operations {
                 status?: string | null;
                 template_name?: string | null;
                 is_active?: boolean | null;
+                only_mine?: boolean;
             };
             header?: never;
             path?: never;
@@ -10038,7 +12193,11 @@ export interface operations {
             path?: never;
             cookie?: never;
         };
-        requestBody?: never;
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PatientExaminationReportMakeReportPayload"];
+            };
+        };
         responses: {
             /** @description OK */
             200: {
@@ -10046,13 +12205,44 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
+                    "application/json": components["schemas"]["PatientExaminationReportMakeReportResponseSchema"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
                     "application/json": {
-                        [key: string]: unknown;
+                        [key: string]: string;
                     };
                 };
             };
             /** @description Not Found */
             404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        [key: string]: string;
+                    };
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        [key: string]: string;
+                    };
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -10082,7 +12272,11 @@ export interface operations {
             path?: never;
             cookie?: never;
         };
-        requestBody?: never;
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PatientExaminationReportSubmissionPayload"];
+            };
+        };
         responses: {
             /** @description OK */
             200: {
@@ -10090,9 +12284,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": {
-                        [key: string]: unknown;
-                    };
+                    "application/json": components["schemas"]["PatientExaminationReportSubmissionResponseSchema"];
                 };
             };
             /** @description Created */
@@ -10101,8 +12293,50 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
+                    "application/json": components["schemas"]["PatientExaminationReportSubmissionResponseSchema"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
                     "application/json": {
-                        [key: string]: unknown;
+                        [key: string]: string;
+                    };
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        [key: string]: string;
+                    };
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        [key: string]: string;
+                    };
+                };
+            };
+            /** @description Service Unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        [key: string]: string;
                     };
                 };
             };
@@ -10164,6 +12398,28 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["SegmentFrameSelectorResponseSchema"];
+                };
+            };
+        };
+    };
+    endoreg_db_views_patient_report_patient_examination_report_source_documents: {
+        parameters: {
+            query: {
+                patient_examination_id: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": number[];
                 };
             };
         };
@@ -10314,7 +12570,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["PatientExamination"][];
+                    "application/json": components["schemas"]["PatientExaminationPage"];
                 };
             };
         };
@@ -10373,7 +12629,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["PatientExamination"];
+                    "application/json": components["schemas"]["PatientExaminationDetail"];
                 };
             };
         };
@@ -10389,9 +12645,9 @@ export interface operations {
         };
         requestBody: {
             content: {
-                "application/json": components["schemas"]["PatientExamination"];
-                "application/x-www-form-urlencoded": components["schemas"]["PatientExamination"];
-                "multipart/form-data": components["schemas"]["PatientExamination"];
+                "application/json": components["schemas"]["PatientExaminationDetail"];
+                "application/x-www-form-urlencoded": components["schemas"]["PatientExaminationDetail"];
+                "multipart/form-data": components["schemas"]["PatientExaminationDetail"];
             };
         };
         responses: {
@@ -10400,29 +12656,8 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["PatientExamination"];
+                    "application/json": components["schemas"]["PatientExaminationDetail"];
                 };
-            };
-        };
-    };
-    patient_examinations_destroy: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                /** @description A unique integer value identifying this Patient Examination. */
-                id: number;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description No response body */
-            204: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
             };
         };
     };
@@ -10437,9 +12672,9 @@ export interface operations {
         };
         requestBody?: {
             content: {
-                "application/json": components["schemas"]["PatchedPatientExamination"];
-                "application/x-www-form-urlencoded": components["schemas"]["PatchedPatientExamination"];
-                "multipart/form-data": components["schemas"]["PatchedPatientExamination"];
+                "application/json": components["schemas"]["PatchedPatientExaminationPatchResponse"];
+                "application/x-www-form-urlencoded": components["schemas"]["PatchedPatientExaminationPatchResponse"];
+                "multipart/form-data": components["schemas"]["PatchedPatientExaminationPatchResponse"];
             };
         };
         responses: {
@@ -10448,7 +12683,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["PatientExamination"];
+                    "application/json": components["schemas"]["PatientExaminationPatchResponse"];
                 };
             };
         };
@@ -10470,7 +12705,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["PatientExamination"];
+                    "application/json": components["schemas"]["PatientExaminationDetails"];
                 };
             };
         };
@@ -10536,6 +12771,56 @@ export interface operations {
             cookie?: never;
         };
         requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PatientExamination"];
+                };
+            };
+        };
+    };
+    patient_examinations_finding_recommendations_retrieve: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description A unique integer value identifying this Patient Examination. */
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PatientExamination"];
+                };
+            };
+        };
+    };
+    patient_examinations_finding_recommendations_create: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description A unique integer value identifying this Patient Examination. */
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PatientExamination"];
+                "application/x-www-form-urlencoded": components["schemas"]["PatientExamination"];
+                "multipart/form-data": components["schemas"]["PatientExamination"];
+            };
+        };
         responses: {
             200: {
                 headers: {
@@ -11294,6 +13579,50 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+        };
+    };
+    settings_application_my_annotation_profile_retrieve: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AnnotatorProfile"];
+                };
+            };
+        };
+    };
+    settings_application_my_annotation_profile_update: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AnnotatorProfile"];
+                "application/x-www-form-urlencoded": components["schemas"]["AnnotatorProfile"];
+                "multipart/form-data": components["schemas"]["AnnotatorProfile"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AnnotatorProfile"];
+                };
             };
         };
     };

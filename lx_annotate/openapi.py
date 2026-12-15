@@ -2,12 +2,30 @@
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from typing import cast
 
 from drf_spectacular.openapi import AutoSchema
 from drf_spectacular.types import OpenApiTypes
 from drf_spectacular.utils import OpenApiParameter, _SerializerType
 from pydantic import BaseModel
+
+Endpoint = tuple[str, str, str, Callable]
+
+
+def mounted_endpoints(endpoints: list[Endpoint]) -> list[Endpoint]:
+    """Match the literal FHIR path and the numeric examination detail view."""
+    mounted = []
+    for path, pattern, method, callback in endpoints:
+        # DRF strips the literal dollar sign as if it were a regex anchor.
+        if pattern.endswith("/$everything") and path.endswith("/everything"):
+            path = path.removesuffix("/everything") + "/$everything"
+        # Django resolves numeric IDs to the explicit detail view before the
+        # router. Merging the router's methods would advertise a spurious DELETE.
+        if path == "/patient-examinations/{pk}/" and hasattr(callback, "actions"):
+            continue
+        mounted.append((path, pattern, method, callback))
+    return mounted
 
 
 class ApplicationAutoSchema(AutoSchema):
@@ -105,6 +123,8 @@ class ApplicationAutoSchema(AutoSchema):
     # Keep detail identifiers stable; distinguish collections and compatibility
     # routes before spectacular's order-dependent collision suffixing runs.
     operation_ids = {
+        ("/fhir/r4/{resource_type}", "GET"): "fhir_r4_search",
+        ("/patient-examinations/list/", "GET"): "patient_examinations_list_list",
         ("/media/studies/", "GET"): "media_studies_list",
         (
             "/media-management/force-remove/{file_id}/",

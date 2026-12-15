@@ -11,7 +11,16 @@ export type paths = {
             path?: never;
             cookie?: never;
         };
-        /** Choices By Classification */
+        /**
+         * Choices By Classification
+         * @description List the choices allowed for a host classification.
+         *
+         *     The response is an object with a ``choices`` list. The knowledge base is
+         *     chosen as in ``findings_by_examination``. No authentication is required.
+         *
+         *     Errors: ``404`` if the classification or patient examination does not
+         *     exist, ``409`` if the knowledge-base identity is incomplete or conflicting.
+         */
         get: operations["lx_dtypes_django_api_findings_routes_choices_by_classification"];
         put?: never;
         post?: never;
@@ -30,7 +39,11 @@ export type paths = {
         };
         /**
          * Core Concepts By Module
-         * @description Return canonical core concept payloads for one KB module.
+         * @description Return the core terminology concepts of a knowledge-base module.
+         *
+         *     Without ``module_version`` the active version is used. The response adds
+         *     ``knowledge_base_module`` and ``knowledge_base_version`` so the caller can
+         *     record which version it received. No authentication is required.
          */
         get: operations["lx_dtypes_django_api_findings_routes_core_concepts_by_module"];
         put?: never;
@@ -48,7 +61,13 @@ export type paths = {
             path?: never;
             cookie?: never;
         };
-        /** Examinations Catalog */
+        /**
+         * Examinations Catalog
+         * @description List all host examinations with their available findings.
+         *
+         *     Findings are filtered by the active knowledge-base version, which stays
+         *     the same for the whole response. No authentication is required.
+         */
         get: operations["lx_dtypes_django_api_examinations_routes_examinations_catalog"];
         put?: never;
         post?: never;
@@ -65,7 +84,15 @@ export type paths = {
             path?: never;
             cookie?: never;
         };
-        /** Examination Detail */
+        /**
+         * Examination Detail
+         * @description Return one host examination with its available findings.
+         *
+         *     Findings are filtered by the active knowledge-base version. No
+         *     authentication is required.
+         *
+         *     Errors: ``404`` if the examination does not exist.
+         */
         get: operations["lx_dtypes_django_api_examinations_routes_examination_detail"];
         put?: never;
         post?: never;
@@ -82,7 +109,27 @@ export type paths = {
             path?: never;
             cookie?: never;
         };
-        /** Findings By Examination */
+        /**
+         * Findings By Examination
+         * @description List the findings available for a host examination.
+         *
+         *     Omit ``limit`` for the legacy array. With ``limit`` (1–200), return
+         *     ``count``, ``offset`` and ``results`` in ascending finding ID order.
+         *     Offset counts permitted findings only. Pages omit the duplicate
+         *     ``FindingClassifications`` alias. Invalid page bounds return ``422``.
+         *
+         *     Only findings that the knowledge base defines for this examination are
+         *     returned, each with its allowed classifications. The knowledge base is
+         *     chosen as follows: an explicit ``module_name`` and ``module_version`` (both
+         *     required together); otherwise the version pinned on
+         *     ``patient_examination_id``; otherwise the active version. An explicit
+         *     identity must match a given patient examination. No authentication is
+         *     required.
+         *
+         *     Errors: ``404`` if the examination or patient examination does not exist
+         *     or they do not belong together, ``409`` if the knowledge-base identity is
+         *     incomplete or conflicts with the patient examination.
+         */
         get: operations["lx_dtypes_django_api_findings_routes_findings_by_examination"];
         put?: never;
         post?: never;
@@ -99,8 +146,45 @@ export type paths = {
             path?: never;
             cookie?: never;
         };
-        /** Indications By Examination */
+        /**
+         * Indications By Examination
+         * @description List indications, allowed choices and interventions for a host examination.
+         *
+         *     Use limit (1–200) and offset for pages in ascending host ID order.
+         *
+         *     Only indications that the knowledge base defines for this examination are
+         *     returned. The knowledge base is chosen as in ``findings_by_examination``.
+         *     No authentication is required.
+         *
+         *     Errors: ``404`` if the examination or patient examination does not exist
+         *     or they do not belong together, ``409`` if the knowledge-base identity is
+         *     incomplete or conflicting.
+         */
         get: operations["lx_dtypes_django_api_indications_routes_indications_by_examination"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/dtypes-api/examinations/{examination_id}/interventions/": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Interventions By Examination
+         * @description List interventions by canonical name with separate treatment, causal and indication edges.
+         *
+         *     Uses the same knowledge-base identity and optional limit (1–200) and offset
+         *     as findings. No authentication is required. Names are the stable keys for
+         *     examination-level recording. No patient observations are returned.
+         */
+        get: operations["lx_dtypes_django_api_indications_routes_interventions_by_examination"];
         put?: never;
         post?: never;
         delete?: never;
@@ -116,7 +200,16 @@ export type paths = {
             path?: never;
             cookie?: never;
         };
-        /** Classifications By Finding */
+        /**
+         * Classifications By Finding
+         * @description List the classifications allowed for a host finding.
+         *
+         *     The knowledge base is chosen as in ``findings_by_examination``. No
+         *     authentication is required.
+         *
+         *     Errors: ``404`` if the finding or patient examination does not exist,
+         *     ``409`` if the knowledge-base identity is incomplete or conflicting.
+         */
         get: operations["lx_dtypes_django_api_findings_routes_classifications_by_finding"];
         put?: never;
         post?: never;
@@ -133,8 +226,44 @@ export type paths = {
             path?: never;
             cookie?: never;
         };
-        /** Indications Tree */
+        /**
+         * Indications Tree
+         * @description Return the indications with the examinations they apply to.
+         *
+         *     Each indication lists the host examinations where the knowledge base
+         *     allows it, with their available findings. Covers every host
+         *     examination, or only the examination of ``patient_examination_id``
+         *     when given. The knowledge base is chosen as in
+         *     ``findings_by_examination``. No authentication is required.
+         *
+         *     Errors: ``404`` if the patient examination does not exist, ``409`` if the
+         *     knowledge-base identity is incomplete or conflicting.
+         */
         get: operations["lx_dtypes_django_api_indications_routes_indications_tree"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/dtypes-api/knowledge-bases/{module_name}/{version}/examinations/{examination_name}/indications": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Examination Indications
+         * @description List declared indications without host database IDs or template placement.
+         *
+         *     Returns core indication records sorted by name, including localized names
+         *     and classification/intervention references. No authentication is required.
+         *     Errors: ``404`` for an unknown examination, ``409`` for an invalid graph.
+         */
+        get: operations["lx_dtypes_django_api_knowledge_base_graph_routes_examination_indications"];
         put?: never;
         post?: never;
         delete?: never;
@@ -152,7 +281,14 @@ export type paths = {
         };
         /**
          * Examination Reporting Context
-         * @description Return the closed terminology/template projection for one examination.
+         * @description Return the terminology and templates relevant to one examination.
+         *
+         *     The response is a closed projection of the graph: the examination, its
+         *     findings, classifications, choices, indications, and report templates. No
+         *     authentication is required.
+         *
+         *     Errors: ``404`` if the examination is unknown, ``409`` if the knowledge
+         *     base cannot produce a coherent context.
          */
         get: operations["lx_dtypes_django_api_knowledge_base_graph_routes_examination_reporting_context"];
         put?: never;
@@ -172,7 +308,13 @@ export type paths = {
         };
         /**
          * Knowledge Base Graph
-         * @description Return one deterministic, fully resolved terminology graph snapshot.
+         * @description Return the terminology graph of one knowledge-base version.
+         *
+         *     The snapshot is deterministic for a given ``module_name`` and ``version``
+         *     and contains every concept node and relationship edge. Results are cached.
+         *     No authentication is required.
+         *
+         *     Errors: ``409`` if the knowledge base cannot produce a coherent graph.
          */
         get: operations["lx_dtypes_django_api_knowledge_base_graph_routes_knowledge_base_graph"];
         put?: never;
@@ -190,10 +332,33 @@ export type paths = {
             path?: never;
             cookie?: never;
         };
-        /** Get Patient Examination Dtypes Record */
+        /**
+         * Get Patient Examination Dtypes Record
+         * @description Return the persisted LXDM record of a patient examination.
+         *
+         *     Returns an empty object if the examination has no record yet.
+         *
+         *     This route performs no authentication or authorization itself. Hosts that
+         *     mount it must restrict access to the examination.
+         *
+         *     Errors: ``404`` if the patient examination does not exist.
+         */
         get: operations["lx_dtypes_django_api_report_template_routes_get_patient_examination_dtypes_record"];
         put?: never;
-        /** Persist Patient Examination Dtypes Record Route */
+        /**
+         * Persist Patient Examination Dtypes Record Route
+         * @description Replace the persisted LXDM record of a patient examination.
+         *
+         *     The request body is a complete ``PExamination``. Persistence is delegated
+         *     to the host's ``persist_patient_examination_dtypes_record`` callback.
+         *
+         *     This route performs no authentication or authorization itself. Hosts that
+         *     mount it must restrict access to the examination.
+         *
+         *     Errors: ``404`` if the patient examination does not exist, ``422`` if the
+         *     host rejects the record, ``501`` if the host has not configured
+         *     persistence.
+         */
         post: operations["lx_dtypes_django_api_report_template_routes_persist_patient_examination_dtypes_record_route"];
         delete?: never;
         options?: never;
@@ -208,10 +373,41 @@ export type paths = {
             path?: never;
             cookie?: never;
         };
-        /** List Patient Findings */
+        /**
+         * List Patient Findings
+         * @description List the active patient findings visible to the caller.
+         *
+         *     Results are limited by the host's ``patient_findings_queryset_for_request``
+         *     callback, normally to the caller's center. ``patient_examination`` filters
+         *     the list to one examination. With ``reporting_fields``, each occurrence
+         *     also includes stored descriptor observations and active intervention details.
+         *
+         *     Authentication: required.
+         *
+         *     Errors: ``401`` without credentials.
+         */
         get: operations["lx_dtypes_django_api_findings_routes_list_patient_findings"];
         put?: never;
-        /** Create Patient Finding */
+        /**
+         * Create Patient Finding
+         * @description Record a finding for a patient examination.
+         *
+         *     The finding must be allowed for the examination by both the host and the
+         *     examination's knowledge-base version. Optional classifications are saved
+         *     with it, and the examination's LXDM record is refreshed in the same
+         *     transaction.
+         *
+         *     The request is idempotent when ``instance_id`` is set: repeating it with
+         *     the same finding and classifications returns the stored finding.
+         *
+         *     Authentication: required, with access to the patient examination.
+         *
+         *     Errors: ``401`` without credentials; ``404`` if the examination is missing
+         *     or not accessible, or the finding is missing; ``400`` for a finding or
+         *     choice that is not allowed, or a duplicate active finding; ``409`` if a
+         *     repeated ``instance_id`` request differs from the stored finding, or the
+         *     examination has no pinned knowledge-base version.
+         */
         post: operations["lx_dtypes_django_api_findings_routes_create_patient_finding"];
         delete?: never;
         options?: never;
@@ -229,11 +425,36 @@ export type paths = {
         get?: never;
         put?: never;
         post?: never;
-        /** Delete Patient Finding */
+        /**
+         * Delete Patient Finding
+         * @description Deactivate a patient finding.
+         *
+         *     The finding is not deleted: it is marked inactive with the actor and time.
+         *     The examination's LXDM record is refreshed in the same transaction.
+         *
+         *     Authentication: required, with access to the patient finding.
+         *
+         *     Errors: ``401`` without credentials, ``404`` if the patient finding is
+         *     missing or not accessible.
+         */
         delete: operations["lx_dtypes_django_api_findings_routes_delete_patient_finding"];
         options?: never;
         head?: never;
-        /** Patch Patient Finding */
+        /**
+         * Patch Patient Finding
+         * @description Update a patient finding.
+         *
+         *     Each field is optional. ``finding`` replaces the finding type,
+         *     ``is_active`` deactivates or reactivates it (recording the actor and
+         *     time), and ``classifications`` replaces all classifications. The
+         *     examination's LXDM record is refreshed in the same transaction.
+         *
+         *     Authentication: required, with access to the patient finding.
+         *
+         *     Errors: ``401`` without credentials, ``404`` if the patient finding is
+         *     missing or not accessible, ``400`` for values not allowed by the knowledge
+         *     base, ``409`` if the examination has no pinned knowledge-base version.
+         */
         patch: operations["lx_dtypes_django_api_findings_routes_patch_patient_finding"];
         trace?: never;
     };
@@ -246,7 +467,22 @@ export type paths = {
         };
         get?: never;
         put?: never;
-        /** Set Patient Finding Classifications */
+        /**
+         * Set Patient Finding Classifications
+         * @description Set the classifications of a patient finding.
+         *
+         *     With ``replace`` (the default) existing classifications are removed first;
+         *     otherwise the given ones are added. Every classification and choice must
+         *     be allowed for the finding by the knowledge base. The examination's LXDM
+         *     record is refreshed in the same transaction.
+         *
+         *     Authentication: required, with access to the patient finding.
+         *
+         *     Errors: ``401`` without credentials, ``404`` if the patient finding is
+         *     missing or not accessible, ``400`` for unknown or disallowed
+         *     classifications or choices, ``409`` if the examination has no pinned
+         *     knowledge-base version.
+         */
         post: operations["lx_dtypes_django_api_findings_routes_set_patient_finding_classifications"];
         delete?: never;
         options?: never;
@@ -263,7 +499,15 @@ export type paths = {
         };
         /**
          * Builder Report Templates By Examination
-         * @description Return preview exports for all builder templates, including drafts.
+         * @description List all report templates for one examination, including drafts.
+         *
+         *     Returns builder preview exports, which include draft templates and their
+         *     readiness information.
+         *
+         *     Authentication: requires the ``report_template:read`` capability.
+         *
+         *     Errors: ``401``/``403`` for missing credentials or capability, ``400`` if
+         *     ``version`` is empty.
          */
         get: operations["lx_dtypes_django_api_report_template_routes_builder_report_templates_by_examination"];
         put?: never;
@@ -283,7 +527,18 @@ export type paths = {
         };
         get?: never;
         put?: never;
-        /** Export Report Template Package */
+        /**
+         * Export Report Template Package
+         * @description Build a downloadable knowledge-base package from report-template builder input.
+         *
+         *     The response contains the generated ``config.yaml``, report-template YAML,
+         *     and validator YAML as strings. Nothing is written to disk.
+         *
+         *     Authentication: requires the ``report_template:write`` capability.
+         *
+         *     Errors: ``401`` without credentials, ``403`` without the capability,
+         *     ``400`` if the builder input cannot form a valid package.
+         */
         post: operations["lx_dtypes_django_api_report_template_routes_export_report_template_package"];
         delete?: never;
         options?: never;
@@ -302,7 +557,18 @@ export type paths = {
         put?: never;
         /**
          * Save Report Template
-         * @description Persist a new report-template YAML file into one lx_dtypes knowledge-base module.
+         * @description Save a new draft report template into a knowledge-base module.
+         *
+         *     The template is written as YAML into the module identified by
+         *     ``module_name`` and ``module_version``, then compiled in preview mode. The
+         *     response includes the written file and the template's readiness summary.
+         *     New templates are saved as drafts; publish them separately.
+         *
+         *     Authentication: requires the ``report_template:write`` capability.
+         *
+         *     Errors: ``401``/``403`` for missing credentials or capability, ``400`` for
+         *     an invalid template or missing version, ``409`` if the template file
+         *     already exists.
          */
         post: operations["lx_dtypes_django_api_report_template_routes_save_report_template"];
         delete?: never;
@@ -320,7 +586,21 @@ export type paths = {
         };
         get?: never;
         put?: never;
-        /** Publish Report Template */
+        /**
+         * Publish Report Template
+         * @description Publish a draft report template.
+         *
+         *     The template is compiled in publish mode first. Publishing is refused while
+         *     the readiness summary reports blocking issues. On success the stored
+         *     lifecycle status becomes ``published`` and the response includes the
+         *     production readiness summary.
+         *
+         *     Authentication: requires the ``report_template:write`` capability.
+         *
+         *     Errors: ``401``/``403`` for missing credentials or capability, ``400`` if
+         *     ``version`` is empty, ``404`` if the template does not exist, ``409`` if
+         *     blocking issues remain.
+         */
         post: operations["lx_dtypes_django_api_report_template_routes_publish_report_template"];
         delete?: never;
         options?: never;
@@ -337,7 +617,17 @@ export type paths = {
         };
         get?: never;
         put?: never;
-        /** Unpublish Report Template */
+        /**
+         * Unpublish Report Template
+         * @description Return a published report template to draft status.
+         *
+         *     Draft templates are no longer offered by the published listing routes.
+         *
+         *     Authentication: requires the ``report_template:write`` capability.
+         *
+         *     Errors: ``401``/``403`` for missing credentials or capability, ``400`` if
+         *     ``version`` is empty, ``404`` if the template does not exist.
+         */
         post: operations["lx_dtypes_django_api_report_template_routes_unpublish_report_template"];
         delete?: never;
         options?: never;
@@ -354,7 +644,13 @@ export type paths = {
         };
         /**
          * Report Templates By Examination
-         * @description Return all resolved report templates for the given examination in one module.
+         * @description List the published report templates for one examination.
+         *
+         *     Only templates whose lifecycle status is ``published`` and that pass
+         *     production compilation are returned. Each entry carries the resolved
+         *     knowledge-base module and version. No authentication is required.
+         *
+         *     Errors: ``400`` if ``version`` is empty.
          */
         get: operations["lx_dtypes_django_api_report_template_routes_report_templates_by_examination"];
         put?: never;
@@ -374,7 +670,14 @@ export type paths = {
         };
         /**
          * Report Template By Name
-         * @description Return a resolved report template JSON payload by module/template name.
+         * @description Return one published report template.
+         *
+         *     The template is resolved from the exact ``module_name`` and ``version``
+         *     and returned with its knowledge-base identity. No authentication is
+         *     required.
+         *
+         *     Errors: ``400`` if ``version`` is empty, ``404`` if no published template
+         *     has this name.
          */
         get: operations["lx_dtypes_django_api_report_template_routes_report_template_by_name"];
         put?: never;
@@ -392,7 +695,15 @@ export type paths = {
             path?: never;
             cookie?: never;
         };
-        /** Preview Report Template By Name */
+        /**
+         * Preview Report Template By Name
+         * @description Return the builder preview of one report template, including drafts.
+         *
+         *     Authentication: requires the ``report_template:read`` capability.
+         *
+         *     Errors: ``401``/``403`` for missing credentials or capability, ``400`` if
+         *     ``version`` is empty, ``404`` if the template does not exist.
+         */
         get: operations["lx_dtypes_django_api_report_template_routes_preview_report_template_by_name"];
         put?: never;
         post?: never;
@@ -413,7 +724,17 @@ export type paths = {
         put?: never;
         /**
          * Validate Report Template Runtime
-         * @description Execute report-template validator logic against typed patient examination state.
+         * @description Validate a patient examination against a report template's rules.
+         *
+         *     The request body is a complete ``PExamination``. Its knowledge-base module
+         *     and version must match the route and the ``version`` query parameter. The
+         *     response contains the result of every template validator and a
+         *     ``concept_coverage`` section. Findings are advisory and nothing is
+         *     persisted. No authentication is required.
+         *
+         *     Errors: ``404`` if no published template has this name, ``409`` if the
+         *     payload's knowledge-base identity differs from the request, ``422`` if the
+         *     payload is not admissible for the knowledge base.
          */
         post: operations["lx_dtypes_django_api_report_template_routes_validate_report_template_runtime"];
         delete?: never;
@@ -429,7 +750,18 @@ export type paths = {
             path?: never;
             cookie?: never;
         };
-        /** Validate Report Template Definition */
+        /**
+         * Validate Report Template Definition
+         * @description Check a report template definition and return its readiness summary.
+         *
+         *     Compiles the template in preview mode without patient data. Use this to
+         *     find blocking issues before publishing.
+         *
+         *     Authentication: requires the ``report_template:read`` capability.
+         *
+         *     Errors: ``401``/``403`` for missing credentials or capability, ``400`` if
+         *     ``version`` is empty, ``404`` if the template does not exist.
+         */
         get: operations["lx_dtypes_django_api_report_template_routes_validate_report_template_definition"];
         put?: never;
         post?: never;
@@ -448,7 +780,21 @@ export type paths = {
         };
         get?: never;
         put?: never;
-        /** Validate Report Template Runtime From Ledger */
+        /**
+         * Validate Report Template Runtime From Ledger
+         * @description Validate a stored patient examination against a report template's rules.
+         *
+         *     Like the ``validate`` route, but the ``PExamination`` is built from the
+         *     host's ledger records for ``patient_examination_id`` instead of being sent
+         *     in the request. Nothing is persisted.
+         *
+         *     This route performs no authentication or authorization itself. Hosts that
+         *     mount it must restrict access to the examination.
+         *
+         *     Errors: ``404`` if the examination or published template does not exist,
+         *     ``409`` if the ledger's knowledge-base version differs from ``version``,
+         *     ``422`` if the ledger cannot be converted or is not admissible.
+         */
         post: operations["lx_dtypes_django_api_report_template_routes_validate_report_template_runtime_from_ledger"];
         delete?: never;
         options?: never;
@@ -465,7 +811,10 @@ export type paths = {
         };
         /**
          * Reporting Languages
-         * @description Return the report languages supported by LXDM concept labels.
+         * @description Return the report languages supported by concept labels.
+         *
+         *     The response names the default language and lists every supported language
+         *     code with its display label. No authentication is required.
          */
         get: operations["lx_dtypes_django_api_main_reporting_languages"];
         put?: never;
@@ -483,7 +832,15 @@ export type paths = {
             path?: never;
             cookie?: never;
         };
-        /** Export Active Terminology Fhir */
+        /**
+         * Export Active Terminology Fhir
+         * @description Export the active terminology bundle as a FHIR Bundle.
+         *
+         *     No authentication is required.
+         *
+         *     Errors: ``404`` if no bundle is active, ``409`` if the bundle cannot
+         *     be exported.
+         */
         get: operations["lx_dtypes_django_api_terminology_routes_export_active_terminology_fhir"];
         put?: never;
         post?: never;
@@ -500,7 +857,13 @@ export type paths = {
             path?: never;
             cookie?: never;
         };
-        /** List Terminology Bundles */
+        /**
+         * List Terminology Bundles
+         * @description List the installed terminology bundles and their versions.
+         *
+         *     The response names the active bundle and the registry ``revision``
+         *     that ``select`` expects. No authentication is required.
+         */
         get: operations["lx_dtypes_django_api_terminology_routes_list_terminology_bundles"];
         put?: never;
         post?: never;
@@ -519,7 +882,19 @@ export type paths = {
         };
         get?: never;
         put?: never;
-        /** Import Terminology Bundle */
+        /**
+         * Import Terminology Bundle
+         * @description Install a terminology bundle from an uploaded ZIP archive.
+         *
+         *     The archive is validated before installation. Importing does not activate
+         *     the bundle; use ``select`` for that.
+         *
+         *     Authentication: requires terminology write access, which the host must
+         *     configure.
+         *
+         *     Errors: ``401`` without credentials, ``403`` without write access or when
+         *     writes are not configured, ``400`` for an invalid upload.
+         */
         post: operations["lx_dtypes_django_api_terminology_routes_import_terminology_bundle"];
         delete?: never;
         options?: never;
@@ -536,7 +911,22 @@ export type paths = {
         };
         get?: never;
         put?: never;
-        /** Select Terminology Bundle */
+        /**
+         * Select Terminology Bundle
+         * @description Make an installed terminology bundle version the active one.
+         *
+         *     ``expected_revision`` guards against concurrent changes: the selection
+         *     fails if the active state changed since the caller read it. Application
+         *     caches are cleared after the switch.
+         *
+         *     Authentication: requires terminology write access, which the host must
+         *     configure.
+         *
+         *     Errors: ``401`` without credentials, ``403`` without write access or when
+         *     writes are not configured, ``404`` if the version is not installed,
+         *     ``409`` if ``expected_revision`` is stale or the loaded bundle reports a
+         *     different identity.
+         */
         post: operations["lx_dtypes_django_api_terminology_routes_select_terminology_bundle"];
         delete?: never;
         options?: never;
@@ -551,7 +941,15 @@ export type paths = {
             path?: never;
             cookie?: never;
         };
-        /** Export Terminology Bundle Fhir */
+        /**
+         * Export Terminology Bundle Fhir
+         * @description Export one installed terminology bundle version as a FHIR Bundle.
+         *
+         *     No authentication is required.
+         *
+         *     Errors: ``404`` if the bundle version is not installed, ``409`` if it
+         *     cannot be exported.
+         */
         get: operations["lx_dtypes_django_api_terminology_routes_export_terminology_bundle_fhir"];
         put?: never;
         post?: never;
@@ -568,7 +966,13 @@ export type paths = {
             path?: never;
             cookie?: never;
         };
-        /** List Report Template Catalog */
+        /**
+         * List Report Template Catalog
+         * @description List the report templates of all installed terminology bundles.
+         *
+         *     ``examination`` restricts the list to templates for that examination. No
+         *     authentication is required.
+         */
         get: operations["lx_dtypes_django_api_terminology_routes_list_report_template_catalog"];
         put?: never;
         post?: never;
@@ -587,7 +991,20 @@ export type paths = {
         };
         get?: never;
         put?: never;
-        /** Validate Single Validator Runtime */
+        /**
+         * Validate Single Validator Runtime
+         * @description Evaluate one named validator against a patient examination.
+         *
+         *     ``validator_kind`` is one of ``findings_validator``,
+         *     ``classification_validator``, ``intervention_validator``,
+         *     ``unit_validator``, or ``examination_validator``. The request body is a
+         *     complete ``PExamination`` whose knowledge-base identity must match the
+         *     request. Nothing is persisted. No authentication is required.
+         *
+         *     Errors: ``404`` for an unknown validator kind or name, ``409`` if the
+         *     payload's knowledge-base identity differs from the request, ``422`` if the
+         *     payload is not admissible.
+         */
         post: operations["lx_dtypes_django_api_report_template_routes_validate_single_validator_runtime"];
         delete?: never;
         options?: never;
@@ -625,6 +1042,142 @@ export type components = {
             /** Template Name */
             template_name: string;
         };
+        /**
+         * ClassificationValidatorExecutionDataDict
+         * @description Result of evaluating one :class:`ClassificationValidator`.
+         *
+         *     ``hint`` describes the expected value shape so a UI can prompt for it.
+         */
+        ClassificationValidatorExecutionDataDict: {
+            /** Classification */
+            classification: string;
+            /** Display Names */
+            display_names?: {
+                [key: string]: string;
+            };
+            /** Finding */
+            finding: string;
+            hint: components["schemas"]["ClassificationValidatorHintDataDict"];
+            /** Issues */
+            issues: components["schemas"]["RuntimeValidationIssueDataDict"][];
+            /** Matched Occurrences */
+            matched_occurrences: number;
+            /** Name */
+            name: string;
+            /** Ok */
+            ok: boolean;
+            /** Operator */
+            operator: string;
+            /**
+             * Precedence
+             * @enum {string}
+             */
+            precedence: "required" | "optional";
+            /** Triggered Occurrences */
+            triggered_occurrences: number;
+        };
+        /** ClassificationValidatorHintDataDict */
+        ClassificationValidatorHintDataDict: {
+            /** Allows Multiple */
+            allows_multiple?: boolean;
+            /** Choice Names */
+            choice_names?: string[];
+            /** Classification Name */
+            classification_name: string;
+            /**
+             * Data Type Hint
+             * @enum {string}
+             */
+            data_type_hint: "binary" | "non_categorical" | "ordered" | "unknown";
+            /** Descriptor Free Choice Names */
+            descriptor_free_choice_names?: string[];
+            /** Descriptor Types */
+            descriptor_types?: string[];
+            /**
+             * Precedence
+             * @enum {string}
+             */
+            precedence: "required" | "optional";
+        };
+        /** Coding */
+        Coding: {
+            code: components["schemas"]["Key"];
+            system: components["schemas"]["System"];
+            version: components["schemas"]["Key"];
+        };
+        /** EvidenceNode */
+        EvidenceNode: {
+            /** Attributes */
+            attributes?: {
+                [key: string]: components["schemas"]["Coding"] | components["schemas"]["Quantity"];
+            };
+            /** External Ids */
+            external_ids?: {
+                [key: string]: components["schemas"]["Key"];
+            };
+            id: components["schemas"]["Key"];
+            kind: components["schemas"]["Key"];
+            parent?: components["schemas"]["Key"] | null;
+        };
+        /**
+         * ExaminationValidatorDependencyStatusDataDict
+         * @description Pass/fail status of one validator referenced by an examination validator.
+         */
+        ExaminationValidatorDependencyStatusDataDict: {
+            /** Name */
+            name: string;
+            /** Ok */
+            ok: boolean;
+        };
+        /**
+         * ExaminationValidatorExecutionDataDict
+         * @description Result of evaluating one :class:`ExaminationValidator` and its dependencies.
+         */
+        ExaminationValidatorExecutionDataDict: {
+            /** Display Names */
+            display_names?: {
+                [key: string]: string;
+            };
+            /** Examination Validator Status */
+            examination_validator_status: components["schemas"]["ExaminationValidatorDependencyStatusDataDict"][];
+            /** Finding Validator Status */
+            finding_validator_status: components["schemas"]["ExaminationValidatorDependencyStatusDataDict"][];
+            /** Issues */
+            issues: components["schemas"]["RuntimeValidationIssueDataDict"][];
+            /** Name */
+            name: string;
+            /** Ok */
+            ok: boolean;
+        };
+        /**
+         * FindingsValidatorExecutionDataDict
+         * @description Result of evaluating one :class:`FindingsValidator`.
+         *
+         *     ``matched_occurrences`` counts reported occurrences of the finding, and
+         *     ``triggered_occurrences`` counts those whose condition applied.
+         */
+        FindingsValidatorExecutionDataDict: {
+            /** Display Names */
+            display_names?: {
+                [key: string]: string;
+            };
+            /** Finding */
+            finding: string;
+            /** Issues */
+            issues: components["schemas"]["RuntimeValidationIssueDataDict"][];
+            /** Matched Occurrences */
+            matched_occurrences: number;
+            /** Missing Required Classifications */
+            missing_required_classifications: string[];
+            /** Name */
+            name: string;
+            /** Ok */
+            ok: boolean;
+            /** Operator */
+            operator: string;
+            /** Triggered Occurrences */
+            triggered_occurrences: number;
+        };
         /** ImportTerminologyBundleResponse */
         ImportTerminologyBundleResponse: {
             /** Counts */
@@ -637,6 +1190,51 @@ export type components = {
             /** Revision */
             revision: string;
         };
+        /**
+         * InterventionValidatorExecutionDataDict
+         * @description Result of evaluating one :class:`InterventionValidator`.
+         */
+        InterventionValidatorExecutionDataDict: {
+            /** Display Names */
+            display_names?: {
+                [key: string]: string;
+            };
+            /** Finding */
+            finding: string;
+            hint: components["schemas"]["InterventionValidatorHintDataDict"];
+            /** Intervention */
+            intervention: string;
+            /** Issues */
+            issues: components["schemas"]["RuntimeValidationIssueDataDict"][];
+            /** Matched Occurrences */
+            matched_occurrences: number;
+            /** Name */
+            name: string;
+            /** Ok */
+            ok: boolean;
+            /** Operator */
+            operator: string;
+            /**
+             * Precedence
+             * @enum {string}
+             */
+            precedence: "required" | "optional";
+            /** Triggered Occurrences */
+            triggered_occurrences: number;
+        };
+        /** InterventionValidatorHintDataDict */
+        InterventionValidatorHintDataDict: {
+            /** Intervention Name */
+            intervention_name?: string;
+            /** Intervention Types */
+            intervention_types?: string[];
+            /**
+             * Precedence
+             * @enum {string}
+             */
+            precedence?: "required" | "optional";
+        };
+        Key: string;
         /** PExamination */
         PExamination: {
             /**
@@ -664,6 +1262,9 @@ export type components = {
             patient_findings?: components["schemas"]["PFinding"][];
             /** Patient Indications */
             patient_indications?: components["schemas"]["PIndication"][];
+            /** Patient Interventions */
+            patient_interventions?: string[];
+            process_evidence?: components["schemas"]["ProcessEvidence"] | null;
             /** Source File */
             source_file?: string | null;
             /** Tags */
@@ -887,6 +1488,12 @@ export type components = {
             /** Uuid */
             uuid?: string;
         };
+        /**
+         * PackageKind
+         * @description The exact set of package kinds of the shared package contract v1.
+         * @enum {string}
+         */
+        PackageKind: "terminology" | "report_templates" | "study" | "application_data";
         /** PatientFindingClassificationInput */
         PatientFindingClassificationInput: {
             /** Choice */
@@ -923,6 +1530,138 @@ export type components = {
             finding?: number | null;
             /** Is Active */
             is_active?: boolean | null;
+        };
+        /** ProcessEvidence */
+        ProcessEvidence: {
+            /** Nodes */
+            nodes: components["schemas"]["EvidenceNode"][];
+            profile: components["schemas"]["System"];
+            /**
+             * Schema Version
+             * @constant
+             */
+            schema_version: "process_evidence_v1";
+            version: components["schemas"]["Key"];
+        };
+        /** Quantity */
+        Quantity: {
+            measurement_type: components["schemas"]["Key"];
+            /** Reference High */
+            reference_high?: number | null;
+            /** Reference Low */
+            reference_low?: number | null;
+            unit: components["schemas"]["Coding"];
+            /** Value */
+            value: number;
+        };
+        /**
+         * ReportConceptApplicability
+         * @description Whether a concept applies to a report, and why.
+         *
+         *     A ``conditional`` status must name the ``rule`` that decides it, and a
+         *     ``not_applicable`` status must give a ``reason``.
+         */
+        ReportConceptApplicability: {
+            /** Reason */
+            reason?: string | null;
+            /** Rule */
+            rule?: string | null;
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "required" | "conditional" | "not_applicable" | "unknown";
+        };
+        /**
+         * ReportConceptCoverage
+         * @description Versioned, reproducible technical coverage for one report template.
+         */
+        ReportConceptCoverage: {
+            /**
+             * Concepts
+             * @default []
+             */
+            concepts: components["schemas"]["ReportConceptCoverageItem"][];
+            /**
+             * Contract Version
+             * @default report_concept_coverage_v1
+             * @constant
+             */
+            contract_version: "report_concept_coverage_v1";
+            identity: components["schemas"]["ReportConceptCoverageIdentity"];
+            provenance: components["schemas"]["ReportConceptCoverageProvenance"];
+        };
+        /**
+         * ReportConceptCoverageIdentity
+         * @description Immutable identity of the module and template that produced coverage.
+         */
+        ReportConceptCoverageIdentity: {
+            /** Module Digest */
+            module_digest: string;
+            /** Module Name */
+            module_name: string;
+            /** Module Version */
+            module_version: string;
+            /** Template Digest */
+            template_digest: string;
+            /** Template Name */
+            template_name: string;
+            /** Template Version */
+            template_version: string;
+        };
+        /**
+         * ReportConceptCoverageItem
+         * @description Coverage status of one concept within a report template.
+         *
+         *     Attributes:
+         *         concept_id: Stable lowercase identifier of the concept.
+         *         label: Human-readable concept label.
+         *         applicability: Whether the concept applies to the report.
+         *         validation_status: Whether captured data satisfies the concept.
+         *         evidence_path: Primary path to the data that provides evidence.
+         *         evidence_paths: Additional evidence paths, if any.
+         *         guideline_citations: Guideline sections that require the concept.
+         */
+        ReportConceptCoverageItem: {
+            applicability: components["schemas"]["ReportConceptApplicability"];
+            /** Concept Id */
+            concept_id: string;
+            /** Evidence Path */
+            evidence_path: string[];
+            /**
+             * Evidence Paths
+             * @default []
+             */
+            evidence_paths: string[][];
+            /**
+             * Guideline Citations
+             * @default []
+             */
+            guideline_citations: string[];
+            /** Label */
+            label: string;
+            /**
+             * Validation Status
+             * @enum {string}
+             */
+            validation_status: "present" | "missing" | "invalid" | "unknown" | "undetermined";
+        };
+        /**
+         * ReportConceptCoverageProvenance
+         * @description Tool and evidence that produced a coverage result.
+         *
+         *     Attributes:
+         *         resolver: Name of the component that computed the coverage.
+         *         resolver_version: Version of that component.
+         *         evidence_digest: SHA-256 hex digest of the evidence that was evaluated.
+         */
+        ReportConceptCoverageProvenance: {
+            /** Evidence Digest */
+            evidence_digest: string;
+            /** Resolver */
+            resolver: string;
+            /** Resolver Version */
+            resolver_version: string;
         };
         /** ReportTemplateBuilderClassification */
         ReportTemplateBuilderClassification: {
@@ -1046,6 +1785,9 @@ export type components = {
             medical_field?: string | null;
             /** Module Name */
             module_name: string;
+            package_kind?: components["schemas"]["PackageKind"] | null;
+            /** Package Kind Source */
+            package_kind_source?: ("declared" | "catalog" | "migrated") | null;
             /** Templates */
             templates: components["schemas"]["ReportTemplateCatalogTemplate"][];
             /** Version */
@@ -1070,6 +1812,70 @@ export type components = {
             name_en?: string | null;
             /** Version */
             version: string | null;
+        };
+        /**
+         * ReportTemplateRuntimeValidationResponseDataDict
+         * @description Validator results with the resolved knowledge base and concept coverage.
+         *
+         *     Returned by the ``validate`` and ``validate-from-ledger`` report-template
+         *     routes. ``knowledge_base_module`` and ``knowledge_base_version`` identify
+         *     the knowledge base that evaluated the examination. ``concept_coverage``
+         *     is serialized in JSON mode.
+         */
+        ReportTemplateRuntimeValidationResponseDataDict: {
+            /** Classification Validators */
+            classification_validators: components["schemas"]["ClassificationValidatorExecutionDataDict"][];
+            concept_coverage: components["schemas"]["ReportConceptCoverage"];
+            /** Display Names */
+            display_names?: {
+                [key: string]: string;
+            };
+            /** Evaluated Findings Count */
+            evaluated_findings_count: number;
+            /** Examination Validators */
+            examination_validators: components["schemas"]["ExaminationValidatorExecutionDataDict"][];
+            /** Findings Validators */
+            findings_validators: components["schemas"]["FindingsValidatorExecutionDataDict"][];
+            /** Intervention Validators */
+            intervention_validators: components["schemas"]["InterventionValidatorExecutionDataDict"][];
+            /** Issues */
+            issues: components["schemas"]["RuntimeValidationIssueDataDict"][];
+            /** Knowledge Base Module */
+            knowledge_base_module: string;
+            /** Knowledge Base Version */
+            knowledge_base_version: string;
+            /** Ok */
+            ok: boolean;
+            /** Template Name */
+            template_name: string;
+            /** Unit Validators */
+            unit_validators: components["schemas"]["UnitValidatorExecutionDataDict"][];
+        };
+        /**
+         * RuntimeValidationIssueDataDict
+         * @description Issue reported by a validator during runtime evaluation.
+         *
+         *     ``level`` is ``"error"`` for violated rules and ``"warning"`` when the
+         *     data needed to evaluate a condition is missing.
+         */
+        RuntimeValidationIssueDataDict: {
+            /** Code */
+            code: string;
+            details: components["schemas"]["ValidationIssueDetails"];
+            /**
+             * Level
+             * @enum {string}
+             */
+            level: "error" | "warning";
+            /** Message */
+            message: string;
+            /**
+             * Validator Kind
+             * @enum {string}
+             */
+            validator_kind: "classification_validator" | "intervention_validator" | "findings_validator" | "examination_validator" | "template" | "unit_validator";
+            /** Validator Name */
+            validator_name: string;
         };
         /** SaveReportTemplateRequest */
         SaveReportTemplateRequest: {
@@ -1112,6 +1918,7 @@ export type components = {
             /** Revision */
             revision: string;
         };
+        System: string;
         /** TerminologyBundleListResponse */
         TerminologyBundleListResponse: {
             active: components["schemas"]["TerminologyBundleVersion"] | null;
@@ -1131,9 +1938,65 @@ export type components = {
             medical_field?: string | null;
             /** Module Name */
             module_name: string;
+            package_kind?: components["schemas"]["PackageKind"] | null;
+            /** Package Kind Source */
+            package_kind_source?: ("declared" | "catalog" | "migrated") | null;
             /** Version */
             version: string;
         };
+        /**
+         * UnitValidatorExecutionDataDict
+         * @description Result of evaluating one :class:`UnitValidator`.
+         */
+        UnitValidatorExecutionDataDict: {
+            /** Classification */
+            classification: string;
+            /** Display Names */
+            display_names?: {
+                [key: string]: string;
+            };
+            /** Finding */
+            finding: string;
+            hint: components["schemas"]["UnitValidatorHintDataDict"];
+            /** Issues */
+            issues: components["schemas"]["RuntimeValidationIssueDataDict"][];
+            /** Matched Occurrences */
+            matched_occurrences: number;
+            /** Name */
+            name: string;
+            /** Ok */
+            ok: boolean;
+            /** Operator */
+            operator: string;
+            /**
+             * Precedence
+             * @enum {string}
+             */
+            precedence: "required" | "optional";
+            /** Triggered Occurrences */
+            triggered_occurrences: number;
+            /** Unit */
+            unit: string;
+        };
+        /** UnitValidatorHintDataDict */
+        UnitValidatorHintDataDict: {
+            /** Abbreviation */
+            abbreviation?: string;
+            /**
+             * Precedence
+             * @enum {string}
+             */
+            precedence?: "required" | "optional";
+            /** Unit Name */
+            unit_name?: string;
+            /** Unit Types */
+            unit_types?: string[];
+        };
+        ValidationIssueDetails: {
+            [key: string]: components["schemas"]["ValidationIssueValue"];
+        };
+        ValidationIssueScalar: components["schemas"]["ValidationScalar"] | null;
+        ValidationIssueValue: components["schemas"]["ValidationIssueScalar"] | string[] | (number)[] | boolean[];
         ValidationScalar: string | number | boolean;
     };
     responses: never;
@@ -1234,6 +2097,8 @@ export interface operations {
                 module_name?: string | null;
                 module_version?: string | null;
                 patient_examination_id?: number | null;
+                limit?: number | null;
+                offset?: number;
             };
             header?: never;
             path: {
@@ -1258,6 +2123,34 @@ export interface operations {
                 module_name?: string | null;
                 module_version?: string | null;
                 patient_examination_id?: number | null;
+                limit?: number | null;
+                offset?: number;
+            };
+            header?: never;
+            path: {
+                examination_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    lx_dtypes_django_api_indications_routes_interventions_by_examination: {
+        parameters: {
+            query?: {
+                module_name?: string | null;
+                module_version?: string | null;
+                patient_examination_id?: number | null;
+                limit?: number | null;
+                offset?: number;
             };
             header?: never;
             path: {
@@ -1309,6 +2202,28 @@ export interface operations {
             };
             header?: never;
             path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    lx_dtypes_django_api_knowledge_base_graph_routes_examination_indications: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                module_name: string;
+                version: string;
+                examination_name: string;
+            };
             cookie?: never;
         };
         requestBody?: never;
@@ -1413,6 +2328,7 @@ export interface operations {
         parameters: {
             query?: {
                 patient_examination?: number | null;
+                reporting_fields?: boolean;
             };
             header?: never;
             path?: never;
@@ -1725,7 +2641,9 @@ export interface operations {
                 headers: {
                     [name: string]: unknown;
                 };
-                content?: never;
+                content: {
+                    "application/json": components["schemas"]["ReportTemplateRuntimeValidationResponseDataDict"];
+                };
             };
         };
     };
@@ -1733,6 +2651,7 @@ export interface operations {
         parameters: {
             query: {
                 version: string;
+                language?: "de" | "en";
             };
             header?: never;
             path: {
@@ -1773,7 +2692,9 @@ export interface operations {
                 headers: {
                     [name: string]: unknown;
                 };
-                content?: never;
+                content: {
+                    "application/json": components["schemas"]["ReportTemplateRuntimeValidationResponseDataDict"];
+                };
             };
         };
     };

@@ -4,6 +4,7 @@ import json
 import os
 import subprocess
 import sys
+from importlib import import_module
 from pathlib import Path
 
 import pytest
@@ -18,11 +19,52 @@ from endoreg_db.utils.file_operations import atomic_write_file
 from lx_annotate.management.commands.export_openapi import (
     API_DEFINITIONS,
     _merge_endoreg_schemas,
+    _schema_bytes,
 )
 
 REPOSITORY_ROOT = Path(__file__).resolve().parents[2]
 FRONTEND_ROOT = REPOSITORY_ROOT / "frontend"
 TYPESCRIPT_BINARY = FRONTEND_ROOT / "node_modules/.bin/openapi-typescript"
+
+
+@pytest.mark.parametrize(
+    ("variable", "api"),
+    [("ENDOREG_CHECKOUT", "endoreg-api"), ("DTYPES_CHECKOUT", "dtypes-api")],
+)
+def test_requested_api_checkout_is_loaded(variable: str, api: str) -> None:
+    if variable not in os.environ:
+        pytest.skip("No source checkout requested")
+    root = Path(os.environ[variable]).resolve(strict=True)
+    module_name = API_DEFINITIONS[api][1]
+    source = import_module(module_name).__file__
+    assert source and Path(source).resolve().is_relative_to(
+        root / module_name.split(".")[0]
+    )
+
+
+@pytest.mark.parametrize("api", API_DEFINITIONS)
+def test_api_wire_contract(api: str) -> None:
+    expected = json.loads((REPOSITORY_ROOT / "openapi" / f"{api}.json").read_text())
+    actual = json.loads(_schema_bytes(api))
+    # Compare operations and referenced models separately so a stale snapshot
+    # identifies the affected routes and schemas even without Node installed.
+    changes = []
+    for label, before, after in (
+        ("path", expected["paths"], actual["paths"]),
+        ("schema", expected["components"]["schemas"], actual["components"]["schemas"]),
+    ):
+        for key in sorted(before.keys() | after.keys()):
+            if key not in before:
+                changes.append(f"added {label} {key}")
+            elif key not in after:
+                changes.append(f"removed {label} {key}")
+            elif before[key] != after[key]:
+                fields = before[key].keys() | after[key].keys()
+                changed = sorted(
+                    k for k in fields if before[key].get(k) != after[key].get(k)
+                )
+                changes.append(f"changed {label} {key}: {', '.join(changed)}")
+    assert not changes, "\n".join(changes)
 
 
 def test_shared_canonical_schemas_merge_only_when_identical() -> None:
@@ -229,6 +271,38 @@ def test_ledger_validation_accepts_default_and_supported_languages(
     # that omit language or clients selecting either supported language.
     assert response.status_code == 404
     assert "PatientExamination" in response.json()["detail"]
+
+
+def test_patient_examination_responses_describe_the_served_envelopes(
+    tmp_path: Path,
+) -> None:
+    _export(tmp_path)
+    schema = json.loads((tmp_path / "endoreg-api.json").read_bytes())
+    paths = schema["paths"]
+    schemas = schema["components"]["schemas"]
+
+    def response(path: str, method: str = "get"):
+        operation = paths["/endoreg-api/patient-examinations/" + path][method]
+        return operation["responses"]["200"]["content"]["application/json"]["schema"]
+
+    def properties(reference):
+        return schemas[reference["$ref"].split("/")[-1]]["properties"]
+
+    row = response("")["items"]
+    page = properties(response("list/"))
+    assert page["results"]["items"] == row
+    assert {"total_count", "limit", "offset", "has_more"} <= page.keys()
+    assert "examination_id" in properties(row)
+    assert not properties(row).keys() & {"examiners", "indications"}
+    detail = properties(response("{id}/"))
+    assert detail["examiners"]["items"] == {"type": "string"}
+    indication = properties(detail["indications"]["items"])
+    assert indication["examination_indication_id"]["type"] == "integer"
+    assert indication["indication_choice_id"]["nullable"]
+    assert properties(response("{id}/", "patch"))["message"]["type"] == "string"
+    wrapped = properties(response("{id}/details/"))
+    assert {"findings", "indications", "patient_age_at_examination"} <= wrapped.keys()
+    assert wrapped["examination"]["allOf"] == [response("{id}/")]
 
 
 def test_case_documents_schema_describes_records_not_a_string(tmp_path: Path) -> None:
