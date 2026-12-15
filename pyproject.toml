@@ -5,7 +5,7 @@ build-backend = "hatchling.build"
 [project]
 name = "lx-annotate"
 
-version = "1.8.4"
+version = "1.9.3"
 description = "This webapp provides a frontend interface for pseudonymizing and annotating data and applying AI predictions."
 authors = [
     { name = "Max Hild", email = "hild_m@ukw.de"},
@@ -29,7 +29,7 @@ readme = "README.md"
 requires-python = ">=3.12.0,<3.13"
 
 dependencies = [
-    "django==6.0.3",
+    "django>=6.0.3",
     "gunicorn>=23.0.0",
     "djangorestframework>=3.12.4",
     "django-cors-headers>=4.0.0",
@@ -52,8 +52,8 @@ dependencies = [
     "daphne>=4.2.1",
     "psycopg[binary,pool]>=3.2.12",
     "mozilla-django-oidc>=4.0.1",
-    "endoreg-db==1.8.8",
-    "lx-anonymizer[gpu]==1.1.2",
+    "endoreg-db==1.9.8",
+    "lx-anonymizer[gpu]>=1.1.3",
     "decord==0.6.0",
     "pydantic-settings>=2.12.0",
     "pydantic>=2.12.5",
@@ -62,10 +62,11 @@ dependencies = [
     "cryptography>=45.0.0",
     "django-linear-migrations>=2.19.0",
     "redis>=5.0.3,<6.5",
-    "lx-dtypes==0.7.0",
+    "lx-dtypes>=0.8.0",
     "pylint-django>=2.8.0",
     "asgiref>=3.12.1",
     "secretspec>=0.21.1",
+    "streamlit>=1.67.0",
 ]
 
 [project.scripts]

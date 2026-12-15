@@ -1,11 +1,13 @@
 { lib
 , buildNpmPackage
 , nodejs_22 ? null
+, rustc
+, lld
 }:
 
 buildNpmPackage rec {
   pname = "lx-annotate-frontend";
-  version = "1.8.4";
+  version = "1.9.3";
 
   src = ./.;
 
@@ -14,12 +16,14 @@ buildNpmPackage rec {
 # specified: the SHA-AA... default
 # (fake) got (your real hash)
 # Replace lib.fakeHash with the returned hash in default.nix
-  npmDepsHash = "sha256-8xqgQ1I2Q0loVJdDMOTpL2J3by0Z1FfWwuqdCuPVx8A=";
+  npmDepsHash = "sha256-TyPRyTmso7UsMbckVVcDD/jk/z4lel1aVqnT65jzG84=";
 
   # Keep Nix builds on the same Node/npm toolchain as the development shell.
   # The Nix default Node 20 toolchain rejects this lockfile's optional platform
   # packages, while the project-supported Node 22 toolchain accepts them.
   nodejs = nodejs_22;
+  nativeBuildInputs = [ rustc ];
+  LX_TIMELINE_WASM_LINKER = "${lld}/bin/wasm-ld";
 
   npmBuildScript = "build";
   doCheck = false;

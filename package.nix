@@ -3,7 +3,7 @@
   coreutils,
   stdenvNoCC,
   makeWrapper,
-  rsync,
+  python312Packages,
   python312,
   ffmpeg-headless,
   tesseract,
@@ -13,6 +13,7 @@
   libxcb,
   stdenv,
   runtimeLibs ? [ ],
+  extraRuntimeLibraryPath ? "",
   frontend,
   pythonDeps,
   featureProviders,
@@ -32,40 +33,34 @@ let
       let
         rel = lib.removePrefix "${toString ./.}/" (toString path);
         base = builtins.baseNameOf (toString path);
-        ignoredBaseNames = [
-          ".devenv"
-          ".direnv"
-          ".git"
-          ".mypy_cache"
-          ".pytest_cache"
-          ".ruff_cache"
-          ".venv"
-          "__pycache__"
-          "node_modules"
+        allowedRoots = [
+          "lx_annotate"
+          "lx_annotate_assets"
+          "static"
         ];
-        ignoredPrefixes = [
-          "data/"
-          "lx-data-models/"
-          "logs/"
-          "media/"
-          "staticfiles/"
-          "storage/"
-          "temp/"
+        allowedFiles = [
+          "pyproject.toml"
+          "README.md"
+          "hatch_build.py"
         ];
+        root = builtins.head (lib.splitString "/" rel);
       in
-      !(
-        builtins.elem base ignoredBaseNames || lib.any (prefix: lib.hasPrefix prefix rel) ignoredPrefixes
-      );
+      (builtins.elem rel allowedFiles || builtins.elem root allowedRoots)
+      && base != "__pycache__"
+      && !(lib.hasPrefix ".env" base)
+      && !(lib.hasSuffix ".sqlite3" rel || lib.hasSuffix ".pyc" rel);
   };
 
-  runtimeLibraryPath = lib.makeLibraryPath [
-    stdenv.cc.cc
-    ffmpeg-headless
-    glib
-    libglvnd
-    libxcb
-    zlib
-  ];
+  runtimeLibraryPath =
+    (lib.makeLibraryPath [
+      stdenv.cc.cc
+      ffmpeg-headless
+      glib
+      libglvnd
+      libxcb
+      zlib
+    ])
+    + lib.optionalString (extraRuntimeLibraryPath != "") ":${extraRuntimeLibraryPath}";
 
   dependencyPythonPath = lib.makeSearchPath python.sitePackages pythonDeps;
 in
@@ -74,7 +69,7 @@ stdenvNoCC.mkDerivation {
 
   nativeBuildInputs = [
     makeWrapper
-    rsync
+    python312Packages.hatchling
   ];
 
   installPhase = ''
@@ -84,36 +79,37 @@ stdenvNoCC.mkDerivation {
         static_root="$out/share/${pname}/staticfiles"
 
         mkdir -p "$app_dir" "$static_root" "$out/libexec" "$out/bin"
-        rsync -a --delete ./ "$app_dir"/
+        mkdir -p staticfiles
+        cp -r static/. staticfiles/
+        cp -r ${frontend}/dist/. staticfiles/
+        # Build the same verified wheel layout used by installed deployments.
+        # No production Django settings or credentials participate in packaging.
+        ${python312Packages.hatchling}/bin/hatchling build -t wheel
+        ${python.interpreter} -m zipfile -e dist/*.whl "$app_dir"
 
-        rm -rf "$app_dir/static"
-        mkdir -p "$app_dir/static"
-        cp -r ${frontend}/dist/. "$app_dir/static/"
-
-        export HOME="$TMPDIR/home"
-        export XDG_DATA_HOME="$TMPDIR/xdg"
-        export LX_RUNTIME_ROOT="$TMPDIR/app-data"
-        export DJANGO_STATIC_ROOT="$static_root"
-        export DJANGO_SETTINGS_MODULE="lx_annotate.settings.settings_prod"
-        export DJANGO_SECRET_KEY="nix-build-secret-key-00000000000000000000000000000000"
-        export DJANGO_ALLOWED_HOSTS="localhost,127.0.0.1"
-        export DJANGO_CSRF_TRUSTED_ORIGINS="http://127.0.0.1"
-        export DJANGO_CORS_ALLOWED_ORIGINS="http://127.0.0.1"
-        export DJANGO_DB_NAME="lx_annotate"
-        export DJANGO_DB_USER="lx_annotate"
-        export DJANGO_DB_PASSWORD="nix-build-db-password"
-        export DJANGO_DB_HOST="localhost"
-        export DJANGO_DB_PORT="5432"
-        export OIDC_RP_CLIENT_SECRET="nix-build-oidc-secret"
-        export ENFORCE_AUTH="0"
-        export DJANGO_DEBUG="False"
         export PYTHONPATH="$app_dir:${dependencyPythonPath}"
         export LD_LIBRARY_PATH="${runtimeLibraryPath}"
-        export TESSDATA_PREFIX="${tesseract}/share/tessdata"
+        ${python.interpreter} - "$app_dir" "$static_root" <<'PY'
+    import sys
+    from pathlib import Path
+    import django
+    import rest_framework
+    from django.conf import settings
+    from django.core.management import call_command
 
-        mkdir -p "$HOME" "$XDG_DATA_HOME" "$LX_RUNTIME_ROOT"
-        chmod -R u+w "$app_dir"
-        ${python.interpreter} "$app_dir/manage.py" collectstatic --noinput --clear
+    settings.configure(
+        INSTALLED_APPS=["django.contrib.staticfiles"],
+        STATIC_URL="/static/",
+        STATIC_ROOT=sys.argv[2],
+        STATICFILES_DIRS=[
+            Path(sys.argv[1]) / "lx_annotate/staticfiles",
+            Path(django.__file__).parent / "contrib/admin/static",
+            Path(rest_framework.__file__).parent / "static",
+        ],
+    )
+    django.setup()
+    call_command("collectstatic", interactive=False, verbosity=0)
+    PY
         # Vite owns the frontend asset graph. Copy its dist output into the
         # canonical static root after collectstatic so the django-vite manifest
         # and its referenced assets are preserved exactly.
@@ -190,6 +186,14 @@ stdenvNoCC.mkDerivation {
 
   passthru = {
     inherit featureProviders;
+    inherit dependencyPythonPath runtimeLibraryPath;
+    runtimeCommandPackages = builtins.filter (
+      drv:
+      builtins.elem (drv.pname or (lib.getName drv)) [
+        "daphne"
+        "celery"
+      ]
+    ) pythonDeps;
     featurePackage = featureSpecifications;
     runtimeEntrypoints = {
       web = "lx-annotate-web";
