@@ -5,6 +5,8 @@ import base64
 import hashlib
 import json
 import tempfile
+from collections.abc import Iterator
+from contextlib import contextmanager, nullcontext
 from pathlib import Path
 from typing import Any, cast
 from unittest.mock import MagicMock, patch
@@ -17,6 +19,7 @@ from cryptography.hazmat.primitives.asymmetric.x25519 import X25519PrivateKey
 from django.contrib.auth import get_user_model
 from django.contrib.auth.models import Group
 from django.core.files.base import ContentFile
+from django.db import connections
 from django.test import TestCase, override_settings
 from django.utils import timezone
 from endoreg_db.models import (
@@ -24,19 +27,20 @@ from endoreg_db.models import (
     NetworkNode,
     PortalUserInfo,
     RawPdfFile,
-    RawPdfState,
     SensitiveMeta,
     TransferJob,
     VideoFile,
-    VideoState,
 )
 from endoreg_db.serializers.hub.transfer_job import TransferJobCreateSerializer
+from endoreg_db.services.media.state import update_media_state
 from endoreg_db.utils.hashs import get_file_hash, get_hub_record_pseudonym
 from lx_dtypes.models.contracts.hub_media_envelope import (
     HubMediaEnvelopeMetadata,
     HubMediaEnvelopeReceipt,
 )
 from lx_dtypes.models.contracts.hub_transfer import HubTransferSensitiveMetaPayload
+from lx_dtypes.models.contracts.video_provenance import VideoProvenanceRecovery
+from rest_framework.test import APIClient
 
 from lx_annotate.hub.hub_export_payloads import build_transfer_payload
 from lx_annotate.hub.hub_export_worker import (
@@ -51,6 +55,7 @@ from tests.hub_payload_helpers import (
     hub_video_artifact,
     verify_hub_report_artifact,
 )
+from tests.media_state_helpers import create_report_state, create_video_state
 
 User = cast(Any, get_user_model())
 
@@ -58,6 +63,8 @@ User = cast(Any, get_user_model())
 @override_settings(LX_ANNOTATE_HUB_EXPORT_REQUIRE_MTLS=False)
 class HubExportEndToEndTests(TestCase):
     """Exercise sender/receiver contracts without pretending one DB is two nodes."""
+
+    databases = {"default", "hub_receiver"}
 
     @pytest.fixture(autouse=True)
     def _private_master_key(self, master_key: bytes) -> None:
@@ -102,27 +109,43 @@ class HubExportEndToEndTests(TestCase):
         self.addCleanup(settings_override.disable)
         self.operator = User.objects.create_user(username="hub-e2e-operator")
         self.client.force_login(self.operator)
-        self.center = Center.objects.create(
-            name="Test Center",
-            center_key="test-center",
-        )
+        self.center, self.site_node, self.hub_node = self._create_nodes()
         self.operator.groups.add(Group.objects.get_or_create(name="data:write")[0])
         PortalUserInfo.objects.get_or_create(user=self.operator)[0].centers.add(
             self.center
         )
-        self.site_node = NetworkNode.objects.create(
+
+    @staticmethod
+    def _create_nodes() -> tuple[Center, NetworkNode, NetworkNode]:
+        center = Center.objects.create(
+            name="Test Center",
+            center_key="test-center",
+        )
+        site_node = NetworkNode.objects.create(
             display_name="Site Node",
             node_key="site-node",
             role=NetworkNode.Role.SITE_NODE,
-            owning_center=self.center,
+            owning_center=center,
         )
-        self.hub_node = NetworkNode.objects.create(
+        hub_node = NetworkNode.objects.create(
             display_name="Hub Node",
             node_key="hub-node",
             role=NetworkNode.Role.CENTRAL_HUB,
             base_url="https://hub.example/",
-            owning_center=self.center,
+            owning_center=center,
         )
+        return center, site_node, hub_node
+
+    @staticmethod
+    @contextmanager
+    def _receiver_database() -> Iterator[None]:
+        """Run the receiver ORM and its atomic blocks on the hub connection."""
+        sender = connections["default"]
+        connections["default"] = connections["hub_receiver"]
+        try:
+            yield
+        finally:
+            connections["default"] = sender
 
     def _assert_sender_payload_accepted_by_receiver(
         self,
@@ -179,17 +202,20 @@ class HubExportEndToEndTests(TestCase):
         self.assertEqual(existing.center_id, center.pk)
         self.assertIsNotNone(source_node)
         hub_node_key = self.hub_node.node_key
-        self.assertNotEqual(identity.patient_uuid, existing.pseudo_patient.uuid)
+        patient = existing.pseudo_patient
+        examination = existing.pseudo_examination
+        assert patient is not None and examination is not None
+        self.assertNotEqual(identity.patient_uuid, patient.uuid)
         self.assertEqual(
             identity.patient_uuid,
             get_hub_record_pseudonym(
-                existing.pseudo_patient.uuid, kind="patient", hub_node_key=hub_node_key
+                patient.uuid, kind="patient", hub_node_key=hub_node_key
             ),
         )
         self.assertEqual(
             identity.examination_uuid,
             get_hub_record_pseudonym(
-                existing.pseudo_examination.uuid,
+                examination.uuid,
                 kind="examination",
                 hub_node_key=hub_node_key,
             ),
@@ -204,6 +230,7 @@ class HubExportEndToEndTests(TestCase):
         wire_uploads: list[bytes],
         forbidden_wire_values: tuple[bytes, ...],
         attest_mtls: bool = True,
+        separate_receiver: bool = False,
     ) -> requests.Response:
         """Send the exact raw worker ciphertext through the receiver boundary."""
 
@@ -230,15 +257,21 @@ class HubExportEndToEndTests(TestCase):
             proxy_headers["X-Client-Cert-Verified"] = "SUCCESS"
         path = urlparse(url).path
         json_payload = request_kwargs.get("json")
+        client = APIClient() if separate_receiver else self.client
+        identity_context = (
+            nullcontext()
+            if separate_receiver
+            else patch(
+                "endoreg_db.services.hub.transfers._upsert_sensitive_meta",
+                side_effect=self._shared_database_receiver_identity,
+            )
+        )
         if json_payload is not None:
             encoded_payload = json.dumps(json_payload, sort_keys=True).encode("utf-8")
             for forbidden in body_forbidden_values:
                 self.assertNotIn(forbidden, encoded_payload)
-            with patch(
-                "endoreg_db.services.hub.transfers._upsert_sensitive_meta",
-                side_effect=self._shared_database_receiver_identity,
-            ):
-                django_response = self.client.post(
+            with identity_context:
+                django_response = client.post(
                     path,
                     data=json_payload,
                     content_type="application/json",
@@ -268,21 +301,22 @@ class HubExportEndToEndTests(TestCase):
             for forbidden in body_forbidden_values:
                 self.assertNotIn(forbidden, wire_body)
             wire_uploads.append(wire_body)
-            django_response = cast(
-                Any,
-                self.client.generic(
-                    "POST",
-                    path,
-                    data=wire_body,
-                    content_type=upload_stream.content_type,
-                    secure=True,
-                    headers={
-                        **proxy_headers,
-                        "X-Hub-Media-Role": upload_stream.media_role,
-                        "X-Hub-Media-Envelope": upload_stream.envelope_json,
-                    },
-                ),
-            )
+            with identity_context:
+                django_response = cast(
+                    Any,
+                    client.generic(
+                        "POST",
+                        path,
+                        data=wire_body,
+                        content_type=upload_stream.content_type,
+                        secure=True,
+                        headers={
+                            **proxy_headers,
+                            "X-Hub-Media-Role": upload_stream.media_role,
+                            "X-Hub-Media-Envelope": upload_stream.envelope_json,
+                        },
+                    ),
+                )
         return self._requests_response_from_django(django_response, url=url)
 
     def _assert_transfer_ledger_excludes(
@@ -342,12 +376,109 @@ class HubExportEndToEndTests(TestCase):
             "envelope_receipt": receipt.model_dump(mode="json"),
         }
 
+    @override_settings(
+        ENDOREG_DEPLOYMENT_ROLE="central_hub",
+        ENDOREG_ENABLE_INCOMING_HUB_TRANSFERS=True,
+        ENDOREG_HUB_TRANSFER_REQUIRE_SECURE_TRANSPORT=True,
+        ENDOREG_HUB_TRANSFER_REQUIRE_MTLS=True,
+        ENDOREG_HUB_TRANSFER_MTLS_META_KEY="HTTP_X_CLIENT_CERT_VERIFIED",
+        ENDOREG_HUB_TRANSFER_MTLS_META_VALUE="SUCCESS",
+    )
+    @patch("lx_annotate.hub.hub_export_worker.requests.post")
+    def test_corrected_report_generations_reach_authenticated_hub_success(
+        self,
+        post_mock: MagicMock,
+    ) -> None:
+        self.site_node.set_shared_secret("super-secret")
+        self.site_node.save(update_fields=["shared_secret_hash", "updated_at"])
+        state = create_report_state(
+            anonymized=True,
+            sensitive_meta_processed=True,
+            processing_started=True,
+            anonymization_validated=True,
+        )
+        report = RawPdfFile.objects.create(
+            center=self.center,
+            state=state,
+            sensitive_meta=create_hub_sensitive_meta(center=self.center),
+            pdf_hash="generation-report",
+            anonymized_text="Approved anonymous report",
+            file=ContentFile(hub_report_pdf_bytes("raw"), name="generation-raw.pdf"),
+        )
+        wire_uploads: list[bytes] = []
+
+        def receiver_post(url: str, **kwargs: object) -> requests.Response:
+            response = self._forward_worker_post_to_receiver(
+                url,
+                kwargs,
+                wire_uploads=wire_uploads,
+                forbidden_wire_values=(self.master_key, hub_report_pdf_bytes("raw")),
+            )
+            self.assertLess(response.status_code, 400, response.text)
+            return response
+
+        post_mock.side_effect = receiver_post
+        jobs: list[OutboundHubTransferJob] = []
+        for generation in ("first", "corrected"):
+            report.refresh_from_db()
+            report.processed_file.save(
+                f"generation-{generation}.pdf",
+                ContentFile(hub_report_pdf_bytes(generation)),
+            )
+            assert report.state is not None
+            update_media_state(
+                report.state,
+                changes={"processed_file_sha256": get_file_hash(report.processed_file)},
+            )
+            marked = self.client.post(
+                "/api/hub-export/mark/",
+                data={
+                    "target_node_key": self.hub_node.node_key,
+                    "resources": [{"id": report.pk, "resource_kind": "report"}],
+                },
+                content_type="application/json",
+            )
+            self.assertEqual(marked.status_code, 200, marked.content)
+            job = OutboundHubTransferJob.objects.get(
+                raw_pdf_file=report,
+                processed_media_hash=report.state.processed_file_sha256,
+            )
+            result = run_outbound_transfer_job(
+                outbound_job_id=str(job.pk),
+                source_node_key=self.site_node.node_key,
+                source_secret="super-secret",
+            )
+            self.assertEqual(result.local_status, "completed", result.last_error)
+            self.assertEqual(
+                TransferJob.objects.get(transfer_key=job.transfer_key).transfer_status,
+                "applied",
+            )
+            jobs.append(result)
+
+        self.assertNotEqual(jobs[0].transfer_key, jobs[1].transfer_key)
+        self.assertNotEqual(jobs[0].processed_media_hash, jobs[1].processed_media_hash)
+        self.assertEqual(len(wire_uploads), 2)
+        jobs[0].refresh_from_db()
+        jobs[0].full_clean()
+        assert jobs[0].envelope_receipt is not None
+        self.assertEqual(
+            jobs[0].envelope_receipt["processed_media_hash"],
+            jobs[0].processed_media_hash,
+        )
+        item = next(
+            item
+            for item in self.client.get("/api/hub-export/overview/").json()["items"]
+            if item["resource_kind"] == "report" and item["id"] == report.pk
+        )
+        self.assertEqual(item["outbound_job_id"], str(jobs[1].pk))
+        self.assertTrue(item["completed_current_artifact"])
+
     @patch("lx_annotate.hub.hub_export_worker.requests.post")
     def test_report_mark_then_mocked_transfer_completes(
         self,
         post_mock: MagicMock,
     ) -> None:
-        report_state = RawPdfState.objects.create(
+        report_state = create_report_state(
             anonymized=True,
             sensitive_meta_processed=True,
             processing_started=True,
@@ -408,6 +539,7 @@ class HubExportEndToEndTests(TestCase):
         self.assertEqual(
             result.local_status,
             OutboundHubTransferJob.LocalStatus.COMPLETED,
+            msg=result.last_error,
         )
         self.assertEqual(result.remote_transfer_status, "applied")
 
@@ -426,7 +558,7 @@ class HubExportEndToEndTests(TestCase):
     ) -> None:
         self.site_node.set_shared_secret("super-secret")
         self.site_node.save(update_fields=["shared_secret_hash", "updated_at"])
-        report_state = RawPdfState.objects.create(
+        report_state = create_report_state(
             anonymized=True,
             sensitive_meta_processed=True,
             processing_started=True,
@@ -508,7 +640,7 @@ class HubExportEndToEndTests(TestCase):
     ) -> None:
         self.site_node.set_shared_secret("super-secret")
         self.site_node.save(update_fields=["shared_secret_hash", "updated_at"])
-        report_state = RawPdfState.objects.create(
+        report_state = create_report_state(
             anonymized=True,
             sensitive_meta_processed=True,
             processing_started=True,
@@ -566,24 +698,12 @@ class HubExportEndToEndTests(TestCase):
             return response
 
         post_mock.side_effect = _receiver_post
-        # The in-process sender and receiver share one test database and media
-        # root, unlike separate deployments. Emulate only the receiver's
-        # initially empty artifact store so registration requests the upload;
-        # the real receiver upload, hash, persistence, and status paths remain
-        # exercised below.
-        with patch(
-            "endoreg_db.services.hub.transfers._decide_report_processing",
-            return_value=(
-                TransferJob.ProcessingDecision.WAIT_FOR_MISSING_MEDIA,
-                TransferJob.TransferStatus.AWAITING_MEDIA,
-                "Receiver artifact store is empty at registration",
-            ),
-        ):
-            lost_ack_result = run_outbound_transfer_job(
-                outbound_job_id=str(outbound_job.id),
-                source_node_key=self.site_node.node_key,
-                source_secret="super-secret",
-            )
+        # Every new transfer now requires its own authenticated media receipt.
+        lost_ack_result = run_outbound_transfer_job(
+            outbound_job_id=str(outbound_job.id),
+            source_node_key=self.site_node.node_key,
+            source_secret="super-secret",
+        )
 
         receiver_job = TransferJob.objects.get(transfer_key=outbound_job.transfer_key)
         self.assertEqual(
@@ -654,7 +774,7 @@ class HubExportEndToEndTests(TestCase):
         )
         self.assertEqual(post_mock.call_count, 4)
 
-        hash_mismatch_state = RawPdfState.objects.create(
+        hash_mismatch_state = create_report_state(
             anonymized=True,
             sensitive_meta_processed=True,
             processing_started=True,
@@ -694,9 +814,8 @@ class HubExportEndToEndTests(TestCase):
             raw_pdf_file=hash_mismatch_report,
         )
         hash_mismatch_state.refresh_from_db()
-        hash_mismatch_state.processed_file_sha256 = "0" * 64
-        hash_mismatch_state.save(
-            update_fields=["processed_file_sha256"],
+        update_media_state(
+            hash_mismatch_state, changes={"processed_file_sha256": "0" * 64}
         )
 
         hash_mismatch_result = run_outbound_transfer_job(
@@ -777,16 +896,23 @@ class HubExportEndToEndTests(TestCase):
         ENDOREG_HUB_TRANSFER_MTLS_META_VALUE="SUCCESS",
     )
     @patch("lx_annotate.hub.hub_export_worker.requests.post")
-    def test_video_in_process_lifecycle_uses_raw_ciphertext_contract(
+    def _video_transfer_lifecycle(
         self,
         post_mock: MagicMock,
+        *,
+        legacy: str = "verified",
+        legacy_frame_count: int | None = 25,
     ) -> None:
         # Arrange
         self.site_node.set_shared_secret("super-secret")
         self.site_node.save(update_fields=["shared_secret_hash", "updated_at"])
+        with self._receiver_database():
+            _, receiver_site, _ = self._create_nodes()
+            receiver_site.set_shared_secret("super-secret")
+            receiver_site.save(update_fields=["shared_secret_hash", "updated_at"])
         source_hash, plaintext_media = hub_video_artifact()
         processed_hash = hashlib.sha256(plaintext_media).hexdigest()
-        video_state = VideoState.objects.create(
+        video_state = create_video_state(
             anonymized=True,
             sensitive_meta_processed=True,
             anonymization_validated=True,
@@ -809,7 +935,7 @@ class HubExportEndToEndTests(TestCase):
             suffix=".mp4",
             fps=25.0,
             duration=1.0,
-            frame_count=25,
+            frame_count=legacy_frame_count,
             width=320,
             height=240,
             processed_file=ContentFile(
@@ -817,11 +943,103 @@ class HubExportEndToEndTests(TestCase):
                 name="video-1-processed.mp4",
             ),
         )
+        if legacy == "shifted":
+            from endoreg_db.models import Frame, Label, LabelVideoSegment
+
+            frames = Frame.objects.bulk_create(
+                [
+                    Frame(video=video, frame_number=i, timestamp=i / 25 + 0.1)
+                    for i in range(25)
+                ]
+            )
+            label = Label.objects.create(name="export-recovery-label")
+            segment = LabelVideoSegment.objects.create(
+                video_file=video, label=label, start_frame_number=1, end_frame_number=20
+            )
+            response = self.client.post(
+                "/api/hub-export/mark/",
+                data={
+                    "target_node_key": "hub-node",
+                    "resources": [{"id": video.pk, "resource_kind": "video"}],
+                },
+                content_type="application/json",
+            )
+            self.assertEqual(response.status_code, 400, response.content)
+            video_state.refresh_from_db()
+            self.assertFalse(video_state.ready_for_export)
+            self.assertFalse(video_state.segment_annotations_validated)
+            self.assertTrue(video_state.anonymization_validated)
+            frames[1].refresh_from_db()
+            self.assertAlmostEqual(frames[1].timestamp, 1 / 25)
+            self.assertIsNotNone(frames[1].presentation_timestamp)
+            segment.refresh_from_db()
+            self.assertEqual(segment.label_id, label.pk)
+            self.assertEqual(segment.start_frame_number, 1)
+            self.assertFalse(
+                OutboundHubTransferJob.objects.filter(video_file=video).exists()
+            )
+            post_mock.assert_not_called()
+            return
+        if legacy != "verified":
+            from endoreg_db.models.media.video.frame_provenance import (
+                VideoFrameProvenance,
+            )
+            from endoreg_db.services.video_storage.frame_provenance import (
+                provenance_chain,
+            )
+            from lx_dtypes.models.contracts.video_provenance import (
+                VideoProvenanceBundle,
+            )
+
+            historical = provenance_chain(
+                source_hash=source_hash, output_hash=processed_hash
+            )
+            if legacy == "wrong_recording":
+                video.meta = {
+                    "video_frame_provenance": historical.model_dump(mode="json")
+                }
+                video.raw_video_hash = "f" * 64
+                video.save(update_fields=["meta", "raw_video_hash"])
+            else:
+                VideoFrameProvenance.objects.all().delete()
+            if legacy == "wrong_recording":
+                recovery_url = f"/api/media/videos/{video.pk}/provenance/recover/"
+                recovery_payload = {"acknowledge_unresolved": True, "dry_run": True}
+                recovery_client = APIClient()
+                recovery_client.force_authenticate(user=self.operator)
+                preview = recovery_client.post(
+                    recovery_url, data=recovery_payload, content_type="application/json"
+                )
+                self.assertEqual(preview.status_code, 200, preview.content)
+                video.refresh_from_db()
+                self.assertNotIn("video_provenance_recovery", video.meta or {})
+                recovered = recovery_client.post(
+                    recovery_url,
+                    data={**recovery_payload, "dry_run": False},
+                    content_type="application/json",
+                )
+                self.assertEqual(recovered.status_code, 200, recovered.content)
+                self.assertFalse(recovered.json()["original_timestamps_available"])
+                video.refresh_from_db()
+                self.assertTrue(video.state.ready_for_export)
+                self.assertEqual(
+                    VideoProvenanceBundle.model_validate(
+                        (video.meta or {})["video_frame_provenance"]
+                    ),
+                    historical,
+                )
+            preflight = self.client.post(
+                f"/api/hub-export/videos/{video.pk}/preflight/"
+            )
+            self.assertEqual(preflight.status_code, 200, preflight.content)
+            self.assertEqual(preflight.json()["blockers"], [])
         observed_sender_states: list[str] = []
         observed_request_paths: list[str] = []
         transmitted_wire_uploads: list[bytes] = []
         forbidden_wire_values = (
             plaintext_media,
+            str(video.sensitive_meta.pseudo_patient.uuid).encode(),
+            str(video.sensitive_meta.pseudo_examination.uuid).encode(),
             self.master_key,
             base64.urlsafe_b64encode(self.master_key),
             b"super-secret",
@@ -831,12 +1049,14 @@ class HubExportEndToEndTests(TestCase):
             outbound_job = OutboundHubTransferJob.objects.get(video_file=video)
             observed_sender_states.append(str(outbound_job.local_status))
             observed_request_paths.append(urlparse(url).path)
-            return self._forward_worker_post_to_receiver(
-                url,
-                kwargs,
-                wire_uploads=transmitted_wire_uploads,
-                forbidden_wire_values=forbidden_wire_values,
-            )
+            with self._receiver_database():
+                return self._forward_worker_post_to_receiver(
+                    url,
+                    kwargs,
+                    wire_uploads=transmitted_wire_uploads,
+                    forbidden_wire_values=forbidden_wire_values,
+                    separate_receiver=True,
+                )
 
         post_mock.side_effect = _receiver_post
 
@@ -851,22 +1071,16 @@ class HubExportEndToEndTests(TestCase):
         )
         job = OutboundHubTransferJob.objects.get(video_file=video)
         marked_status = str(job.local_status)
-        with patch(
-            "endoreg_db.services.hub.transfers._decide_video_processing",
-            return_value=(
-                TransferJob.ProcessingDecision.WAIT_FOR_MISSING_MEDIA,
-                TransferJob.TransferStatus.AWAITING_MEDIA,
-                "Receiver artifact store is empty at registration",
-            ),
-        ):
-            result = run_outbound_transfer_job(
-                outbound_job_id=str(job.id),
-                source_node_key=self.site_node.node_key,
-                source_secret="super-secret",
-            )
+        result = run_outbound_transfer_job(
+            outbound_job_id=str(job.id),
+            source_node_key=self.site_node.node_key,
+            source_secret="super-secret",
+        )
 
         # Assert
-        receiver_job = TransferJob.objects.get(transfer_key=job.transfer_key)
+        receiver_job = TransferJob.objects.using("hub_receiver").get(
+            transfer_key=job.transfer_key
+        )
         self.assertEqual(mark_response.status_code, 200)
         self.assertEqual(job.marked_by, self.operator)
         self.assertEqual(
@@ -890,6 +1104,7 @@ class HubExportEndToEndTests(TestCase):
         self.assertEqual(
             result.local_status,
             OutboundHubTransferJob.LocalStatus.COMPLETED,
+            msg=result.last_error,
         )
         self.assertEqual(result.remote_transfer_status, "applied")
         self.assertEqual(result.remote_transfer_id, str(receiver_job.id))
@@ -898,12 +1113,16 @@ class HubExportEndToEndTests(TestCase):
             TransferJob.TransferStatus.APPLIED,
         )
         self.assertIsNotNone(receiver_job.target_object_id)
-        receiver_video = VideoFile.objects.get(pk=receiver_job.target_object_id)
+        receiver_video = VideoFile.objects.using("hub_receiver").get(
+            pk=receiver_job.target_object_id
+        )
         self.assertEqual(receiver_video.raw_video_hash, video.raw_video_hash)
         self.assertEqual(
             receiver_job.resource_rows["video_file"]["processed_video_hash"],
             processed_hash,
         )
+        self.assertEqual(receiver_job.resource_rows["video_file"]["frame_count"], 25)
+        self.assertEqual(receiver_video.frame_count, 25)
         self._assert_transfer_ledger_excludes(
             receiver_job,
             plaintext_media,
@@ -913,8 +1132,39 @@ class HubExportEndToEndTests(TestCase):
         )
         self.assertIsNotNone(result.envelope_receipt)
         self.assertEqual(
-            result.envelope_receipt["receiver_transfer_id"],
+            (result.envelope_receipt or {})["receiver_transfer_id"],
             str(receiver_job.id),
         )
         self.assertEqual(len(transmitted_wire_uploads), 1)
         self.assertEqual(post_mock.call_count, 2)
+        if legacy != "verified":
+            receipt = VideoProvenanceRecovery.model_validate(
+                receiver_job.provenance["video_provenance_recovery"]
+            )
+            self.assertEqual(receipt.mapping_status, "unresolved")
+            if legacy == "missing":
+                self.assertEqual(receipt.method, "decoded_processed_timeline_v1")
+                self.assertIsNone(receipt.recording_started_at)
+                self.assertIsNone(receipt.recording_ended_at)
+                self.assertEqual(
+                    len(receipt.processed_timeline.presentation_timestamps), 25
+                )
+                with receiver_video.processed_file.open("rb") as received:
+                    self.assertEqual(received.read(), plaintext_media)
+            self.assertFalse(receipt.electrical_matching_eligible)
+            self.assertIsNone(receipt.original_timeline)
+            self.assertEqual(receipt.processed_timeline.content_hash, processed_hash)
+
+    def test_video_in_process_lifecycle_uses_raw_ciphertext_contract(self) -> None:
+        self._video_transfer_lifecycle()
+
+    def test_legacy_video_without_original_pts_recovers_and_transfers(self) -> None:
+        self._video_transfer_lifecycle(legacy="missing", legacy_frame_count=None)
+
+    def test_legacy_video_with_wrong_recording_ancestry_recovers_and_transfers(
+        self,
+    ) -> None:
+        self._video_transfer_lifecycle(legacy="wrong_recording", legacy_frame_count=250)
+
+    def test_export_immediately_repairs_pts_and_retains_review_rejection(self) -> None:
+        self._video_transfer_lifecycle(legacy="shifted")

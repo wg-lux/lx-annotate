@@ -12,14 +12,13 @@ from endoreg_db.models import (
     Center,
     NetworkNode,
     RawPdfFile,
-    RawPdfState,
     VideoFile,
     VideoProcessingHistory,
-    VideoState,
 )
 from endoreg_db.services.annotations import (
     segment_validation_workflow as segment_workflow,
 )
+from endoreg_db.services.media.state import update_media_state
 
 from lx_annotate.hub.hub_export_jobs import build_hub_export_overview
 from lx_annotate.hub.hub_export_state import resolve_video_hub_export_state
@@ -29,6 +28,7 @@ from tests.hub_payload_helpers import (
     hub_report_pdf_bytes,
     verify_hub_report_artifact,
 )
+from tests.media_state_helpers import create_report_state, create_video_state
 
 pytestmark = pytest.mark.usefixtures("master_key")
 
@@ -55,7 +55,7 @@ class HubExportHookTests(TestCase):
 
     @override_settings(LX_ANNOTATE_HUB_EXPORT_AUTO_QUEUE=True)
     def test_report_becomes_visible_and_queued_when_state_turns_eligible(self):
-        report_state = RawPdfState.objects.create(processing_started=True)
+        report_state = create_report_state(processing_started=True)
         report = RawPdfFile.objects.create(
             center=self.center,
             state=report_state,
@@ -75,16 +75,13 @@ class HubExportHookTests(TestCase):
             transfer_key="site-node__report__report-hash-1__processed_v1",
         )
 
-        report_state.anonymized = True
-        report_state.sensitive_meta_processed = True
-        report_state.anonymization_validated = True
-        report_state.save(
-            update_fields=[
-                "anonymized",
-                "sensitive_meta_processed",
-                "anonymization_validated",
-                "date_modified",
-            ],
+        update_media_state(
+            report_state,
+            changes={
+                "anonymized": True,
+                "sensitive_meta_processed": True,
+                "anonymization_validated": True,
+            },
         )
 
         job.refresh_from_db()
@@ -103,7 +100,7 @@ class HubExportHookTests(TestCase):
         self.assertTrue(overview["items"][0]["eligible"])
 
     def test_video_inflight_job_fails_when_state_turns_ineligible(self):
-        video_state = VideoState.objects.create(
+        video_state = create_video_state(
             anonymized=True,
             sensitive_meta_processed=True,
             anonymization_validated=True,
@@ -137,22 +134,16 @@ class HubExportHookTests(TestCase):
             last_attempt_at=timezone.now() - timedelta(minutes=5),
         )
 
-        video_state.anonymized = False
-        video_state.sensitive_meta_processed = False
-        video_state.anonymization_validated = False
-        video_state.processing_started = False
-        video_state.ready_for_export = False
-        video_state.processed_file_sha256 = ""
-        video_state.save(
-            update_fields=[
-                "anonymized",
-                "sensitive_meta_processed",
-                "anonymization_validated",
-                "processing_started",
-                "ready_for_export",
-                "processed_file_sha256",
-                "date_modified",
-            ],
+        update_media_state(
+            video_state,
+            changes={
+                "anonymized": False,
+                "sensitive_meta_processed": False,
+                "anonymization_validated": False,
+                "processing_started": False,
+                "ready_for_export": False,
+                "processed_file_sha256": "",
+            },
         )
 
         job.refresh_from_db()
@@ -160,7 +151,7 @@ class HubExportHookTests(TestCase):
         self.assertIn("not ready for export", job.last_error)
 
     def test_video_pending_segment_cleanup_is_not_eligible(self):
-        video_state = VideoState.objects.create(
+        video_state = create_video_state(
             anonymized=True,
             sensitive_meta_processed=True,
             anonymization_validated=True,
@@ -195,7 +186,7 @@ class HubExportHookTests(TestCase):
 
     def test_video_missing_transfer_hashes_is_not_eligible(self):
         processed_hash = hashlib.sha256(b"processed-video").hexdigest()
-        video_state = VideoState.objects.create(
+        video_state = create_video_state(
             anonymized=True,
             sensitive_meta_processed=True,
             anonymization_validated=True,
@@ -228,7 +219,7 @@ class HubExportHookTests(TestCase):
 
     def test_video_matching_transfer_hashes_is_eligible(self):
         processed_hash = hashlib.sha256(b"processed-video").hexdigest()
-        video_state = VideoState.objects.create(
+        video_state = create_video_state(
             anonymized=True,
             sensitive_meta_processed=True,
             anonymization_validated=True,
@@ -255,7 +246,7 @@ class HubExportHookTests(TestCase):
         )
 
         with patch(
-            "lx_annotate.hub.hub_export_state.get_file_hash",
+            "endoreg_db.services.hub.outbound_export_readiness.get_file_hash",
             side_effect=AssertionError("overview must not hash processed media"),
         ):
             overview = build_hub_export_overview(target_node=self.hub_node)
@@ -267,7 +258,7 @@ class HubExportHookTests(TestCase):
         self.assertEqual(video_item["export_integrity_status"], "persisted_verified")
 
     def test_video_hash_metadata_mismatch_is_typed_in_overview(self):
-        video_state = VideoState.objects.create(
+        video_state = create_video_state(
             anonymized=True,
             sensitive_meta_processed=True,
             anonymization_validated=True,
@@ -308,7 +299,7 @@ class HubExportHookTests(TestCase):
 
     def test_physical_hash_mismatch_is_checked_only_at_transfer_boundary(self):
         persisted_hash = "a" * 64
-        video_state = VideoState.objects.create(
+        video_state = create_video_state(
             anonymized=True,
             sensitive_meta_processed=True,
             anonymization_validated=True,
@@ -349,7 +340,7 @@ class HubExportHookTests(TestCase):
         self.assertFalse(transfer_readiness.transfer_eligible)
 
     def test_video_final_cleanup_still_requires_processed_media(self):
-        video_state = VideoState.objects.create(
+        video_state = create_video_state(
             anonymized=True,
             sensitive_meta_processed=True,
             anonymization_validated=True,

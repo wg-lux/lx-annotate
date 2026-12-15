@@ -4,12 +4,14 @@ from __future__ import annotations
 import hashlib
 import json
 import os
+from io import StringIO
 from typing import Any, cast
 from unittest.mock import patch
 
 import pytest
 from django.contrib.auth import get_user_model
 from django.contrib.auth.models import Group
+from django.core.management import call_command, CommandError
 from django.core.files.base import ContentFile
 from django.core.files.uploadedfile import SimpleUploadedFile
 from django.db import connection
@@ -21,10 +23,10 @@ from endoreg_db.models import (
     NetworkNode,
     PortalUserInfo,
     RawPdfFile,
-    RawPdfState,
     VideoFile,
     VideoState,
 )
+from endoreg_db.services.media.state import update_media_state
 from endoreg_db.services.raw_pdf_files import validate_report_metadata_annotation
 from endoreg_db.utils.hashs import get_file_hash
 from endoreg_db.utils.storage import file_exists
@@ -36,6 +38,7 @@ from tests.hub_payload_helpers import (
     hub_video_artifact,
     verify_hub_report_artifact,
 )
+from tests.media_state_helpers import create_report_state, create_video_state
 
 User = cast(Any, get_user_model())
 
@@ -67,7 +70,7 @@ class HubExportApiTests(TestCase):
             base_url="https://hub.example/",
             owning_center=self.center,
         )
-        self.report_state = RawPdfState.objects.create(
+        self.report_state = create_report_state(
             anonymized=True,
             sensitive_meta_processed=True,
             processing_started=True,
@@ -145,6 +148,72 @@ class HubExportApiTests(TestCase):
         self.assertEqual(overview.status_code, 200, overview.content)
         self.assertTrue(overview.json()["items"][0]["eligible"])
 
+    @override_settings(
+        ENDOREG_DEPLOYMENT_ROLE="site_node",
+        CELERY_BEAT_SCHEDULE={"reap-verified-local-processed-videos": {}},
+    )
+    @patch("lx_annotate.management.commands.site_monitor.resolve_outbound_node_secret")
+    @patch("lx_annotate.management.commands.site_monitor.resolve_hub_transport_config")
+    @patch("lx_annotate.tasks.run_outbound_hub_transfer_job_task.delay")
+    def test_remote_monitor_offloads_only_on_explicit_authorized_request(
+        self, dispatch, transport, secret
+    ):
+        video = self._recovery_video()
+
+        def run(action):
+            return json.loads(
+                call_command(
+                    "site_monitor",
+                    action,
+                    operator=self.operator.username,
+                    stdout=StringIO(),
+                )
+            )
+
+        status = run("status")
+        self.assertIsNone(status["blocked"])
+        self.assertNotIn("items", status)
+        self.assertFalse(OutboundHubTransferJob.objects.exists())
+        with override_settings(CELERY_BEAT_SCHEDULE={}):
+            self.assertIsNotNone(run("status")["blocked"])
+            with self.assertRaises(CommandError):
+                run("offload")
+        with override_settings(ENDOREG_DEPLOYMENT_ROLE="central_hub"):
+            with self.assertRaises(CommandError):
+                run("offload")
+        with patch(
+            "lx_annotate.management.commands.site_monitor.lifecycle_center_ids",
+            return_value=frozenset({self.center.pk + 1}),
+        ):
+            with self.assertRaises(CommandError):
+                run("offload")
+        with self.captureOnCommitCallbacks(execute=True):
+            self.assertEqual(run("offload")["queued_count"], 1)
+        job = OutboundHubTransferJob.objects.get(video_file=video)
+        self.assertEqual(job.marked_by, self.operator)
+        self.assertEqual(
+            job.local_cleanup_policy,
+            job.LocalCleanupPolicy.ELIGIBLE_AFTER_VERIFIED_APPLY,
+        )
+        self.assertEqual(run("status")["jobs"]["active"], 1)
+        job.local_cleanup_policy = job.LocalCleanupPolicy.RETAIN_PROCESSED_MEDIA
+        job.save(update_fields=["local_cleanup_policy"])
+        with self.captureOnCommitCallbacks(execute=True):
+            self.assertEqual(run("offload")["queued_count"], 0)
+        job.refresh_from_db()
+        self.assertEqual(
+            job.local_cleanup_policy, job.LocalCleanupPolicy.RETAIN_PROCESSED_MEDIA
+        )
+        video.refresh_from_db()
+        self.assertTrue(file_exists(video.raw_file))
+        transport.return_value.cert = None
+        with self.assertRaises(CommandError):
+            run("offload")
+        self.operator.groups.clear()
+        with self.assertRaises(CommandError):
+            run("offload")
+        dispatch.assert_called_once_with(str(job.pk), self.site_node.node_key)
+
     def test_hub_export_overview_lists_eligible_items(self):
         empty_center = Center.objects.create(
             name="Empty Center",
@@ -154,6 +223,9 @@ class HubExportApiTests(TestCase):
 
         self.assertEqual(response.status_code, 200)
         payload = response.json()
+        keys = {check["key"] for check in payload["resource_checks"]}
+        self.assertTrue({"hardware.cpu", "hardware.gpu"} <= keys)
+        self.assertTrue(all(key.startswith(("hardware.", "storage.")) for key in keys))
         self.assertTrue(payload["config_ready"])
         self.assertEqual(payload["selected_target_node_key"], "hub-node")
         self.assertEqual(payload["source_node_key"], "site-node")
@@ -191,6 +263,212 @@ class HubExportApiTests(TestCase):
             centers_by_key[self.center.center_key]["active_node_keys"],
             ["hub-node", "site-node"],
         )
+
+    def test_corrected_report_gets_new_generation_and_preserves_historical_receipt(
+        self,
+    ):
+        from django.core.exceptions import ValidationError
+        from lx_dtypes.models.contracts.hub_media_envelope import (
+            HubMediaEnvelopeReceipt,
+        )
+
+        from lx_annotate.hub.hub_export_jobs import _mark_report_for_hub_upload
+        from lx_annotate.hub.hub_export_payloads import (
+            build_transfer_payload,
+            validate_transfer_payload,
+        )
+
+        first, created = _mark_report_for_hub_upload(
+            resource_id=self.report.pk,
+            target_node=self.hub_node,
+            source_node=self.site_node,
+            marked_by=self.operator,
+        )
+        self.assertTrue(created)
+        original_hash = first.processed_media_hash
+        receipt = HubMediaEnvelopeReceipt(
+            transfer_key=first.transfer_key,
+            source_node_key=self.site_node.node_key,
+            source_center_key=self.center.center_key,
+            target_node_key=self.hub_node.node_key,
+            resource_kind="report",
+            resource_hash=self.report.pdf_hash,
+            processed_media_hash=original_hash,
+            plaintext_sha256=original_hash,
+            plaintext_size=self.report.processed_file.size,
+            ciphertext_size=self.report.processed_file.size,
+            recipient_key_id="a" * 64,
+            ciphertext_sha256="b" * 64,
+            envelope_fingerprint_sha256="c" * 64,
+            receiver_transfer_id="report-receiver",
+            processing_decision="skip_processing_preserved_state",
+        )
+        first.local_status = first.LocalStatus.COMPLETED
+        first.remote_transfer_status = "applied"
+        first.remote_transfer_id = receipt.receiver_transfer_id
+        first.envelope_receipt = receipt.model_dump(mode="json")
+        first.save()
+        self.assertTrue(
+            self.client.get("/api/hub-export/overview/").json()["items"][0][
+                "completed_current_artifact"
+            ]
+        )
+
+        self.report.processed_file.save(
+            "corrected-generation.pdf",
+            ContentFile(hub_report_pdf_bytes("corrected generation")),
+        )
+        assert self.report.state is not None
+        update_media_state(
+            self.report.state,
+            changes={
+                "processed_file_sha256": get_file_hash(self.report.processed_file)
+            },
+        )
+        verify_hub_report_artifact(self.report)
+        # Backfill must use the immutable receipt even after current media changed.
+        from importlib import import_module
+
+        from django.apps import apps
+
+        OutboundHubTransferJob.objects.filter(pk=first.pk).update(
+            processed_media_hash="", source_node_key=""
+        )
+        migration = import_module(
+            "endoreg_db.migrations.0122_outbound_transfer_generation"
+        )
+        migration.backfill_receipted_generations(apps, connection.schema_editor())
+        first.refresh_from_db()
+        self.assertEqual(first.processed_media_hash, original_hash)
+        self.assertEqual(first.source_node_key, self.site_node.node_key)
+        historical = self.client.get("/api/hub-export/overview/").json()["items"][0]
+        self.assertEqual(historical["outbound_status"], "completed")
+        self.assertFalse(historical["completed_current_artifact"])
+        self.assertFalse(historical["marked_for_upload"])
+
+        second, created = _mark_report_for_hub_upload(
+            resource_id=self.report.pk,
+            target_node=self.hub_node,
+            source_node=self.site_node,
+            marked_by=self.operator,
+        )
+        self.assertTrue(created)
+        self.assertNotEqual(first.pk, second.pk)
+        self.assertNotEqual(first.transfer_key, second.transfer_key)
+        validate_transfer_payload(
+            build_transfer_payload(outbound_job=second, source_node=self.site_node)
+        )
+        first.refresh_from_db()
+        first.full_clean()
+        self.assertEqual(first.envelope_receipt, receipt.model_dump(mode="json"))
+        self.assertEqual(first.processed_media_hash, original_hash)
+        with self.assertRaisesMessage(ValueError, "generation differs"):
+            build_transfer_payload(outbound_job=first, source_node=self.site_node)
+        first.processed_media_hash = second.processed_media_hash
+        with self.assertRaisesMessage(ValidationError, "immutable"):
+            first.save()
+        repeated, created = _mark_report_for_hub_upload(
+            resource_id=self.report.pk,
+            target_node=self.hub_node,
+            source_node=self.site_node,
+            marked_by=self.operator,
+        )
+        self.assertFalse(created)
+        self.assertEqual(repeated.pk, second.pk)
+
+        # An ambiguous earlier send must settle before a newer generation sends.
+        from lx_annotate.hub.hub_export_state import queue_outbound_job
+        from lx_annotate.hub.hub_export_status import (
+            RemoteTransferStatusPayload,
+            apply_remote_status,
+        )
+        from tests.hub_payload_helpers import hub_transfer_status_payload
+
+        OutboundHubTransferJob.objects.filter(pk=first.pk).update(
+            local_status="failed",
+            failure_class="transient_retry",
+            envelope_receipt=None,
+            registration_started_at=timezone.now(),
+        )
+        self.assertFalse(queue_outbound_job(second))
+        from lx_annotate.hub.hub_export_jobs import _queue_failed_job_for_operator_retry
+
+        with self.assertRaisesMessage(ValueError, "must be reconciled"):
+            _queue_failed_job_for_operator_retry(
+                job=second, source_node=self.site_node, requested_by=self.operator
+            )
+        second.refresh_from_db()
+        self.assertEqual(second.local_status, "marked")
+        first.refresh_from_db()
+        acknowledgement = hub_transfer_status_payload(
+            job=first,
+            source_node_key=self.site_node.node_key,
+            remote_transfer_id=receipt.receiver_transfer_id,
+            transfer_status="applied",
+            processing_decision=receipt.processing_decision,
+        )
+        acknowledgement["processed_media_hash"] = receipt.processed_media_hash
+        apply_remote_status(
+            first,
+            cast(RemoteTransferStatusPayload, acknowledgement),
+            expected_source_node_key=self.site_node.node_key,
+            validated_receipt=receipt,
+        )
+        self.assertTrue(queue_outbound_job(second))
+
+    def test_dispatch_uses_recorded_source_despite_changed_default_order(self):
+        from lx_annotate.hub.hub_export_jobs import _mark_report_for_hub_upload
+        from lx_annotate.hub.hub_export_state import queue_outbound_job
+
+        job, _ = _mark_report_for_hub_upload(
+            resource_id=self.report.pk,
+            target_node=self.hub_node,
+            source_node=self.site_node,
+            marked_by=self.operator,
+        )
+        NetworkNode.objects.create(
+            display_name="A new default",
+            node_key="different-source",
+            role=NetworkNode.Role.SITE_NODE,
+            owning_center=self.center,
+        )
+        with patch(
+            "lx_annotate.tasks.run_outbound_hub_transfer_job_task.delay"
+        ) as dispatch:
+            with self.captureOnCommitCallbacks(execute=True):
+                self.assertTrue(queue_outbound_job(job))
+        dispatch.assert_called_once_with(str(job.pk), self.site_node.node_key)
+
+    def test_generation_migration_preserves_unknown_legacy_evidence(self):
+        from importlib import import_module
+
+        from django.apps import apps
+
+        job = OutboundHubTransferJob.objects.create(
+            raw_pdf_file=self.report,
+            source_center=self.center,
+            target_node=self.hub_node,
+            resource_kind="report",
+            transfer_key="unknown-legacy-receipt",
+            local_status="completed",
+        )
+        OutboundHubTransferJob.objects.filter(pk=job.pk).update(
+            envelope_receipt={
+                "processed_media_hash": self.report_state.processed_file_sha256
+            }
+        )
+        migration = import_module(
+            "endoreg_db.migrations.0122_outbound_transfer_generation"
+        )
+        migration.backfill_receipted_generations(apps, connection.schema_editor())
+        job.refresh_from_db()
+        self.assertEqual(job.processed_media_hash, "")
+        self.assertEqual(job.source_node_key, "")
+        OutboundHubTransferJob.objects.filter(pk=job.pk).update(envelope_receipt=None)
+        migration.backfill_receipted_generations(apps, connection.schema_editor())
+        job.refresh_from_db()
+        self.assertEqual(job.processed_media_hash, "")
+        self.assertEqual(job.source_node_key, "")
 
     def test_mark_and_unmark_report_for_hub_upload(self):
         mark_response = self.client.post(
@@ -307,15 +585,15 @@ class HubExportApiTests(TestCase):
             ),
             (
                 "Actual frame provenance is unavailable for this recording",
-                "Retrying alone cannot repair",
+                "bestehenden Transfer erneut starten",
             ),
             (
                 "Verified frame provenance is unavailable or inconsistent for this recording.",
-                "Frame-Herkunft reparieren",
+                "Frame-Zuordnung prüfen",
             ),
             (
                 "Frame provenance must start at the transferred recording.",
-                "Electrical-data matching remains unavailable",
+                "Frame-Zuordnung prüfen",
             ),
             (
                 "Frame provenance must start at the transferred recording. /private secret",
@@ -392,8 +670,10 @@ class HubExportApiTests(TestCase):
             and OutboundHubTransferJob._meta.db_table in query["sql"]
         ]
         self.assertGreaterEqual(len(job_selects), 2)
-        self.assertNotIn(" JOIN ", job_selects[0].upper())
-        self.assertIn(" JOIN ", job_selects[1].upper())
+        locked_selects = [sql for sql in job_selects if "FOR UPDATE" in sql.upper()]
+        self.assertTrue(locked_selects)
+        self.assertNotIn(" JOIN ", locked_selects[0].upper())
+        self.assertTrue(any(" JOIN " in sql.upper() for sql in job_selects))
         with getattr(self, "captureOnCommitCallbacks")(execute=True):
             replay = self.client.post(
                 f"/api/hub-export/jobs/{job.pk}/retry/",
@@ -641,7 +921,7 @@ class HubExportApiTests(TestCase):
     def test_bulk_video_offload_fresh_verifies_and_explicitly_queues(self, delay_mock):
         processed_content = b"eligible-anonymized-video"
         processed_hash = hashlib.sha256(processed_content).hexdigest()
-        video_state = VideoState.objects.create(
+        video_state = create_video_state(
             anonymized=True,
             sensitive_meta_processed=True,
             processing_started=True,
@@ -704,7 +984,7 @@ class HubExportApiTests(TestCase):
     def test_bulk_video_offload_retries_existing_failed_job(self, delay_mock):
         source_hash, processed_content = hub_video_artifact()
         processed_hash = hashlib.sha256(processed_content).hexdigest()
-        video_state = VideoState.objects.create(
+        video_state = create_video_state(
             anonymized=True,
             sensitive_meta_processed=True,
             processing_started=True,
@@ -786,18 +1066,20 @@ class HubExportApiTests(TestCase):
         job.save(update_fields=["local_status", "failure_class", "last_error"])
         delay_mock.reset_mock()
         with self.captureOnCommitCallbacks(execute=True):
-            blocked = self.client.post(
+            retried = self.client.post(
                 "/api/hub-export/offload-eligible-videos/",
                 data={"target_node_key": "hub-node"},
                 content_type="application/json",
             )
-        self.assertEqual(blocked.status_code, 200)
-        self.assertEqual(blocked.json()["queued_count"], 0)
-        self.assertEqual(blocked.json()["skipped_count"], 1)
+        self.assertEqual(retried.status_code, 200)
+        self.assertEqual(retried.json()["queued_count"], 1)
+        self.assertEqual(retried.json()["skipped_count"], 0)
         job.refresh_from_db()
-        self.assertEqual(job.local_status, OutboundHubTransferJob.LocalStatus.FAILED)
+        self.assertEqual(job.local_status, OutboundHubTransferJob.LocalStatus.QUEUED)
         self.assertEqual(job.transfer_key, original_transfer_key)
-        delay_mock.assert_not_called()
+        delay_mock.assert_called_once_with(
+            str(original_job_id), self.site_node.node_key
+        )
 
     def test_hub_export_overview_reports_not_ready_when_multiple_hubs_exist(self):
         NetworkNode.objects.create(
@@ -897,7 +1179,7 @@ class HubExportApiTests(TestCase):
     def _recovery_video(self, *, provenance=True, source=True):
         raw_hash, content = hub_video_artifact()
         digest = hashlib.sha256(content).hexdigest()
-        state = VideoState.objects.create(
+        state = create_video_state(
             anonymized=True,
             sensitive_meta_processed=True,
             processing_started=True,
@@ -927,6 +1209,44 @@ class HubExportApiTests(TestCase):
             height=240,
         )
 
+    @override_settings(LX_ANNOTATE_HUB_EXPORT_AUTO_QUEUE=False)
+    @patch("lx_annotate.tasks.run_outbound_hub_transfer_job_task.delay")
+    def test_preflight_dispatches_only_the_explicitly_selected_marked_job(
+        self, dispatch
+    ):
+        from uuid import uuid4
+
+        video = self._recovery_video()
+        url = "/api/hub-export/mark/"
+        data = {
+            "target_node_key": self.hub_node.node_key,
+            "resources": [{"resource_kind": "video", "id": video.pk}],
+        }
+
+        def mark(**extra):
+            with self.captureOnCommitCallbacks(execute=True):
+                return self.client.post(
+                    url, {**data, **extra}, content_type="application/json"
+                )
+
+        self.assertEqual(mark().status_code, 200)
+        job = OutboundHubTransferJob.objects.get(video_file=video)
+        preflight = self.client.post(f"/api/hub-export/videos/{video.pk}/preflight/")
+        self.assertEqual(preflight.json()["allowed_actions"], ["send"])
+        self.assertEqual(mark(queue_marked_job_id=str(uuid4())).status_code, 400)
+        self.assertEqual(
+            mark(
+                queue_marked_job_id=str(job.pk), resources=data["resources"] * 2
+            ).status_code,
+            400,
+        )
+        dispatch.assert_not_called()
+        self.assertEqual(mark(queue_marked_job_id=str(job.pk)).status_code, 200)
+        self.assertEqual(mark(queue_marked_job_id=str(job.pk)).status_code, 400)
+        job.refresh_from_db()
+        self.assertEqual(job.local_status, "queued")
+        dispatch.assert_called_once_with(str(job.pk), self.site_node.node_key)
+
     @patch("lx_annotate.tasks.run_outbound_hub_transfer_job_task.delay")
     def test_preflight_without_job_verifies_sender_payload_without_mutation(
         self, dispatch
@@ -949,7 +1269,7 @@ class HubExportApiTests(TestCase):
         )
         dispatch.assert_not_called()
 
-    def test_stored_ready_missing_provenance_offers_retained_source_repair(self):
+    def test_preflight_accepts_processed_timeline_without_recording_ancestry(self):
         video = self._recovery_video(provenance=False)
         overview = self.client.get("/api/hub-export/overview/").json()
         row = next(
@@ -958,22 +1278,61 @@ class HubExportApiTests(TestCase):
         self.assertEqual(row["recovery"]["verification"], "stored_metadata")
         response = self.client.post(f"/api/hub-export/videos/{video.pk}/preflight/")
         self.assertEqual(response.status_code, 200)
-        self.assertEqual(response.json()["blockers"][0]["code"], "provenance")
-        self.assertEqual(response.json()["allowed_actions"], ["repair_processing"])
+        self.assertEqual(response.json()["blockers"], [])
+        self.assertEqual(response.json()["allowed_actions"], ["mark"])
 
-    def test_missing_source_provenance_recovery_requires_administrator(self):
+    def test_preflight_rechecks_approval_after_decoding(self):
+        from endoreg_db.services.hub import video_provenance
+
+        video = self._recovery_video(provenance=False)
+        decode = video_provenance._decode_processed_timeline
+
+        def revoke_approval(snapshot):
+            timeline = decode(snapshot)
+            update_media_state(video.state, changes={"ready_for_export": False})
+            return timeline
+
+        with patch.object(
+            video_provenance, "_decode_processed_timeline", side_effect=revoke_approval
+        ):
+            response = self.client.post(f"/api/hub-export/videos/{video.pk}/preflight/")
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.json()["allowed_actions"], ["check_export_readiness"])
+        self.assertEqual(
+            [b["code"] for b in response.json()["blockers"]], ["export_proof"]
+        )
+
+    def test_preflight_offers_mapping_review_for_conflicting_recording(self):
+        from endoreg_db.services.video_storage.frame_provenance import (
+            resolve_video_provenance,
+        )
+
+        video = self._recovery_video()
+        proof = resolve_video_provenance(video)
+        video.meta = {"video_frame_provenance": proof.model_dump(mode="json")}
+        video.raw_video_hash = "f" * 64
+        video.save(update_fields=["meta", "raw_video_hash"])
+        response = self.client.post(f"/api/hub-export/videos/{video.pk}/preflight/")
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.json()["allowed_actions"], ["check_frame_mapping"])
+        self.assertEqual(
+            [b["code"] for b in response.json()["blockers"]], ["provenance"]
+        )
+
+    def test_preflight_accepts_processed_timeline_without_retained_source(self):
         video = self._recovery_video(provenance=False, source=False)
         response = self.client.post(f"/api/hub-export/videos/{video.pk}/preflight/")
-        self.assertEqual(response.json()["allowed_actions"], ["administrator_recovery"])
+        self.assertEqual(response.json()["allowed_actions"], ["mark"])
+        self.assertEqual(response.json()["verification"], "fresh_payload")
         video.refresh_from_db()
+        assert video.processed_file.name is not None
         self.assertTrue(video.processed_file.storage.exists(video.processed_file.name))
 
     def test_identity_and_export_proof_are_distinct_recovery_blockers(self):
         video = self._recovery_video()
         video.sensitive_meta = None
         video.save(update_fields=["sensitive_meta"])
-        video.state.ready_for_export = False
-        video.state.save(update_fields=["ready_for_export"])
+        update_media_state(video.state, changes={"ready_for_export": False})
         overview = self.client.get("/api/hub-export/overview/")
         self.assertEqual(overview.status_code, 200)
         self.assertFalse(
@@ -1342,4 +1701,5 @@ class HubExportApiTests(TestCase):
         self.assertEqual(history.status, "failure")
         video.refresh_from_db()
         self.assertEqual(get_file_hash(video.processed_file), processed_hash)
+        assert video.raw_file.name is not None
         self.assertTrue(video.raw_file.storage.exists(video.raw_file.name))

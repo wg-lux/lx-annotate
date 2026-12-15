@@ -124,6 +124,7 @@ def apply_remote_status(
     remote_transfer_id = str(response_data.get("id", "") or "")
     remote_transfer_status = str(response_data.get("transfer_status", "") or "")
     remote_processing_decision = str(response_data.get("processing_decision", "") or "")
+    failure_detail = str(response_data.get("status_detail", "") or "").strip()
 
     if remote_transfer_status == "applied":
         if validated_receipt is None:
@@ -150,6 +151,8 @@ def apply_remote_status(
         ):
             raise RemoteTransferIntegrityError("Completed hub receipt cannot change.")
         return outbound_job
+    if outbound_job.failure_class and not failure_detail:
+        failure_detail = f"Hub reported transfer status {remote_transfer_status!r}."
     if (
         outbound_job.remote_transfer_id == remote_transfer_id
         and outbound_job.remote_transfer_status == remote_transfer_status
@@ -158,8 +161,7 @@ def apply_remote_status(
         and previous_failure == outbound_job.failure_class
         and (
             remote_transfer_status == "awaiting_media"
-            or outbound_job.last_error
-            == str(response_data.get("status_detail", "") or "")
+            or outbound_job.last_error == failure_detail
         )
     ):
         return outbound_job
@@ -174,7 +176,7 @@ def apply_remote_status(
         outbound_job.last_error = ""
         outbound_job.envelope_receipt = validated_receipt.model_dump(mode="json")
     elif outbound_job.failure_class:
-        outbound_job.last_error = str(response_data.get("status_detail", "") or "")
+        outbound_job.last_error = failure_detail
 
     outbound_job.save(
         update_fields=[
@@ -211,6 +213,8 @@ def apply_remote_status(
 def expected_processed_media_hash(
     outbound_job: OutboundHubTransferJob,
 ) -> str:
+    if outbound_job.processed_media_hash:
+        return outbound_job.processed_media_hash
     if outbound_job.resource_kind == OutboundHubTransferJob.ResourceKind.VIDEO:
         video = outbound_job.video_file
         return str(getattr(video, "processed_video_hash", "") or "").strip()
@@ -288,6 +292,9 @@ def mark_outbound_job_failure(
         remote_rejection_context["rejection_error_fields"] = list(
             rejection_error_fields
         )
+    error_message = error_message.strip() or (
+        f"Hub transfer failed ({failure_class}); no failure detail was supplied."
+    )
     outbound_job.last_error = error_message
     if retryable:
         outbound_job.retry_count = int(outbound_job.retry_count or 0) + 1

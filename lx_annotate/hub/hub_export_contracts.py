@@ -2,12 +2,16 @@ from __future__ import annotations
 
 from enum import StrEnum
 from typing import Literal
+from uuid import UUID
 
 from endoreg_db.models.state.anonymization import AnonymizationState
 from endoreg_db.models.state.hub_transfer import (
     HubExportFailureClass as HubExportFailureClass,
 )
 from endoreg_db.models.state.video_segment_validation import SegmentAnnotationStatus
+from endoreg_db.services.hub.outbound_export_readiness import (
+    HubExportIntegrityStatus as HubExportIntegrityStatus,
+)
 from lx_dtypes.models.contracts.hub_media_envelope import (
     HubMediaEnvelopeMetadata,
     HubMediaEnvelopeReceipt,
@@ -20,6 +24,8 @@ from pydantic import (
     StrictBool,
     model_validator,
 )
+
+from lx_annotate.monitoring.contracts import MonitoringCheck
 
 
 class HubExportResourceKind(StrEnum):
@@ -40,6 +46,10 @@ class HubExportMutationRequest(BaseModel):
     target_node_key: str | None = None
     resources: list[HubExportResourceRef] = Field(min_length=1)
     retain_local_processed_media: StrictBool | None = None
+
+
+class HubExportMarkRequest(HubExportMutationRequest):
+    queue_marked_job_id: UUID | None = None
 
 
 class HubEligibleVideoOffloadRequest(BaseModel):
@@ -64,17 +74,6 @@ class HubExportPrivacyStatus(StrEnum):
     PASS = "pass"
     WARNING = "warning"
     UNAVAILABLE = "unavailable"
-
-
-class HubExportIntegrityStatus(StrEnum):
-    NOT_READY = "not_ready"
-    MISSING_PROCESSED_MEDIA = "missing_processed_media"
-    MISSING_HASH = "missing_hash"
-    HASH_METADATA_MISMATCH = "hash_metadata_mismatch"
-    PERSISTED_VERIFIED = "persisted_verified"
-    VERIFIED = "verified"
-    PROCESSED_MEDIA_UNREADABLE = "processed_media_unreadable"
-    PROCESSED_MEDIA_HASH_MISMATCH = "processed_media_hash_mismatch"
 
 
 class HubExportRejectionReason(StrEnum):
@@ -124,6 +123,7 @@ class HubExportPrivacySummary(BaseModel):
 
 
 class HubRecoveryAction(StrEnum):
+    CHECK_FRAME_MAPPING = "check_frame_mapping"
     REPAIR_PROCESSING = "repair_processing"
     REVIEW_ANONYMIZATION = "review_anonymization"
     REVIEW_SEGMENTS = "review_segments"
@@ -221,6 +221,7 @@ class HubExportItem(BaseModel):
     marked_at: str | None
     outbound_job_id: str | None
     outbound_status: str
+    completed_current_artifact: bool = False
     local_files_removed: bool = False
     failure_class: HubExportFailureClass | None
     last_error: str
@@ -344,6 +345,7 @@ class HubExportOverview(BaseModel):
     privacy_summary: HubExportPrivacySummary
     sync_summary: HubFileSyncSummary
     items: list[HubExportItem]
+    resource_checks: list[MonitoringCheck] = Field(default_factory=list)
 
 
 class HubExportRetryResult(BaseModel):
@@ -361,6 +363,7 @@ __all__ = [
     "HubExportDuplicateReason",
     "HubExportIntegrityStatus",
     "HubExportItem",
+    "HubExportMarkRequest",
     "HubExportMutationRequest",
     "HubExportOverview",
     "HubExportPrivacyStatus",

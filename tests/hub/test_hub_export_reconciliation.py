@@ -8,7 +8,7 @@ import requests
 from django.core.files.base import ContentFile
 from django.test import TestCase, override_settings
 from django.utils import timezone
-from endoreg_db.models import Center, NetworkNode, RawPdfFile, RawPdfState
+from endoreg_db.models import Center, NetworkNode, RawPdfFile
 
 from lx_annotate.hub.hub_export_reconciliation import (
     _is_stale,
@@ -22,6 +22,7 @@ from tests.hub_payload_helpers import (
     hub_transfer_status_payload,
     verify_hub_report_artifact,
 )
+from tests.media_state_helpers import create_report_state
 
 pytestmark = pytest.mark.usefixtures("master_key")
 
@@ -79,7 +80,7 @@ class HubExportReconciliationTests(TestCase):
             base_url="https://hub.example/",
             owning_center=self.center,
         )
-        self.report_state = RawPdfState.objects.create(
+        self.report_state = create_report_state(
             anonymized=True,
             sensitive_meta_processed=True,
             processing_started=True,
@@ -96,6 +97,52 @@ class HubExportReconciliationTests(TestCase):
             ),
         )
         verify_hub_report_artifact(self.report)
+
+    @patch("lx_annotate.hub.hub_export_reconciliation.resolve_outbound_node_secret")
+    def test_reconcile_configuration_failure_is_persisted(self, secret_mock) -> None:
+        secret_mock.side_effect = ValueError("Outbound secret file is unavailable")
+        job = OutboundHubTransferJob.objects.create(
+            resource_kind=OutboundHubTransferJob.ResourceKind.REPORT,
+            raw_pdf_file=self.report,
+            source_center=self.center,
+            target_node=self.hub_node,
+            transfer_key="configuration-failure",
+            local_status=OutboundHubTransferJob.LocalStatus.UPLOADING,
+        )
+        result = reconcile_outbound_transfer_job(
+            outbound_job_id=str(job.pk),
+            source_node_key=self.site_node.node_key,
+        )
+        result.refresh_from_db()
+        self.assertEqual(result.local_status, job.LocalStatus.FAILED)
+        self.assertEqual(result.failure_class, job.FailureClass.CONFIGURATION_REJECTION)
+        self.assertIn("Outbound secret file is unavailable", result.last_error)
+        self.assertEqual(result.retry_count, 0)
+
+    @patch("lx_annotate.hub.hub_export_worker.requests.get")
+    def test_nonstale_network_failure_does_not_change_transfer_outcome(
+        self, get_mock
+    ) -> None:
+        get_mock.side_effect = requests.ConnectionError("Temporary connection loss")
+        job = OutboundHubTransferJob.objects.create(
+            resource_kind=OutboundHubTransferJob.ResourceKind.REPORT,
+            raw_pdf_file=self.report,
+            source_center=self.center,
+            target_node=self.hub_node,
+            transfer_key="nonstale-network-failure",
+            local_status=OutboundHubTransferJob.LocalStatus.UPLOADING,
+            last_attempt_at=timezone.now(),
+        )
+        original = OutboundHubTransferJob.objects.filter(pk=job.pk).values().get()
+        reconcile_outbound_transfer_job(
+            outbound_job_id=str(job.pk),
+            source_node_key=self.site_node.node_key,
+            source_secret="super-secret",
+        )
+        self.assertEqual(
+            OutboundHubTransferJob.objects.filter(pk=job.pk).values().get(),
+            original,
+        )
 
     @patch("lx_annotate.hub.hub_export_worker.requests.get")
     def test_reconcile_outbound_transfer_job_applies_remote_status(
@@ -219,6 +266,7 @@ class HubExportReconciliationTests(TestCase):
         job.refresh_from_db()
         self.assertEqual(summary["redispatched"], 1)
         self.assertEqual(job.local_status, OutboundHubTransferJob.LocalStatus.QUEUED)
+        assert job.queued_at is not None
         self.assertGreater(job.queued_at, timezone.now() - timedelta(minutes=1))
         delay_mock.assert_called_once_with(str(job.pk), self.site_node.node_key)
 
@@ -244,7 +292,7 @@ class HubExportReconciliationTests(TestCase):
         )
         exhausted_report = RawPdfFile.objects.create(
             center=self.center,
-            state=RawPdfState.objects.create(
+            state=create_report_state(
                 anonymized=True,
                 sensitive_meta_processed=True,
                 processing_started=True,

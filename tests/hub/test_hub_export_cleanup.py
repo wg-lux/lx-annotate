@@ -5,12 +5,12 @@ from datetime import timedelta
 from unittest.mock import patch
 
 import pytest
-from django.contrib.auth import get_user_model
-from django.contrib.auth.models import Group
+import requests
+from django.contrib.auth.models import Group, User
 from django.core.files.base import ContentFile
 from django.test import TestCase, override_settings
 from django.utils import timezone
-from endoreg_db.models import Center, NetworkNode, PortalUserInfo, VideoFile, VideoState
+from endoreg_db.models import Center, NetworkNode, PortalUserInfo, VideoFile
 from endoreg_db.models.media.operation_lease import MediaOperationLease
 from endoreg_db.models.media.video.hls_artifact import VideoHlsArtifact
 from endoreg_db.utils.file_operations import atomic_write_file, safe_delete_field_file
@@ -26,6 +26,7 @@ from lx_annotate.hub.hub_export_cleanup import (
 )
 from lx_annotate.models import OutboundHubTransferJob
 from lx_annotate.tasks import reap_verified_local_processed_videos_task
+from tests.media_state_helpers import create_video_state
 
 pytestmark = pytest.mark.usefixtures("master_key")
 
@@ -33,6 +34,12 @@ pytestmark = pytest.mark.usefixtures("master_key")
 class HubExportCleanupTests(TestCase):
     def setUp(self) -> None:
         self.center = Center.objects.create(name="Site", center_key="site-center")
+        self.source = NetworkNode.objects.create(
+            display_name="Site",
+            node_key="site-node",
+            role=NetworkNode.Role.SITE_NODE,
+            owning_center=self.center,
+        )
         self.hub = NetworkNode.objects.create(
             display_name="Hub",
             node_key="hub-node",
@@ -42,7 +49,7 @@ class HubExportCleanupTests(TestCase):
         )
         payload = b"anonymized-processed-video"
         digest = hashlib.sha256(payload).hexdigest()
-        state = VideoState.objects.create(
+        state = create_video_state(
             processing_started=True,
             sensitive_meta_processed=True,
             anonymized=True,
@@ -89,6 +96,23 @@ class HubExportCleanupTests(TestCase):
                 processing_decision="skip_processing_preserved_state",
             ).model_dump(mode="json"),
         )
+        fetch_patch = patch(
+            "lx_annotate.hub.hub_export_worker.fetch_remote_transfer_status",
+            side_effect=lambda *, outbound_job, **kwargs: {
+                "media_verified": True,
+                "id": outbound_job.remote_transfer_id,
+                "transfer_status": "applied",
+                "envelope_receipt": outbound_job.envelope_receipt,
+            },
+        )
+        self.fetch_remote = fetch_patch.start()
+        self.addCleanup(fetch_patch.stop)
+        secret_patch = patch(
+            "lx_annotate.hub.hub_export_worker.resolve_outbound_node_secret",
+            return_value="test-secret",
+        )
+        secret_patch.start()
+        self.addCleanup(secret_patch.stop)
 
     @override_settings(LX_ANNOTATE_HUB_EXPORT_LOCAL_CLEANUP_POLICY="invalid")
     def test_invalid_cleanup_policy_fails_safe_to_retain(self) -> None:
@@ -98,16 +122,10 @@ class HubExportCleanupTests(TestCase):
         )
 
     def _operator(self) -> None:
-        user = get_user_model().objects.create_user(username="cleanup-operator")
+        user = User.objects.create_user(username="cleanup-operator")
         user.groups.add(Group.objects.get_or_create(name="data:write")[0])
         PortalUserInfo.objects.get_or_create(user=user)[0].centers.add(self.center)
         self.client.force_login(user)
-        NetworkNode.objects.create(
-            display_name="Site",
-            node_key="site-node",
-            role="site_node",
-            owning_center=self.center,
-        )
         self.job.local_cleanup_policy = (
             self.job.LocalCleanupPolicy.RETAIN_PROCESSED_MEDIA
         )
@@ -123,9 +141,10 @@ class HubExportCleanupTests(TestCase):
         self, fetch, _secret
     ) -> None:
         self._operator()
-        self.video.raw_file = ContentFile(b"raw", name="retained-raw.mp4")
+        self.video.raw_file.save("retained-raw.mp4", ContentFile(b"raw"), save=False)
         self.video.save(update_fields=["raw_file"])
         raw_name = self.video.raw_file.name
+        assert raw_name is not None
         fetch.return_value = {
             "media_verified": True,
             "id": self.job.remote_transfer_id,
@@ -169,6 +188,7 @@ class HubExportCleanupTests(TestCase):
         }
         url = f"/api/media/videos/hub-transfers/{self.job.pk}/local-files/"
         self.assertEqual(self.client.post(url).status_code, 409)
+        assert self.video.processed_file.name is not None
         self.assertTrue(
             self.video.processed_file.storage.exists(self.video.processed_file.name)
         )
@@ -190,15 +210,97 @@ class HubExportCleanupTests(TestCase):
         self.job.refresh_from_db()
         self.assertEqual(result.candidate_bytes, len(b"anonymized-processed-video"))
         self.assertFalse(result.applied)
+        self.assertTrue(self.fetch_remote.call_args.kwargs["verify_media"])
         self.assertTrue(self.video.processed_file.name)
         self.assertEqual(
             self.job.local_cleanup_status,
             OutboundHubTransferJob.LocalCleanupStatus.ELIGIBLE,
         )
 
+    def test_reaper_preserves_master_when_hub_proof_is_not_current(self) -> None:
+        assert self.job.envelope_receipt is not None
+        receipt = dict(self.job.envelope_receipt)
+        changed_receipt = {**receipt, "ciphertext_sha256": "d" * 64}
+        valid_response = {
+            "media_verified": True,
+            "id": self.job.remote_transfer_id,
+            "transfer_status": "applied",
+            "envelope_receipt": receipt,
+        }
+        self.fetch_remote.side_effect = None
+        for changed_fields in (
+            {"media_verified": False},
+            {"transfer_status": "lost"},
+            {"transfer_status": "inconsistent"},
+            {"envelope_receipt": changed_receipt},
+            {"envelope_receipt": None},
+            {"id": "another-transfer"},
+        ):
+            with self.subTest(changed_fields=changed_fields):
+                self.fetch_remote.return_value = {**valid_response, **changed_fields}
+                summary = reap_verified_local_processed_videos(
+                    source_node_key="site-node", apply=True
+                )
+                self.assertEqual(summary.blocked_job_ids, (str(self.job.pk),))
+                self.assertEqual(summary.results, ())
+                self.job.refresh_from_db()
+                self.video.refresh_from_db()
+                self.assertEqual(self.job.local_cleanup_status, "eligible")
+                self.assertEqual(self.job.local_status, "completed")
+                assert self.video.processed_file.name is not None
+                self.assertTrue(
+                    self.video.processed_file.storage.exists(
+                        self.video.processed_file.name
+                    )
+                )
+
+    def test_reaper_preserves_master_when_hub_is_unavailable(self) -> None:
+        self.fetch_remote.side_effect = requests.ConnectionError("Hub unavailable")
+        summary = reap_verified_local_processed_videos(
+            source_node_key="site-node", apply=True
+        )
+        self.assertEqual(summary.blocked_job_ids, (str(self.job.pk),))
+        self.job.refresh_from_db()
+        self.assertEqual(self.job.local_cleanup_status, "eligible")
+        assert self.video.processed_file.name is not None
+        self.assertTrue(
+            self.video.processed_file.storage.exists(self.video.processed_file.name)
+        )
+
+    def test_receipt_change_during_verification_blocks_deletion(self) -> None:
+        assert self.job.envelope_receipt is not None
+        original_receipt = dict(self.job.envelope_receipt)
+
+        def replace_receipt(**kwargs):
+            OutboundHubTransferJob.objects.filter(pk=self.job.pk).update(
+                envelope_receipt={**original_receipt, "ciphertext_sha256": "d" * 64}
+            )
+            return {
+                "media_verified": True,
+                "id": self.job.remote_transfer_id,
+                "transfer_status": "applied",
+                "envelope_receipt": original_receipt,
+            }
+
+        self.fetch_remote.side_effect = replace_receipt
+        with self.assertRaisesRegex(HubExportCleanupBlocked, "receipt changed"):
+            cleanup_verified_local_processed_video(
+                outbound_job_id=str(self.job.pk),
+                source_node_key="site-node",
+                apply=True,
+            )
+        self.job.refresh_from_db()
+        self.assertEqual(self.job.local_cleanup_status, "eligible")
+        assert self.video.processed_file.name is not None
+        self.assertTrue(
+            self.video.processed_file.storage.exists(self.video.processed_file.name)
+        )
+
     def test_apply_deletes_only_processed_copy_and_records_completion(self) -> None:
         raw_payload = b"raw-media-must-remain"
-        self.video.raw_file = ContentFile(raw_payload, name="raw-remains.mp4")
+        self.video.raw_file.save(
+            "raw-remains.mp4", ContentFile(raw_payload), save=False
+        )
         self.video.save(update_fields=["raw_file", "date_modified"])
         hls_directory = (
             get_runtime_paths().streamable_videos_processed_media
@@ -285,6 +387,7 @@ class HubExportCleanupTests(TestCase):
         )
 
     def test_receipt_identity_mismatch_blocks_cleanup(self) -> None:
+        assert self.job.envelope_receipt is not None
         receipt = dict(self.job.envelope_receipt)
         receipt["source_node_key"] = "another-site"
         OutboundHubTransferJob.objects.filter(pk=self.job.pk).update(
@@ -327,6 +430,8 @@ class HubExportCleanupTests(TestCase):
         )
 
     def test_scheduled_task_requires_active_site_node(self) -> None:
+        self.source.is_active = False
+        self.source.save(update_fields=["is_active"])
         with self.assertRaisesMessage(RuntimeError, "site node"):
             reap_verified_local_processed_videos_task()
 
@@ -340,7 +445,7 @@ class HubExportCleanupTests(TestCase):
         blocked_digest = hashlib.sha256(blocked_payload).hexdigest()
         blocked_video = VideoFile.objects.create(
             center=self.center,
-            state=VideoState.objects.create(processed_file_sha256=blocked_digest),
+            state=create_video_state(processed_file_sha256=blocked_digest),
             raw_video_hash="blocked-video-hash",
             processed_video_hash=blocked_digest,
             processed_file=ContentFile(blocked_payload, name="blocked-processed.mp4"),

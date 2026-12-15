@@ -74,7 +74,7 @@ def test_video_sender_includes_the_validated_frame_provenance_bundle() -> None:
         ) as export,
     ):
         payload = build_transfer_payload(outbound_job=job, source_node=source)
-    export.assert_called_once_with(video)
+    export.assert_called_once_with(video, require_hub_approval=True)
     assert "provenance" in payload
     assert payload["provenance"]["video_frame_provenance"] == bundle.model_dump(
         mode="json"
@@ -96,7 +96,19 @@ def test_video_sender_includes_the_validated_frame_provenance_bundle() -> None:
     )
 
 
-def test_sender_fails_when_actual_frame_provenance_is_missing() -> None:
+@pytest.mark.parametrize("mapping_conflict", [True, False])
+def test_only_conflicting_frame_evidence_offers_mapping_review(
+    mapping_conflict: bool,
+) -> None:
+    from endoreg_db.services.video_storage.frame_provenance import (
+        FrameProvenanceConflict,
+    )
+
+    from lx_annotate.hub.hub_export_contracts import (
+        HubPayloadRejected,
+        HubRecoveryAction,
+    )
+
     center = Center(name="provenance-test", center_key="provenance-test")
     source = NetworkNode(
         role=NetworkNode.Role.SITE_NODE,
@@ -116,12 +128,23 @@ def test_sender_fails_when_actual_frame_provenance_is_missing() -> None:
         transfer_key="provenance-test",
         transfer_mode="metadata_and_processed_media",
     )
+    cause = (
+        FrameProvenanceConflict("Conflicting evidence")
+        if mapping_conflict
+        else ValueError("Approval revoked")
+    )
     with (
         patch("lx_annotate.hub.hub_export_payloads._build_video_rows", return_value={}),
         patch(
             "endoreg_db.services.hub.video_provenance.export_video_provenance",
-            side_effect=ValueError("Actual frame provenance is unavailable"),
+            side_effect=cause,
         ),
-        pytest.raises(ValueError, match="provenance is unavailable"),
+        pytest.raises(ValueError) as rejected,
     ):
         build_transfer_payload(outbound_job=job, source_node=source)
+    if mapping_conflict:
+        assert isinstance(rejected.value, HubPayloadRejected)
+        assert rejected.value.blocker.action == HubRecoveryAction.CHECK_FRAME_MAPPING
+        assert rejected.value.blocker.code == "provenance"
+    else:
+        assert rejected.value is cause

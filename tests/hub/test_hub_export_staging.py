@@ -21,12 +21,14 @@ from endoreg_db.services.media.export_ready import (
     VideoReadyForExportCommitted,
     video_ready_for_export_committed,
 )
+from endoreg_db.services.media.state import update_media_state
 
 from lx_annotate.hub.hub_export_staging import (
     HubExportStagingOutcome,
     stage_ready_video_for_hub_transfer,
 )
 from lx_annotate.models import OutboundHubTransferJob
+from tests.media_state_helpers import create_video_state
 
 pytestmark = pytest.mark.usefixtures("master_key")
 User = cast(Any, get_user_model())
@@ -54,7 +56,7 @@ class HubExportStagingTests(TestCase):
         )
         processed_content = b"approved-anonymized-video"
         self.digest = hashlib.sha256(processed_content).hexdigest()
-        state = VideoState.objects.create(
+        state = create_video_state(
             anonymized=True,
             sensitive_meta_processed=True,
             processing_started=True,
@@ -130,7 +132,7 @@ class HubExportStagingTests(TestCase):
 
     def test_cleared_readiness_is_not_staged(self) -> None:
         state = cast(VideoState, self.video.state)
-        VideoState.objects.filter(pk=state.pk).update(ready_for_export=False)
+        update_media_state(state, changes={"ready_for_export": False})
 
         self.assertIs(self._stage(), HubExportStagingOutcome.NOT_ELIGIBLE)
         self.assertFalse(OutboundHubTransferJob.objects.exists())

@@ -17,6 +17,7 @@ from rest_framework.response import Response
 
 from lx_annotate.hub.hub_export_contracts import (
     HubEligibleVideoOffloadRequest,
+    HubExportMarkRequest,
     HubExportMutationRequest,
     HubRecoveryAction,
     HubRecoveryAssessment,
@@ -30,6 +31,7 @@ from lx_annotate.hub.hub_export_jobs import (
     retry_failed_outbound_job,
     unmark_resources_for_hub_upload,
 )
+from lx_annotate.monitoring.service import site_resources
 from lx_annotate.permissions import (
     LifecyclePolicyPermission,
     lifecycle_center_ids,
@@ -107,7 +109,12 @@ def hub_export_overview(request):
                 HubRecoveryAssessment.model_validate(item["recovery"]),
                 allow_inspection=user_has_global_center_scope_admin(request.user),
             ).model_dump(mode="json")
-    return Response(payload, status=status.HTTP_200_OK)
+    payload["resource_checks"] = [c.model_dump(mode="json") for c in site_resources()]
+    return Response(
+        payload,
+        status=status.HTTP_200_OK,
+        headers={"Cache-Control": "private, no-store"},
+    )
 
 
 @api_view(["POST"])
@@ -116,7 +123,7 @@ def hub_export_overview(request):
 def hub_export_mark(request):
     center_ids = lifecycle_center_ids(request.user)
     try:
-        mutation = _parse_mutation_request(request.data or {})
+        mutation = HubExportMarkRequest.model_validate(request.data or {})
     except ValidationError as exc:
         return Response(
             {"errors": _validation_errors(exc)},
@@ -142,6 +149,7 @@ def hub_export_mark(request):
             marked_by=request.user,
             allowed_center_ids=center_ids,
             retain_local_processed_media=mutation.retain_local_processed_media,
+            queue_marked_job_id=mutation.queue_marked_job_id,
         )
     except (ObjectDoesNotExist, ValueError) as exc:
         return Response({"detail": str(exc)}, status=status.HTTP_400_BAD_REQUEST)

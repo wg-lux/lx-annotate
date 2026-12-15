@@ -26,11 +26,12 @@ def _finished_video(*, processed_hash: str, state_hash: str) -> SimpleNamespace:
 
 
 @patch(
-    "lx_annotate.hub.hub_export_state.resolve_segment_annotation_status",
+    "endoreg_db.services.hub.outbound_export_readiness.resolve_segment_annotation_status",
     return_value=SegmentAnnotationStatus.VALIDATED,
 )
 @patch(
-    "lx_annotate.hub.hub_export_state.has_usable_processed_artifact", return_value=True
+    "endoreg_db.services.hub.outbound_export_readiness.has_usable_processed_artifact",
+    return_value=True,
 )
 def test_matching_persisted_hash_evidence_marks_finished_video_verified(
     _artifact_present,
@@ -51,11 +52,12 @@ def test_matching_persisted_hash_evidence_marks_finished_video_verified(
 
 
 @patch(
-    "lx_annotate.hub.hub_export_state.resolve_segment_annotation_status",
+    "endoreg_db.services.hub.outbound_export_readiness.resolve_segment_annotation_status",
     return_value=SegmentAnnotationStatus.VALIDATED,
 )
 @patch(
-    "lx_annotate.hub.hub_export_state.has_usable_processed_artifact", return_value=True
+    "endoreg_db.services.hub.outbound_export_readiness.has_usable_processed_artifact",
+    return_value=True,
 )
 def test_mismatched_persisted_hash_evidence_fails_closed(
     _artifact_present,

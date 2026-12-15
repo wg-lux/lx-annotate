@@ -150,7 +150,7 @@ def test_envelope_streams_ciphertext_and_exactly_replays(tmp_path: Path) -> None
     assert _decrypt(prepared, private_key) == payload
     assert prepared.ciphertext_path.stat().st_mode & 0o777 == 0o600
     assert prepared.metadata_path.stat().st_mode & 0o777 == 0o600
-    assert {path.suffix for path in (tmp_path / "staging").iterdir()} == {
+    assert {path.suffix for path in prepared.ciphertext_path.parent.iterdir()} == {
         ".ciphertext",
         ".json",
     }
@@ -212,6 +212,51 @@ def test_metadata_publication_failure_removes_ciphertext(tmp_path: Path) -> None
             )
 
     assert list((tmp_path / "staging").glob("*")) == []
+
+
+@pytest.mark.parametrize("after_publication", [False, True])
+def test_process_interruption_recovers_or_replays_complete_bundle(
+    tmp_path: Path,
+    after_publication: bool,
+) -> None:
+    from lx_annotate.hub import hub_export_envelope as envelope_module
+
+    payload = b"immutable report across process interruption"
+    public_path, private_key = _key_pair(tmp_path)
+    field_file = _MemoryFieldFile(payload)
+    config = HubExportEnvelopeConfig(public_path, tmp_path / "staging")
+    arguments = {
+        "field_file": field_file,
+        "config": config,
+        "transfer_key": "site-01:report:interrupted",
+        "source_node_key": "site-01",
+        "source_center_key": "center-01",
+        "target_node_key": "hub-01",
+        "resource_kind": "report",
+        "resource_hash": "report-resource-interrupted",
+        "processed_media_hash": hashlib.sha256(payload).hexdigest(),
+    }
+    real_publish = envelope_module.atomic_move_path
+
+    def interrupt_publication(**kwargs: object) -> Path:
+        if after_publication:
+            real_publish(**kwargs)  # type: ignore[arg-type]
+        raise SystemExit("worker terminated")
+
+    with patch.object(
+        envelope_module, "atomic_move_path", side_effect=interrupt_publication
+    ):
+        with pytest.raises(SystemExit, match="worker terminated"):
+            prepare_hub_export_envelope(**arguments)  # type: ignore[arg-type]
+
+    published = list(config.staging_directory.glob("*.envelope/media.ciphertext"))
+    previous_ciphertext = published[0].read_bytes() if published else None
+    recovered = prepare_hub_export_envelope(**arguments)  # type: ignore[arg-type]
+
+    assert _decrypt(recovered, private_key) == payload
+    assert not list(config.staging_directory.glob("*.preparing"))
+    if after_publication:
+        assert recovered.ciphertext_path.read_bytes() == previous_ciphertext
 
 
 def test_replay_uses_prior_recipient_during_key_rotation(tmp_path: Path) -> None:

@@ -4,6 +4,7 @@ from datetime import timedelta
 from typing import TypedDict
 
 import requests
+from cryptography.exceptions import InvalidTag
 from django.conf import settings
 from django.db import transaction
 from django.utils import timezone
@@ -29,6 +30,7 @@ from .hub_export_status import (
 )
 from .hub_export_worker import (
     RemoteTransferAuthorizationError,
+    RemoteTransferConfigurationError,
     _prepare_media_envelope,
     fetch_remote_transfer_status,
     outbound_job_execution,
@@ -113,8 +115,13 @@ def _redispatch_outbound_job(
 ) -> bool:
     from lx_annotate.tasks import run_outbound_hub_transfer_job_task
 
+    from .hub_export_state import other_generation_blocks_dispatch
+
     with transaction.atomic():
+        if other_generation_blocks_dispatch(job):
+            return False
         locked = OutboundHubTransferJob.objects.select_for_update().get(pk=job.pk)
+        source_node_key = locked.source_node_key or source_node_key
         if require_stale and not _is_stale(locked):
             return False
         failed = locked.local_status == OutboundHubTransferJob.LocalStatus.FAILED
@@ -171,6 +178,9 @@ def _reconcile_outbound_transfer_job(
         "source_center",
         "target_node",
     ).get(pk=outbound_job_id)
+    if outbound_job.source_node_key and outbound_job.source_node_key != source_node_key:
+        source_node_key = outbound_job.source_node_key
+        source_secret = None
     if outbound_job.local_status in {
         OutboundHubTransferJob.LocalStatus.MARKED,
         OutboundHubTransferJob.LocalStatus.QUEUED,
@@ -178,13 +188,12 @@ def _reconcile_outbound_transfer_job(
     }:
         return outbound_job
 
-    source_node = NetworkNode.objects.get(node_key=source_node_key, is_active=True)
-    secret = resolve_outbound_node_secret(
-        source_node_key=source_node_key,
-        explicit_secret=source_secret,
-    )
-
     try:
+        source_node = NetworkNode.objects.get(node_key=source_node_key, is_active=True)
+        secret = resolve_outbound_node_secret(
+            source_node_key=source_node_key,
+            explicit_secret=source_secret,
+        )
         remote_status = fetch_remote_transfer_status(
             outbound_job=outbound_job,
             source_node=source_node,
@@ -195,9 +204,21 @@ def _reconcile_outbound_transfer_job(
         return mark_outbound_job_failure(
             outbound_job,
             error_message=str(exc),
-            source_node_key=source_node.node_key,
+            source_node_key=source_node_key,
             failure_class=HubExportFailureClass.AUTHORIZATION_DENIAL,
             retryable=False,
+        )
+    except RemoteTransferConfigurationError as exc:
+        return mark_outbound_job_failure(
+            outbound_job,
+            error_message=f"Hub transfer reconciliation request rejected: {exc}",
+            source_node_key=source_node_key,
+            failure_class=HubExportFailureClass.CONFIGURATION_REJECTION,
+            retryable=False,
+            remote_http_status=exc.status_code,
+            rejection_code=exc.rejection_code,
+            rejection_phase=exc.rejection_phase,
+            rejection_error_fields=exc.error_fields,
         )
     except requests.RequestException as exc:
         if _is_stale(outbound_job):
@@ -211,16 +232,28 @@ def _reconcile_outbound_transfer_job(
                 error_message=(
                     f"Hub transfer reconciliation failed for stale in-flight job: {exc}"
                 ),
-                source_node_key=source_node.node_key,
+                source_node_key=source_node_key,
                 failure_class=HubExportFailureClass.TRANSIENT_RETRY,
             )
         emit_hub_export_audit_event(
             "hub_export.reconciliation_deferred",
             outbound_job=outbound_job,
-            source_node_key=source_node.node_key,
+            source_node_key=source_node_key,
             error=str(exc),
         )
         return outbound_job
+    except (
+        NetworkNode.DoesNotExist,
+        OSError,
+        ValueError,
+    ) as exc:
+        return mark_outbound_job_failure(
+            outbound_job,
+            error_message=f"Hub transfer reconciliation configuration rejected: {exc}",
+            source_node_key=source_node_key,
+            failure_class=HubExportFailureClass.CONFIGURATION_REJECTION,
+            retryable=False,
+        )
 
     prepared: PreparedHubExportEnvelope | None = None
     try:
@@ -238,35 +271,39 @@ def _reconcile_outbound_transfer_job(
         apply_remote_status(
             outbound_job,
             remote_status,
-            expected_source_node_key=source_node.node_key,
+            expected_source_node_key=source_node_key,
             validated_receipt=validated_receipt,
         )
         if prepared is not None:
             prepared.cleanup()
     except RemoteTransferIntegrityError as exc:
-        if prepared is not None:
-            prepared.cleanup()
-        return mark_outbound_job_failure(
+        mark_outbound_job_failure(
             outbound_job,
             error_message=f"Hub transfer acknowledgement inconsistent: {exc}",
-            source_node_key=source_node.node_key,
+            source_node_key=source_node_key,
             failure_class=HubExportFailureClass.INTEGRITY_INCONSISTENCY,
             retryable=False,
         )
-    except (OSError, ValueError) as exc:
         if prepared is not None:
             prepared.cleanup()
-        return mark_outbound_job_failure(
+        return outbound_job
+    except (InvalidTag, OSError, ValueError) as exc:
+        if outbound_job.local_status == outbound_job.LocalStatus.COMPLETED:
+            raise
+        mark_outbound_job_failure(
             outbound_job,
             error_message=f"Hub transfer reconciliation receipt rejected: {exc}",
-            source_node_key=source_node.node_key,
+            source_node_key=source_node_key,
             failure_class=HubExportFailureClass.CONFIGURATION_REJECTION,
             retryable=False,
         )
+        if prepared is not None:
+            prepared.cleanup()
+        return outbound_job
     emit_hub_export_audit_event(
         "hub_export.reconciled",
         outbound_job=outbound_job,
-        source_node_key=source_node.node_key,
+        source_node_key=source_node_key,
         remote_transfer_status=outbound_job.remote_transfer_status,
     )
     return outbound_job

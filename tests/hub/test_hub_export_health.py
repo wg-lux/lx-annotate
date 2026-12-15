@@ -9,7 +9,7 @@ import pytest
 from django.core.files.base import ContentFile
 from django.core.management import call_command
 from django.core.management.base import CommandError
-from endoreg_db.models import Center, NetworkNode, RawPdfFile, RawPdfState
+from endoreg_db.models import Center, NetworkNode, RawPdfFile
 from pydantic import ValidationError
 
 from lx_annotate.hub.hub_export_health import (
@@ -17,6 +17,7 @@ from lx_annotate.hub.hub_export_health import (
     build_hub_export_health_summary,
 )
 from lx_annotate.models import OutboundHubTransferJob
+from tests.media_state_helpers import create_report_state
 
 pytestmark = pytest.mark.django_db
 
@@ -60,7 +61,7 @@ def hub_export_report_job(master_key: bytes) -> OutboundHubTransferJob:
         base_url="https://hub.example/",
         owning_center=center,
     )
-    report_state = RawPdfState.objects.create(
+    report_state = create_report_state(
         anonymized=True,
         sensitive_meta_processed=True,
         processing_started=True,

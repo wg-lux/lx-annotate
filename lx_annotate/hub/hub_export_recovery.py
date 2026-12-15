@@ -13,7 +13,6 @@ from endoreg_db.services.annotations.segment_validation_workflow import (
 )
 from endoreg_db.services.media.operation_gate import (
     MediaOperationDeferred,
-    create_video_stream_lease,
 )
 from rest_framework.exceptions import PermissionDenied
 
@@ -172,13 +171,10 @@ def preflight_video(
         require_normal_sender_target_hub,
     )
 
-    scoped_video(video_id, allowed_center_ids)
-    # Keep the publication row locked throughout byte verification. Roll back the
-    # shared validators' temporary leases; this endpoint never persists approval.
+    # Roll back the validator's final stream lease. Acquire the video lock
+    # only after the payload builder has read and checked the processed bytes.
     with transaction.atomic():
-        video = VideoFile.objects.select_for_update().get(pk=video_id)
-        if allowed_center_ids is not None and video.center_id not in allowed_center_ids:
-            raise PermissionDenied("Video is outside the assigned center scope.")
+        video = scoped_video(video_id, allowed_center_ids)
         assessment = video_recovery_assessment(
             video, resolve_video_hub_export_state(video)
         )
@@ -204,24 +200,41 @@ def preflight_video(
                         )
                     )
                 if not blockers and source is not None and target is not None:
-                    create_video_stream_lease(video, file_type="processed")
-                    job = OutboundHubTransferJob.objects.filter(
+                    generations = OutboundHubTransferJob.objects.filter(
                         video_file=video, target_node=target
-                    ).first()
+                    )
+                    job = (
+                        generations.filter(
+                            processed_media_hash=video.processed_video_hash
+                        ).first()
+                        or generations.first()
+                    )
+                    if (
+                        job
+                        and job.processed_media_hash
+                        and job.processed_media_hash != video.processed_video_hash
+                    ):
+                        job = None
                     candidate = job or OutboundHubTransferJob(
                         video_file=video,
                         target_node=target,
                         source_center=video.center,
                         resource_kind=OutboundHubTransferJob.ResourceKind.VIDEO,
+                        processed_media_hash=video.processed_video_hash,
+                        source_node_key=source.node_key,
                         transfer_key=build_transfer_key(
                             source_node_key=source.node_key,
                             resource_kind="video",
                             resource_hash=video.raw_video_hash,
+                            processed_media_hash=video.processed_video_hash,
+                            target_node_key=target.node_key,
                         ),
                     )
                     validate_transfer_payload(
                         build_transfer_payload(
-                            outbound_job=candidate, source_node=source
+                            outbound_job=candidate,
+                            source_node=source,
+                            recover_timestamps=False,
                         )
                     )
                     payload_verified = True
@@ -258,6 +271,11 @@ def preflight_video(
                                 and receipt.receiver_transfer_id
                                 == str(job.remote_transfer_id)
                                 and receipt.transfer_mode == job.transfer_mode
+                                and receipt.processed_media_hash
+                                == video.processed_video_hash
+                                and video.state is not None
+                                and receipt.processed_media_hash
+                                == video.state.processed_file_sha256
                                 and receipt.plaintext_size == video.processed_file.size
                             )
                         except (ValueError, DjangoValidationError):

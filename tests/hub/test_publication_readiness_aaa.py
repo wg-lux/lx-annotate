@@ -10,8 +10,9 @@ import fitz
 import pytest
 from django.contrib.auth.models import User
 from django.core.files.base import ContentFile
-from endoreg_db.models import Center, NetworkNode, RawPdfFile, RawPdfState
+from endoreg_db.models import Center, NetworkNode, RawPdfFile
 from endoreg_db.models.state.anonymization import AnonymizationState
+from endoreg_db.services.media.state import update_media_state
 from endoreg_db.utils.file_operations import (
     atomic_write_file,
     safe_delete_field_file,
@@ -32,6 +33,7 @@ from tests.hub_payload_helpers import (
     create_hub_sensitive_meta,
     verify_hub_report_artifact,
 )
+from tests.media_state_helpers import create_report_state
 
 pytestmark = pytest.mark.django_db
 
@@ -39,7 +41,7 @@ pytestmark = pytest.mark.django_db
 @pytest.fixture
 def reviewed_report(master_key: bytes) -> Iterator[RawPdfFile]:
     center = Center.objects.create(name="Publication AAA", center_key="publication-aaa")
-    state = RawPdfState.objects.create(
+    state = create_report_state(
         processing_started=True,
         sensitive_meta_processed=True,
         anonymized=True,
@@ -70,9 +72,11 @@ def test_report_failure_overrides_validation_in_export_eligibility(
 ) -> None:
     # Arrange: model a stale persisted validation flag after a processing failure.
     state = reviewed_report.state
-    state.anonymization_validated = validated
-    state.processing_error = failed
-    state.save(update_fields=["anonymization_validated", "processing_error"])
+    assert state is not None
+    update_media_state(
+        state,
+        changes={"anonymization_validated": validated, "processing_error": failed},
+    )
 
     # Act
     eligible = is_report_hub_export_eligible(reviewed_report)
@@ -107,8 +111,8 @@ def test_operator_marking_cannot_authorize_failed_report(
         owning_center=reviewed_report.center,
     )
     state = reviewed_report.state
-    state.processing_error = failed
-    state.save(update_fields=["processing_error"])
+    assert state is not None
+    update_media_state(state, changes={"processing_error": failed})
     mark_report = partial(
         mark_resources_for_hub_upload,
         resource_refs=[{"resource_kind": "report", "id": reviewed_report.pk}],
@@ -158,6 +162,7 @@ def test_report_marking_rejects_replaced_content_with_stale_digest(
         replacement = document.tobytes()
     safe_delete_field_file(reviewed_report.processed_file)
     assert storage.save(name, ContentFile(replacement)) == name
+    assert reviewed_report.state is not None
     original_digest = reviewed_report.state.processed_file_sha256
     assert hashlib.sha256(replacement).hexdigest() != original_digest
 
@@ -248,7 +253,8 @@ def test_overview_readiness_does_not_rehash_processed_report(
         pytest.fail("Overview must not reread the complete processed report")
 
     monkeypatch.setattr(
-        "lx_annotate.hub.hub_export_state.get_file_hash", unexpected_hash
+        "endoreg_db.services.hub.outbound_export_readiness.get_file_hash",
+        unexpected_hash,
     )
 
     # Act
@@ -268,7 +274,9 @@ def test_fresh_report_integrity_check_rejects_unreadable_content(
     def unreadable(*args: object, **kwargs: object) -> str:
         raise error_type("processed report read failed")
 
-    monkeypatch.setattr("lx_annotate.hub.hub_export_state.get_file_hash", unreadable)
+    monkeypatch.setattr(
+        "endoreg_db.services.hub.outbound_export_readiness.get_file_hash", unreadable
+    )
 
     # Act
     reason = report_hub_export_blocked_reason(

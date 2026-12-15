@@ -1,12 +1,5 @@
 <template>
   <div class="container-fluid py-4">
-    <VideoProvenanceRepairPanel
-      v-if="provenanceRepairVideoId !== null"
-      :key="provenanceRepairVideoId"
-      :video-id="provenanceRepairVideoId"
-      @close="provenanceRepairVideoId = null"
-      @repaired="provenanceRecovered"
-    />
     <div class="card">
       <div
         class="card-header pb-0 d-flex justify-content-between align-items-center flex-wrap gap-3"
@@ -14,17 +7,18 @@
         <div>
           <h4 class="mb-0">Hub-Export</h4>
           <p class="text-sm text-muted mb-0">
-            Anonymisierte Ressourcen für den Export zum Hub markieren.
+            Videos und Berichte nach der Freigabe auswählen, markieren und an den Hub senden. Für Videos genügt die Zeitachse der verarbeiteten Datei. Die Aufnahmeuhrzeit darf unbekannt sein.
           </p>
         </div>
         <div class="d-flex align-items-center gap-2 flex-wrap">
-          <label class="form-label mb-0">Hub-Ziel</label>
+          <label for="hub-export-target" class="form-label mb-0">Hub-Ziel</label>
           <select
+            id="hub-export-target"
             v-model="selectedTargetNodeKey"
             class="form-select form-select-sm hub-target-select"
             :disabled="hubExportStore.hubNodes.length !== 1"
             data-test="hub-export-target-select"
-            @change="refreshOverview"
+            @change="refreshManually"
           >
             <option
               v-for="node in hubExportStore.hubNodes"
@@ -38,7 +32,7 @@
             class="btn btn-outline-primary btn-sm"
             :disabled="hubExportStore.loading"
             data-test="hub-export-refresh"
-            @click="refreshOverview"
+            @click="refreshManually"
           >
             Aktualisieren
           </button>
@@ -46,6 +40,19 @@
       </div>
 
       <div class="card-body">
+        <section v-if="hubExportStore.resourceChecks.length" class="mb-4" data-test="site-resources">
+          <h5>Lokaler Speicher und Auslastung</h5>
+          <div class="d-flex flex-wrap gap-3">
+            <div v-for="check in hubExportStore.resourceChecks" :key="check.key" class="border rounded p-2">
+              <strong>{{ check.key.split('.').slice(1).join(' ').toUpperCase() }}</strong>
+              <span v-if="check.status !== 'ok'" class="badge ms-2" :class="check.status === 'error' ? 'bg-danger' : 'bg-warning text-dark'">
+                {{ check.status === 'unknown' ? 'Unbekannt' : check.status === 'error' ? 'Fehler' : 'Warnung' }}
+              </span>
+              <div class="small">{{ check.summary }}</div>
+            </div>
+          </div>
+          <p class="small mt-2">Stand {{ formatTimestamp(hubExportStore.resourceChecks[0].observedAt) }} · Speicher wird erst nach geprüftem Hub-Empfang und lokaler Bereinigung frei.</p>
+        </section>
         <div
           v-if="operationError"
           class="alert alert-info"
@@ -578,7 +585,7 @@
                 <th>Anonymisierung</th>
                 <th>Segmentprüfung</th>
                 <th>Exportintegrität</th>
-                <th>Processed Media</th>
+                <th>Verarbeitete Datei</th>
                 <th>Zentrum</th>
                 <th>Markiert</th>
                 <th>Markiert von</th>
@@ -587,21 +594,23 @@
               </tr>
             </thead>
             <tbody>
+              <template v-for="item in filteredItems" :key="selectionKey(item)">
               <tr
-                v-for="item in filteredItems"
                 :id="`hub-export-${item.resourceKind}-${String(item.id)}`"
-                :key="`${item.resourceKind}-${String(item.id)}`"
                 :class="{ 'table-active': item.resourceKind === 'video' && item.id === selectedVideoId }"
               >
                 <td class="readiness-action-cell">
                   <template v-if="item.resourceKind === 'video'">
                     <button
-                      class="btn btn-outline-warning btn-sm"
+                      v-if="nextAction(item) === 'check_frame_mapping'"
+                      type="button"
+                      class="btn btn-outline-primary btn-sm"
+                      :aria-expanded="provenanceRepairVideoId === item.id"
                       :data-test="`hub-provenance-repair-${String(item.id)}`"
-                      @click="provenanceRepairVideoId = item.id"
-                    >Frame-Herkunft reparieren</button>
-                    <a v-if="nextStepLink(item)" :href="nextStepLink(item)" class="btn btn-outline-primary btn-sm" :data-test="`hub-next-step-${String(item.id)}`">{{ actionLabel(nextAction(item)) }}</a>
-                    <button v-else type="button" class="btn btn-outline-primary btn-sm" :aria-disabled="recoveryBusy === item.id" :data-test="`hub-next-step-${String(item.id)}`" @click="runNextStep(item)">{{ actionLabel(nextAction(item)) }}</button>
+                      @click="provenanceRepairVideoId = provenanceRepairVideoId === item.id ? null : item.id"
+                    >Frame-Zuordnung prüfen</button>
+                    <a v-else-if="nextStepLink(item)" :href="nextStepLink(item)" class="btn btn-outline-primary btn-sm" :data-test="`hub-next-step-${String(item.id)}`">{{ actionLabel(nextAction(item)) }}</a>
+                    <button v-else type="button" class="btn btn-outline-primary btn-sm" :disabled="nextStepDisabled(item)" :data-test="`hub-next-step-${String(item.id)}`" @click="runNextStep(item)">{{ actionLabel(nextAction(item)) }}</button>
                     <p v-for="blocker in assessment(item)?.blockers" :key="blocker.code" class="small">{{ blocker.detail }}</p>
                     <p v-if="assessment(item)?.checkedAt" class="small">Prüfung: {{ formatTimestamp(assessment(item)!.checkedAt!) }} · {{ assessment(item)?.verification === 'fresh_payload' ? 'Payload und Bytes geprüft' : 'Voraussetzungen offen' }}</p>
                     <p v-if="assessment(item)?.checkedAt" class="small">Transportkonfiguration: {{ assessment(item)?.transportConfiguration === 'configured' ? 'vorhanden; Worker und Empfänger separat prüfen' : 'nicht bestätigt; Administration prüfen' }}</p>
@@ -742,9 +751,7 @@
                     v-if="item.outboundStatus === 'failed' && item.outboundJobId"
                     type="button"
                     class="btn btn-outline-warning btn-sm mt-2 mb-0"
-                    :disabled="
-                      retryingJobIds.has(item.outboundJobId) || !hubExportStore.configReady || !item.eligible || Boolean(assessment(item)?.blockers.length)
-                    "
+                    :disabled="!canRetry(item)"
                     :data-test="`hub-export-retry-${item.outboundJobId}`"
                     @click="retryFailedTransfer(item)"
                   >
@@ -756,6 +763,16 @@
                   </button>
                 </td>
               </tr>
+              <tr v-if="item.resourceKind === 'video' && provenanceRepairVideoId === item.id">
+                <td colspan="14">
+                  <VideoProvenanceRepairPanel
+                    :video-id="item.id"
+                    @close="provenanceRepairVideoId = null"
+                    @repaired="provenanceRecovered"
+                  />
+                </td>
+              </tr>
+              </template>
             </tbody>
           </table>
         </div>
@@ -766,7 +783,7 @@
 
 <script setup lang="ts">
 import VideoProvenanceRepairPanel from '@/components/VideoExamination/VideoProvenanceRepairPanel.vue'
-import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
 import {
   useHubExportStore,
   type HubExportAnonymizationStatus,
@@ -780,6 +797,7 @@ import {
 } from '@/stores/hubExportStore'
 import { useAuthKcStore } from '@/stores/auth_kc'
 import axios from 'axios'
+import { isEqual } from 'lodash-es'
 import { hubExportService } from '@/api/hubExportService'
 
 const hubExportStore = useHubExportStore()
@@ -815,7 +833,7 @@ const initialKind = initialFilters.get('kind')
 const selectedVideoId = Number(initialFilters.get('video')) || null
 const resourceKindFilter = ref<'all' | HubExportItem['resourceKind']>(initialKind === 'video' || initialKind === 'report' ? initialKind : 'all')
 const needsActionOnly = ref(initialFilters.get('needsAction') === '1')
-const preflights = ref<Partial<Record<number, HubRecoveryAssessment>>>({})
+const preflights = reactive(new Map<number, HubRecoveryAssessment>())
 const inspections = ref<Partial<Record<number, HubCleanupInspection>>>({})
 const recoveryBusy = ref<number | null>(null)
 const queueReviewedIds = ref<number[]>([])
@@ -826,7 +844,7 @@ type PhysicalStorageStateFilter = 'all' | 'present' | 'missing'
 const initialStorage = initialFilters.get('storage')
 const physicalStorageStateFilter = ref<PhysicalStorageStateFilter>(initialStorage === 'present' || initialStorage === 'missing' ? initialStorage : 'all')
 
-const operationError = computed(() => recoveryError.value || hubExportStore.mutationError || hubExportStore.error)
+const operationError = computed(() => hubExportStore.mutationError || recoveryError.value || hubExportStore.error)
 const configurationMessage = computed(
   () =>
     hubExportStore.configError ||
@@ -886,9 +904,23 @@ const requirementLabel = (reason?: string) => {
   return labels[normalized] || normalized
 }
 
-const transferStage = (item: HubExportItem): TransferStage => {
-  if (item.resourceKind === 'video' && COMPLETED_TRANSFER_STATUSES.has(item.outboundStatus) && !assessment(item)?.completedCurrentArtifact) {
+const historicalCompletionStage = (item: HubExportItem): TransferStage | null => {
+  if (!COMPLETED_TRANSFER_STATUSES.has(item.outboundStatus)) {
+    return null
+  }
+  if (item.resourceKind === 'video' && !assessment(item)?.completedCurrentArtifact) {
     return { label: 'Historischer Abschluss · Vorprüfung offen' }
+  }
+  if (item.resourceKind === 'report' && !item.completedCurrentArtifact) {
+    return { label: 'Historischer Abschluss · Aktuelles Dokument nicht bestätigt' }
+  }
+  return null
+}
+
+const transferStage = (item: HubExportItem): TransferStage => {
+  const historicalStage = historicalCompletionStage(item)
+  if (historicalStage) {
+    return historicalStage
   }
   const normalizedStatus = item.outboundStatus.trim().toLowerCase()
   if (normalizedStatus === 'failed' && item.failureClass === 'transient_retry') {
@@ -942,7 +974,23 @@ const itemNotice = (item: HubExportItem) => {
   return transferStage(item).label
 }
 
-const assessment = (item: HubExportItem) => preflights.value[item.id] ?? item.recovery
+const assessment = (item: HubExportItem) =>
+  item.resourceKind === 'video' ? preflights.get(item.id) ?? item.recovery : item.recovery
+const canMark = (item: HubExportItem) =>
+  hubExportStore.configReady && item.eligible && !assessment(item)?.blockers.length
+const canRetry = (item: HubExportItem) =>
+  item.outboundStatus === 'failed' && !!item.outboundJobId &&
+  !retryingJobIds.value.has(item.outboundJobId) && canMark(item)
+const nextStepDisabled = (item: HubExportItem) => {
+  if (recoveryBusy.value !== null) return true
+  switch (nextAction(item)) {
+    case 'retry': return !canRetry(item)
+    case 'send': return !item.outboundJobId || item.outboundStatus !== 'marked' || !canMark(item)
+    case 'mark': return !canMark(item)
+    case 'check_export_readiness': return !canCheckReadiness(item) || checkingReadiness.value
+    default: return false
+  }
+}
 const needsAction = (item: HubExportItem) =>
   !item.localFilesRemoved && (
     Boolean(assessment(item)?.blockers.length) || !COMPLETED_TRANSFER_STATUSES.has(item.outboundStatus) ||
@@ -951,11 +999,11 @@ const needsAction = (item: HubExportItem) =>
 const needsActionCount = computed(() => hubExportStore.items.filter(needsAction).length)
 const nextAction = (item: HubExportItem): HubRecoveryAction => assessment(item)?.allowedActions.at(0) ?? 'preflight'
 const actionLabel = (action: HubRecoveryAction) => ({
-  repair_processing: 'Verarbeitung reparieren', review_anonymization: 'Anonymisierung prüfen',
+  check_frame_mapping: 'Frame-Zuordnung prüfen', repair_processing: 'Verarbeitung reparieren', review_anonymization: 'Anonymisierung prüfen',
   review_segments: 'Segmente prüfen', check_export_readiness: 'Exportfreigabe prüfen',
-  preflight: 'Payload vorprüfen', inspect_recovery: 'Wiederherstellung untersuchen',
-  administrator_recovery: 'Administrator-Wiederherstellung anfordern', mark: 'Markierung prüfen',
-  send: 'Versand prüfen', retry: 'Transfer erneut prüfen'
+  preflight: 'Transfer prüfen', inspect_recovery: 'Wiederherstellung untersuchen',
+  administrator_recovery: 'Hinweise für die Administration', mark: 'Video markieren (ggf. automatischer Versand)',
+  send: 'Dieses Video senden', retry: 'Erneut versuchen'
 }[action])
 const observationLabel = (value: boolean | null) => value === null ? 'unbekannt' : value ? 'ja' : 'nicht beobachtet'
 const nextStepLink = (item: HubExportItem): string | undefined => {
@@ -978,6 +1026,7 @@ const restartCleanup = async (item: HubExportItem) => {
   const token = inspections.value[item.id]?.previewToken
   if (!token || recoveryBusy.value !== null || !queueReviewedIds.value.includes(item.id) || !rollbackConfirmedIds.value.includes(item.id)) return
   recoveryBusy.value = item.id
+  recoveryMessage.value = ''
   recoveryError.value = ''
   try {
     await hubExportStore.restartCleanup(item.id, token)
@@ -995,29 +1044,51 @@ const restartCleanup = async (item: HubExportItem) => {
 const repeatPreflight = async (item: HubExportItem) => {
   if (recoveryBusy.value !== null) return
   recoveryBusy.value = item.id
+  recoveryMessage.value = ''
   recoveryError.value = ''
   try {
-    preflights.value[item.id] = await hubExportStore.preflightVideo(item.id)
+    const result = await hubExportStore.preflightVideo(item.id)
+    if (!hubExportStore.items.includes(item)) {
+      recoveryError.value = 'Übersicht geändert. Bitte Vorprüfung wiederholen.'
+      return
+    }
+    preflights.set(item.id, result)
     recoveryMessage.value = `Vorprüfung für Video ${String(item.id)} abgeschlossen. Es wurde nichts freigegeben, markiert oder versendet.`
   } catch {
+    preflights.delete(item.id)
     recoveryError.value = 'Vorprüfung nicht möglich. Berechtigung und Dienstverfügbarkeit prüfen.'
   } finally {
     recoveryBusy.value = null
   }
 }
-const runNextStep = async (item: HubExportItem) => {
-  if (recoveryBusy.value !== null) return
-  if (nextAction(item) === 'preflight') {
-    await repeatPreflight(item)
-    return
+const markOrSendVideo = async (item: HubExportItem) => {
+  const resources = [{ resourceKind: 'video' as const, id: item.id }]
+  if (nextAction(item) === 'send') {
+    if (!item.outboundJobId) throw new Error('Transfer-ID fehlt.')
+    await hubExportStore.markResources(resources, undefined, item.outboundJobId)
+    recoveryMessage.value = `Video ${String(item.id)} zum Versand eingeplant. Transferstatus prüfen.`
+  } else {
+    await hubExportStore.markResources(resources, retainLocalProcessedMedia.value)
+    recoveryMessage.value = `Video ${String(item.id)} markiert. Transferstatus prüfen.`
   }
+  preflights.delete(item.id)
+}
+const administratorDetails = (item: HubExportItem) =>
+  assessment(item)?.blockers.map(blocker => blocker.detail).join(' ') ?? ''
+const runNextStep = async (item: HubExportItem) => {
+  if (nextStepDisabled(item)) return
+  const action = nextAction(item)
+  if (action === 'preflight') return repeatPreflight(item)
   recoveryBusy.value = item.id
+  recoveryMessage.value = ''
   recoveryError.value = ''
   try {
-    switch (nextAction(item)) {
-      case 'administrator_recovery':
-        recoveryMessage.value = `Administration kontaktieren: Video-ID ${String(item.id)}. Authentifizierte Identitätsnachweise, Provenienz oder Originalquelle wiederherstellen; vorhandene Artefakte erhalten.`
+    switch (action) {
+      case 'administrator_recovery': {
+        const reasons = administratorDetails(item)
+        recoveryMessage.value = `Administration kontaktieren: Video-ID ${String(item.id)}. ${reasons} Vorhandene Dateien und Nachweise erhalten. Nach der Korrektur die Vorprüfung wiederholen.`
         break
+      }
       case 'inspect_recovery':
         inspections.value[item.id] = await hubExportStore.inspectRecovery(item.id)
         queueReviewedIds.value = queueReviewedIds.value.filter(id => id !== item.id)
@@ -1027,15 +1098,16 @@ const runNextStep = async (item: HubExportItem) => {
       case 'check_export_readiness':
         await checkVideoReadiness(item)
         break
+      case 'retry':
+        await retryFailedTransfer(item)
+        break
       case 'mark':
       case 'send':
-      case 'retry':
-        recoveryMessage.value = 'Datenschutzübersicht und Auswahl prüfen; Markierung und Versand separat bestätigen.'
+        await markOrSendVideo(item)
         break
-      default: break
     }
   } catch {
-    recoveryError.value = 'Prüfung nicht möglich. Berechtigung und Dienstverfügbarkeit prüfen; kein Auftrag wurde gestartet.'
+    recoveryError.value = 'Aktion nicht bestätigt. Übersicht aktualisieren und Auftragsstatus prüfen.'
   } finally {
     recoveryBusy.value = null
   }
@@ -1125,7 +1197,7 @@ const selectableItems = computed(() => filteredItems.value.filter((item) => item
 const hasVerifiedIntegrity = (item: HubExportItem) =>
   item.exportIntegrityStatus === 'persisted_verified' || item.exportIntegrityStatus === 'verified'
 const videoReadinessLabel = (item: HubExportItem) => {
-  if (hasVerifiedIntegrity(item)) {
+  if (hasVerifiedIntegrity(item) && nextAction(item) !== 'check_export_readiness') {
     return 'Nachweis gespeichert · Vorprüfung erforderlich'
   }
   return checkingVideoIds.value.has(item.id) ? 'Prüft …' : 'Exportfreigabe prüfen'
@@ -1134,7 +1206,7 @@ const canCheckReadiness = (item: HubExportItem) =>
   item.resourceKind === 'video' &&
   Boolean(item.sourceCenterKey) &&
   item.processedMediaPresent &&
-  !hasVerifiedIntegrity(item)
+  (!hasVerifiedIntegrity(item) || nextAction(item) === 'check_export_readiness')
 const readinessCandidates = computed(() =>
   hubExportStore.items.filter((item) => canCheckReadiness(item))
 )
@@ -1155,7 +1227,7 @@ const bulkOffloadCandidateCount = computed(
       (item) =>
         item.resourceKind === 'video' &&
         item.eligible &&
-        (!item.outboundStatus ||
+        (!item.markedForUpload || !item.outboundStatus ||
           item.outboundStatus === 'marked' ||
           item.outboundStatus === 'failed')
     ).length
@@ -1169,7 +1241,7 @@ const allSelectableChecked = computed(
 const selectedEligibleItems = computed(() =>
   filteredItems.value
     .filter(
-      (item) => selectedKeys.value.has(selectionKey(item)) && item.eligible && !item.markedForUpload
+      (item) => selectedKeys.value.has(selectionKey(item)) && canMark(item) && !item.markedForUpload
     )
     .map((item) => ({ id: item.id, resourceKind: item.resourceKind }))
 )
@@ -1183,7 +1255,8 @@ const selectedMarkedItems = computed(() =>
 const provenanceRecovered = async () => {
   const videoId = provenanceRepairVideoId.value
   if (videoId === null) return
-  preflights.value[videoId] = undefined
+  provenanceRepairVideoId.value = null
+  preflights.delete(videoId)
   recoveryError.value = ''
   recoveryMessage.value = `Ungeklärte Frame-Zuordnung für Video ${String(videoId)} gespeichert. Übersicht wird aktualisiert; es wurde kein Transfer gestartet.`
   if (await refreshOverview()) {
@@ -1191,12 +1264,17 @@ const provenanceRecovered = async () => {
   }
 }
 
-const refreshOverview = async () => {
+const refreshManually = async () => {
+  recoveryMessage.value = ''
+  recoveryError.value = ''
+  await refreshOverview()
+}
+const refreshOverview = async (polling = false) => {
   try {
     const queryTarget = hubExportStore.hubNodes.length === 1 ? selectedTargetNodeKey.value : null
     const data = await hubExportStore.fetchOverview(queryTarget)
+    if (!polling) preflights.clear()
     selectedTargetNodeKey.value = data.selectedTargetNodeKey
-    preflights.value = {}
     return true
   } catch {
     // The store retains the status message so the page can inform the user.
@@ -1257,12 +1335,14 @@ const offloadEligibleVideos = async () => {
 
 const retryFailedTransfer = async (item: HubExportItem) => {
   const jobId = item.outboundJobId
-  if (!jobId || retryingJobIds.value.has(jobId)) {
+  if (!jobId || !canRetry(item)) {
     return
   }
   retryingJobIds.value = new Set(retryingJobIds.value).add(jobId)
   try {
+    recoveryMessage.value = ''
     await hubExportStore.retryFailedJob(jobId)
+    if (item.resourceKind === 'video') preflights.delete(item.id)
   } catch {
     // The store exposes the backend rejection while retaining the failed row.
   } finally {
@@ -1286,6 +1366,7 @@ const checkReadiness = async (items: HubExportItem[]) => {
       candidates.map((item) => ({ id: item.id, centerKey: item.sourceCenterKey }))
     )
   } finally {
+    for (const item of candidates) preflights.delete(item.id)
     checkingVideoIds.value = new Set()
   }
 }
@@ -1406,11 +1487,18 @@ const startPolling = () => {
     return
   }
   pollingTimer.value = setInterval(() => {
-    if (!hubExportStore.loading) {
-      void refreshOverview()
+    if (!hubExportStore.loading && recoveryBusy.value === null) {
+      void refreshOverview(true)
     }
   }, 5000)
 }
+
+watch(() => hubExportStore.items, (items, previous) => {
+  for (const id of preflights.keys()) {
+    const matches = (item: HubExportItem) => item.resourceKind === 'video' && item.id === id
+    if (!isEqual(items.find(matches), previous.find(matches))) preflights.delete(id)
+  }
+})
 
 watch(
   () => hubExportStore.selectedTargetNodeKey,

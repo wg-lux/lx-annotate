@@ -255,10 +255,8 @@ def _video_file_payload(
         "suffix": Path(str(video.suffix or ".mp4")).suffix or ".mp4",
         "fps": _require_value(video.fps, field_name="VideoFile.fps"),
         "duration": _require_value(video.duration, field_name="VideoFile.duration"),
-        "frame_count": _require_value(
-            video.frame_count,
-            field_name="VideoFile.frame_count",
-        ),
+        # Bound to the authenticated processed timeline before payload validation.
+        "frame_count": video.frame_count,
         "width": _require_value(video.width, field_name="VideoFile.width"),
         "height": _require_value(video.height, field_name="VideoFile.height"),
     }
@@ -565,11 +563,17 @@ def build_transfer_payload(
     *,
     outbound_job: OutboundHubTransferJob,
     source_node: NetworkNode,
+    recover_timestamps: bool = True,
 ) -> TransferPayload:
     if source_node.role != NetworkNode.Role.SITE_NODE:
         raise ValueError("source_node must have role='site_node' for sender export.")
     if not source_node.is_active:
         raise ValueError("source_node must be active for sender export.")
+    if (
+        outbound_job.source_node_key
+        and outbound_job.source_node_key != source_node.node_key
+    ):
+        raise ValueError("The transfer belongs to another immutable source node.")
     if not outbound_job.target_node.is_active:
         raise ValueError("target_node must be active for sender export.")
 
@@ -577,12 +581,17 @@ def build_transfer_payload(
         video = outbound_job.video_file
         if video is None:
             raise ValueError("OutboundHubTransferJob.video_file must be set.")
+        from .hub_export_jobs import _prepare_export_timestamps
+
+        if recover_timestamps:
+            _prepare_export_timestamps(video, outbound_job.marked_by)
         resource_rows = _build_video_rows(
             video,
             source_node_key=source_node.node_key,
             hub_node_key=outbound_job.target_node.node_key,
         )
         resource_hash = video.raw_video_hash
+        current_processed_hash = video.processed_video_hash
     else:
         report = outbound_job.raw_pdf_file
         if report is None:
@@ -591,6 +600,16 @@ def build_transfer_payload(
             report, hub_node_key=outbound_job.target_node.node_key
         )
         resource_hash = report.pdf_hash
+        if report.state is None:
+            raise ValueError("The report processing state is missing.")
+        current_processed_hash = report.state.processed_file_sha256
+    if (
+        outbound_job.processed_media_hash
+        and outbound_job.processed_media_hash != current_processed_hash
+    ):
+        raise ValueError(
+            "The transfer generation differs from the current processed artifact; mark the current generation for export."
+        )
 
     source_center = outbound_job.source_center or source_node.owning_center
     if source_center is None:
@@ -622,21 +641,43 @@ def build_transfer_payload(
     }
     if outbound_job.resource_kind == OutboundHubTransferJob.ResourceKind.VIDEO:
         from endoreg_db.services.hub.video_provenance import export_video_provenance
+        from endoreg_db.services.media.export_ready import ReadyForExportError
+        from endoreg_db.services.video_storage.frame_provenance import (
+            FrameProvenanceConflict,
+        )
 
         if outbound_job.video_file is None:
             raise ValueError("Video provenance requires the transfer video")
         try:
-            provenance = export_video_provenance(outbound_job.video_file)
-        except ValueError as exc:
+            provenance = export_video_provenance(
+                outbound_job.video_file, require_hub_approval=True
+            )
+        except ReadyForExportError as exc:
+            raise HubPayloadRejected(
+                HubRecoveryBlocker(
+                    code="export_proof",
+                    detail=str(exc),
+                    action=HubRecoveryAction.CHECK_EXPORT_READINESS,
+                )
+            ) from exc
+        except FrameProvenanceConflict as exc:
             raise HubPayloadRejected(
                 HubRecoveryBlocker(
                     code="provenance",
-                    detail="Verified frame provenance is unavailable or inconsistent for this recording.",
-                    action=HubRecoveryAction.REPAIR_PROCESSING,
+                    detail="Frame provenance is inconsistent for this recording.",
+                    action=HubRecoveryAction.CHECK_FRAME_MAPPING,
                 )
             ) from exc
         _attach_segment_timeline_coordinates(
             cast(dict[str, Any], resource_rows), provenance
+        )
+        processed_timeline = (
+            provenance.processed_timeline
+            if isinstance(provenance, VideoProvenanceRecovery)
+            else provenance.transformations[-1].output
+        )
+        cast(VideoFilePayload, resource_rows["video_file"])["frame_count"] = len(
+            processed_timeline.presentation_timestamps
         )
         provenance_key = (
             "video_provenance_recovery"
@@ -787,8 +828,28 @@ def _validate_transfer_identity(
         raise ValueError(
             "source_center_key must match the source node owning center before transfer.",
         )
-    expected_transfer_key = (
-        f"{source_node.node_key}__{resource_kind}__{resource_hash}__processed_v1"
+    from .hub_export_jobs import build_transfer_key
+
+    resource_rows = payload.get("resource_rows") or {}
+    media_row = resource_rows[
+        "video_file" if resource_kind == "video" else "raw_pdf_state"
+    ]
+    processed_hash = str(
+        media_row.get(
+            "processed_video_hash"
+            if resource_kind == "video"
+            else "processed_file_sha256"
+        )
+        or ""
+    )
+    expected_transfer_key = build_transfer_key(
+        source_node_key=source_node.node_key,
+        resource_kind=resource_kind,
+        resource_hash=resource_hash,
+        processed_media_hash=processed_hash
+        if str(payload.get("transfer_key") or "").startswith("processed_v2__")
+        else "",
+        target_node_key=str(payload.get("target_node_key") or ""),
     )
     if str(payload.get("transfer_key") or "") != expected_transfer_key:
         raise ValueError(

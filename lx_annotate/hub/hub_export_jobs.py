@@ -1,9 +1,13 @@
 from __future__ import annotations
 
+import json
 from collections.abc import Iterable
 from datetime import date, datetime
 from typing import Any, Literal, TypedDict
+from uuid import UUID
 
+from cryptography.exceptions import InvalidTag
+from django.core.exceptions import ValidationError
 from django.db import transaction
 from django.db.models import QuerySet
 from django.utils import timezone
@@ -13,7 +17,9 @@ from endoreg_db.services.hub.outbound_transfer_state import (
     TRANSITION_FIELDS,
     apply_outbound_transfer_event,
 )
+from endoreg_db.utils.hashs import get_bytes_hash, get_file_hash
 from endoreg_db.utils.rust_backend import HubTransferEvent
+from lx_dtypes.models.contracts.hub_media_envelope import HubMediaEnvelopeReceipt
 from rest_framework.exceptions import PermissionDenied
 
 from ..models import OutboundHubTransferJob
@@ -35,11 +41,12 @@ from .hub_export_contracts import (
     HubSyncDuplicate,
     HubSyncRejection,
 )
-from .hub_export_recovery import video_recovery_assessment
+from .hub_export_recovery import scoped_video, video_recovery_assessment
 from .hub_export_state import (
     has_usable_processed_artifact,
     hub_export_auto_queue_enabled,
     is_report_hub_export_eligible,
+    other_generation_blocks_dispatch,
     queue_outbound_job,
     report_hub_export_blocked_reason,
     resolve_video_hub_export_state,
@@ -75,7 +82,21 @@ def build_transfer_key(
     source_node_key: str,
     resource_kind: str,
     resource_hash: str,
+    processed_media_hash: str = "",
+    target_node_key: str = "",
 ) -> str:
+    if processed_media_hash:
+        identity = json.dumps(
+            [
+                source_node_key,
+                target_node_key,
+                resource_kind,
+                resource_hash,
+                processed_media_hash,
+            ],
+            separators=(",", ":"),
+        )
+        return "processed_v2__" + get_bytes_hash(identity.encode("utf-8"))
     return f"{source_node_key}__{resource_kind}__{resource_hash}__processed_v1"
 
 
@@ -106,6 +127,15 @@ def get_active_site_nodes() -> QuerySet[NetworkNode]:
 
 def get_default_source_node() -> NetworkNode | None:
     return get_active_site_nodes().first()
+
+
+def resolve_job_source_node(job: OutboundHubTransferJob) -> NetworkNode | None:
+    if job.source_node_key:
+        return get_active_site_nodes().filter(node_key=job.source_node_key).first()
+    if job.envelope_receipt is not None:
+        receipt = HubMediaEnvelopeReceipt.model_validate(job.envelope_receipt)
+        return get_active_site_nodes().filter(node_key=receipt.source_node_key).first()
+    return get_default_source_node()
 
 
 def resolve_target_hub_node(
@@ -343,16 +373,37 @@ def _jobs_by_resource(
         return {}
 
     jobs_by_key: dict[tuple[str, int], OutboundHubTransferJob] = {}
-    jobs = OutboundHubTransferJob.objects.select_related(
-        "target_node",
-        "source_center",
-        "marked_by",
-    ).filter(target_node=selected_target)
+    jobs = (
+        OutboundHubTransferJob.objects.select_related(
+            "target_node",
+            "source_center",
+            "marked_by",
+            "video_file",
+            "raw_pdf_file__state",
+        )
+        .filter(target_node=selected_target)
+        .order_by("-created_at", "-pk")
+    )
     for job in jobs:
         if job.video_file_id is not None:
-            jobs_by_key[("video", int(job.video_file_id))] = job
-        if job.raw_pdf_file_id is not None:
-            jobs_by_key[("report", int(job.raw_pdf_file_id))] = job
+            key = ("video", int(job.video_file_id))
+            current_hash = job.video_file.processed_video_hash if job.video_file else ""
+        elif job.raw_pdf_file_id is not None:
+            key = ("report", int(job.raw_pdf_file_id))
+            current_hash = (
+                job.raw_pdf_file.state.processed_file_sha256
+                if job.raw_pdf_file and job.raw_pdf_file.state
+                else ""
+            )
+        else:
+            continue
+        previous = jobs_by_key.get(key)
+        if previous is None or (
+            current_hash
+            and job.processed_media_hash == current_hash
+            and previous.processed_media_hash != current_hash
+        ):
+            jobs_by_key[key] = job
     return jobs_by_key
 
 
@@ -390,10 +441,14 @@ def _job_overview_fields(
 def _payload_repair_hint(error: str) -> str:
     error = error.removeprefix("Hub transfer configuration or payload rejected: ")
     if error in {
+        "Frame provenance is inconsistent for this recording.",
         "Verified frame provenance is unavailable or inconsistent for this recording.",
         "Frame provenance must start at the transferred recording.",
     }:
-        error = "Actual frame provenance is unavailable for this recording"
+        return (
+            "Transfer prüfen erneut ausführen. Falls die Frame-Zuordnung weiterhin "
+            "unklar ist, Frame-Zuordnung prüfen öffnen."
+        )
     reasons = {
         "SensitiveMeta with patient_hash and examination_hash is required for hub transfer.": (
             "Patient and examination identity metadata is missing. Complete metadata "
@@ -408,11 +463,9 @@ def _payload_repair_hint(error: str) -> str:
             "metadata review before retrying this transfer."
         ),
         "Actual frame provenance is unavailable for this recording": (
-            "Frame provenance is missing or does not match the recording. Use "
-            "Frame-Herkunft reparieren to verify the media and explicitly acknowledge "
-            "an unresolved frame mapping. Electrical-data matching remains unavailable. "
-            "Then retry the existing transfer; all other export checks still apply. "
-            "Retrying alone cannot repair this recording."
+            "Transfer prüfen erneut ausführen. Bei erfolgreicher Prüfung den "
+            "bestehenden Transfer erneut starten. Die verarbeitete Datei liefert "
+            "die Frame-Zeitachse auch ohne Aufnahmezeit."
         ),
     }
     return reasons.get(error, "")
@@ -531,6 +584,13 @@ def _resource_overview_item(
     segment_annotation_status: SegmentAnnotationStatus,
     export_integrity_status: HubExportIntegrityStatus,
 ) -> dict[str, Any]:
+    current_hash = (
+        resource.processed_video_hash
+        if isinstance(resource, VideoFile)
+        else resource.state.processed_file_sha256
+        if resource.state
+        else ""
+    )
     return {
         "id": resource_id,
         "resource_kind": resource_kind,
@@ -542,10 +602,48 @@ def _resource_overview_item(
         "source_center_key": source_center_key,
         "source_center_name": source_center_name,
         **_job_overview_fields(job, selected_target=selected_target),
+        "marked_for_upload": bool(
+            job
+            and (
+                job.processed_media_hash == current_hash
+                or (
+                    not job.processed_media_hash
+                    and job.local_status != job.LocalStatus.COMPLETED
+                )
+            )
+        ),
         "eligible": eligible,
         "blocked_reason": blocked_reason,
         "created_at": _created_at(resource),
+        "completed_current_artifact": (
+            _report_completion_is_current(resource, job)
+            if isinstance(resource, RawPdfFile)
+            else False
+        ),
     }
+
+
+def _report_completion_is_current(
+    report: RawPdfFile,
+    job: OutboundHubTransferJob | None,
+) -> bool:
+    if (
+        not job
+        or job.local_status != job.LocalStatus.COMPLETED
+        or job.remote_transfer_status != "applied"
+    ):
+        return False
+    if report.state is None or job.envelope_receipt is None:
+        return False
+    try:
+        job.clean()
+        receipt = HubMediaEnvelopeReceipt.model_validate(job.envelope_receipt)
+        return (
+            receipt.processed_media_hash == report.state.processed_file_sha256
+            and receipt.processed_media_hash == get_file_hash(report.processed_file)
+        )
+    except (InvalidTag, OSError, RuntimeError, ValueError, ValidationError):
+        return False
 
 
 def _video_processed_file(
@@ -940,7 +1038,38 @@ def build_hub_export_overview(
     return HubExportOverview.model_validate(payload).model_dump(mode="json")
 
 
-@transaction.atomic
+def _prepare_export_timestamps(video: VideoFile, actor: Any) -> None:
+    from endoreg_db.services.video_files.timestamp_backfill import (
+        prepare_video_timestamps_for_export,
+    )
+
+    operator = str(actor.pk) if actor and actor.is_authenticated and actor.pk else None
+    prepare_video_timestamps_for_export(video, operator=operator)
+
+
+type VideoGeneration = tuple[int, int | None, str, str | None, str | None]
+
+
+def _video_generation(video: VideoFile) -> VideoGeneration:
+    return (
+        video.pk,
+        video.center_id,
+        video.raw_video_hash,
+        video.processed_video_hash,
+        video.processed_file.name,
+    )
+
+
+def _verify_mark_generation(video: VideoFile, actor: Any) -> VideoGeneration:
+    _prepare_export_timestamps(video, actor)
+    readiness = resolve_video_hub_export_state(video, verify_processed_media=True)
+    if not readiness.transfer_eligible:
+        raise ValueError(
+            f"Video {video.pk} is not eligible for hub export: {readiness.blocked_reason}."
+        )
+    return _video_generation(video)
+
+
 def mark_resources_for_hub_upload(
     *,
     resource_refs: list[dict[str, Any]],
@@ -948,6 +1077,42 @@ def mark_resources_for_hub_upload(
     marked_by=None,
     allowed_center_ids: frozenset[int] | None = None,
     retain_local_processed_media: bool | None = None,
+    queue_marked_job_id: UUID | None = None,
+) -> list[OutboundHubTransferJob]:
+    actor = _authenticated_marker(marked_by)
+    if queue_marked_job_id is not None and (
+        len(resource_refs) != 1
+        or _resource_ref_kind(resource_refs[0]) != HubExportResourceKind.VIDEO
+    ):
+        raise ValueError("Select exactly one marked video for dispatch.")
+    verified_videos = {}
+    for ref in resource_refs:
+        kind, resource_id = _resource_ref_kind(ref), _resource_ref_id(ref)
+        if kind == OutboundHubTransferJob.ResourceKind.VIDEO:
+            verified_videos[resource_id] = _verify_mark_generation(
+                scoped_video(resource_id, allowed_center_ids), actor
+            )
+    return _mark_resources_for_hub_upload(
+        verified_videos=verified_videos,
+        queue_marked_job_id=queue_marked_job_id,
+        resource_refs=resource_refs,
+        target_node=target_node,
+        marked_by=actor,
+        allowed_center_ids=allowed_center_ids,
+        retain_local_processed_media=retain_local_processed_media,
+    )
+
+
+@transaction.atomic
+def _mark_resources_for_hub_upload(
+    *,
+    verified_videos: dict[int, VideoGeneration],
+    resource_refs: list[dict[str, Any]],
+    target_node: NetworkNode,
+    marked_by=None,
+    allowed_center_ids: frozenset[int] | None = None,
+    retain_local_processed_media: bool | None = None,
+    queue_marked_job_id: UUID | None = None,
 ) -> list[OutboundHubTransferJob]:
     authenticated_marker = _authenticated_marker(marked_by)
     source_node = get_default_source_node()
@@ -962,6 +1127,7 @@ def mark_resources_for_hub_upload(
 
         if resource_kind == OutboundHubTransferJob.ResourceKind.VIDEO:
             job, created = _mark_video_for_hub_upload(
+                generation=verified_videos[resource_id],
                 resource_id=resource_id,
                 target_node=target_node,
                 source_node=source_node,
@@ -977,18 +1143,31 @@ def mark_resources_for_hub_upload(
             )
         else:
             raise ValueError(f"Unsupported resource_kind={resource_kind!r}")
-        _finalize_marked_job(
+        if queue_marked_job_id is not None and (
+            created
+            or job.pk != queue_marked_job_id
+            or (
+                allowed_center_ids is not None
+                and job.source_center_id not in allowed_center_ids
+            )
+        ):
+            raise ValueError("The marked video changed. Refresh the export overview.")
+        queued = _finalize_marked_job(
             job,
             source_node=source_node,
             marked_by=authenticated_marker,
             created=created,
+            force_queue=queue_marked_job_id is not None,
         )
+        if queue_marked_job_id is not None and not queued:
+            raise ValueError(
+                "Dispatch blocked. Refresh the job status and reconcile outstanding generations."
+            )
         created_or_existing.append(job)
 
     return created_or_existing
 
 
-@transaction.atomic
 def queue_all_eligible_videos_for_hub_upload(
     *,
     target_node: NetworkNode,
@@ -1009,45 +1188,71 @@ def queue_all_eligible_videos_for_hub_upload(
     queued_count = 0
     already_registered_count = 0
 
+    generations: dict[int, VideoGeneration] = {}
+    checked_retries: dict[str, tuple[VideoGeneration, int]] = {}
     for video_id in video_ids:
-        _require_resource_center(
-            HubExportResourceKind.VIDEO, video_id, allowed_center_ids
-        )
+        video = scoped_video(video_id, allowed_center_ids)
         try:
-            job, created = _mark_video_for_hub_upload(
-                resource_id=int(video_id),
-                target_node=target_node,
-                source_node=source_node,
-                marked_by=authenticated_marker,
-                retain_local_processed_media=retain_local_processed_media,
-            )
+            generations[video_id] = _verify_mark_generation(video, authenticated_marker)
         except ValueError:
             continue
-
-        eligible_count += 1
-        locked_job = OutboundHubTransferJob.objects.select_for_update().get(pk=job.pk)
-        if locked_job.local_status == OutboundHubTransferJob.LocalStatus.FAILED:
+        failed_jobs = OutboundHubTransferJob.objects.filter(
+            video_file=video,
+            target_node=target_node,
+            local_status=OutboundHubTransferJob.LocalStatus.FAILED,
+            processed_media_hash__in=["", video.processed_video_hash],
+        )
+        if allowed_center_ids is not None:
+            failed_jobs = failed_jobs.filter(source_center_id__in=allowed_center_ids)
+        for job in failed_jobs:
             try:
-                _queue_failed_job_for_operator_retry(
-                    job=locked_job,
+                checked_retries[str(job.pk)] = _verify_retry_video(job)
+            except ValueError:
+                continue
+
+    # Keep batch registration and on-commit dispatch atomic. The locked phase
+    # consumes only evidence for the exact generation and job checked above.
+    with transaction.atomic():
+        for video_id, generation in generations.items():
+            _require_resource_center(
+                HubExportResourceKind.VIDEO, video_id, allowed_center_ids
+            )
+            try:
+                job, created = _mark_video_for_hub_upload(
+                    generation=generation,
+                    resource_id=video_id,
+                    target_node=target_node,
                     source_node=source_node,
-                    requested_by=authenticated_marker,
+                    marked_by=authenticated_marker,
+                    retain_local_processed_media=retain_local_processed_media,
                 )
             except ValueError:
-                eligible_count -= 1
                 continue
-            queued_count += 1
-            continue
-        if _finalize_marked_job(
-            locked_job,
-            source_node=source_node,
-            marked_by=authenticated_marker,
-            created=created,
-            force_queue=True,
-        ):
-            queued_count += 1
-        else:
-            already_registered_count += 1
+            locked_job = OutboundHubTransferJob.objects.select_for_update().get(
+                pk=job.pk
+            )
+            if locked_job.local_status == locked_job.LocalStatus.FAILED:
+                try:
+                    _queue_failed_job_for_operator_retry(
+                        job=locked_job,
+                        source_node=source_node,
+                        requested_by=authenticated_marker,
+                        checked_video=checked_retries.get(str(job.pk)),
+                    )
+                except ValueError:
+                    continue
+                queued_count += 1
+            elif _finalize_marked_job(
+                locked_job,
+                source_node=source_node,
+                marked_by=authenticated_marker,
+                created=created,
+                force_queue=True,
+            ):
+                queued_count += 1
+            else:
+                already_registered_count += 1
+            eligible_count += 1
 
     return HubEligibleVideoOffloadResult(
         target_node_key=target_node.node_key,
@@ -1087,7 +1292,7 @@ def _validate_failed_job_for_operator_retry(
             raise ValueError("The failed video transfer no longer references a video.")
         readiness = resolve_video_hub_export_state(
             video,
-            verify_processed_media=True,
+            verify_processed_media=False,
         )
         if not readiness.transfer_eligible:
             raise ValueError(
@@ -1111,11 +1316,49 @@ def _validate_failed_job_for_operator_retry(
         source_node_key=str(source_node.node_key),
         resource_kind=str(job.resource_kind),
         resource_hash=resource_hash,
+        processed_media_hash=(
+            job.processed_media_hash
+            if job.transfer_key.startswith("processed_v2__")
+            else ""
+        ),
+        target_node_key=job.target_node.node_key,
     )
     if str(job.transfer_key) != expected_transfer_key:
         raise ValueError(
             "The failed hub transfer identity does not match the active site node.",
         )
+
+
+def _verify_retry_video(
+    job: OutboundHubTransferJob,
+) -> tuple[VideoGeneration, int]:
+    video = job.video_file
+    if video is None:
+        raise ValueError("The failed video transfer no longer references a video.")
+    source = resolve_job_source_node(job)
+    if source is None:
+        raise ValueError("The transfer source node is no longer active.")
+    _verify_retry_payload(job, source)
+    return _video_generation(video), source.pk
+
+
+def _verify_retry_payload(
+    job: OutboundHubTransferJob, source_node: NetworkNode
+) -> None:
+    from .hub_export_payloads import build_transfer_payload, validate_transfer_payload
+
+    # Check the same payload contract as the worker before discarding failure evidence.
+    try:
+        validate_transfer_payload(
+            build_transfer_payload(
+                outbound_job=job, source_node=source_node, recover_timestamps=False
+            )
+        )
+    except ValueError as exc:
+        raise ValueError(
+            _payload_repair_hint(str(exc))
+            or "Transfer payload is still invalid. Review the protected logs before retrying."
+        ) from exc
 
 
 @transaction.atomic
@@ -1124,21 +1367,27 @@ def _queue_failed_job_for_operator_retry(
     job: OutboundHubTransferJob,
     source_node: NetworkNode,
     requested_by: Any,
+    checked_video: tuple[VideoGeneration, int] | None = None,
 ) -> HubExportRetryResult:
+    if other_generation_blocks_dispatch(job):
+        raise ValueError("Another transfer generation must be reconciled before retry.")
+    selected_source = resolve_job_source_node(job)
+    if selected_source is None:
+        raise ValueError("The transfer source node is no longer active.")
+    source_node = selected_source
     _validate_failed_job_for_operator_retry(job, source_node=source_node)
 
-    from .hub_export_payloads import build_transfer_payload, validate_transfer_payload
-
-    # Check the same payload contract as the worker before discarding failure evidence.
-    try:
-        validate_transfer_payload(
-            build_transfer_payload(outbound_job=job, source_node=source_node)
+    if job.video_file is not None:
+        video = job.video_file
+        if checked_video != (_video_generation(video), source_node.pk):
+            raise ValueError("Video generation changed during retry verification.")
+        from endoreg_db.services.media.operation_gate import (
+            assert_video_not_transcoding,
         )
-    except ValueError as exc:
-        raise ValueError(
-            _payload_repair_hint(str(exc))
-            or "Transfer payload is still invalid. Review the protected logs before retrying."
-        ) from exc
+
+        assert_video_not_transcoding(video.pk)
+    else:
+        _verify_retry_payload(job, source_node)
 
     if not apply_outbound_transfer_event(job, HubTransferEvent.OPERATOR_RETRY):
         raise ValueError("Only failed hub transfer jobs can be retried.")
@@ -1169,26 +1418,67 @@ def _queue_failed_job_for_operator_retry(
     )
 
 
-@transaction.atomic
 def retry_failed_outbound_job(
     *,
     outbound_job_id: str,
     requested_by: Any,
     allowed_center_ids: frozenset[int] | None = None,
 ) -> HubExportRetryResult:
-    authenticated_operator = _authenticated_marker(requested_by)
-    source_node = get_default_source_node()
-    if source_node is None:
-        raise ValueError("No active site node is configured for outbound hub export.")
+    actor = _authenticated_marker(requested_by)
+    job = OutboundHubTransferJob.objects.select_related("video_file").get(
+        pk=outbound_job_id
+    )
+    checked_video = None
+    if job.local_status == job.LocalStatus.FAILED and job.video_file is not None:
+        if (
+            allowed_center_ids is not None
+            and job.video_file.center_id not in allowed_center_ids
+        ):
+            raise PermissionDenied("Resource is outside the assigned center scope.")
+        if (
+            allowed_center_ids is not None
+            and job.source_center_id not in allowed_center_ids
+        ):
+            raise PermissionDenied("Hub transfer is outside the assigned center scope.")
+        if job.target_node_id != require_normal_sender_target_hub().pk:
+            raise ValueError(
+                "The failed hub transfer target does not match the configured central hub."
+            )
+        video = job.video_file
+        _prepare_export_timestamps(video, actor)
+        checked_video = _verify_retry_video(job)
+    return _retry_failed_outbound_job(
+        checked_video=checked_video,
+        outbound_job_id=outbound_job_id,
+        requested_by=actor,
+        allowed_center_ids=allowed_center_ids,
+    )
 
+
+@transaction.atomic
+def _retry_failed_outbound_job(
+    *,
+    checked_video: tuple[VideoGeneration, int] | None,
+    outbound_job_id: str,
+    requested_by: Any,
+    allowed_center_ids: frozenset[int] | None = None,
+) -> HubExportRetryResult:
+    authenticated_operator = _authenticated_marker(requested_by)
+    initial_job = OutboundHubTransferJob.objects.get(pk=outbound_job_id)
+    other_generation_blocks_dispatch(initial_job)  # Lock the resource before its job.
     locked_job = OutboundHubTransferJob.objects.select_for_update().get(
-        pk=outbound_job_id,
+        pk=outbound_job_id
     )
     job = OutboundHubTransferJob.objects.select_related(
         "target_node",
         "video_file__state",
         "raw_pdf_file__state",
     ).get(pk=locked_job.pk)
+    source_node = resolve_job_source_node(job)
+    if source_node is None:
+        raise ValueError(
+            "No active source node is configured for this outbound transfer."
+        )
     match HubExportResourceKind(job.resource_kind):
         case HubExportResourceKind.VIDEO:
             resource = job.video_file
@@ -1221,31 +1511,53 @@ def retry_failed_outbound_job(
         job=job,
         source_node=source_node,
         requested_by=authenticated_operator,
+        checked_video=checked_video,
     )
 
 
+@transaction.atomic
 def _mark_video_for_hub_upload(
     *,
+    generation: VideoGeneration,
     resource_id: int,
     target_node: NetworkNode,
     source_node: NetworkNode,
     marked_by: Any,
     retain_local_processed_media: bool | None = None,
 ) -> tuple[OutboundHubTransferJob, bool]:
-    video = VideoFile.objects.select_related("center").get(pk=resource_id)
-    readiness = resolve_video_hub_export_state(video, verify_processed_media=True)
+    video = (
+        VideoFile.objects.select_for_update(of=("self",))
+        .select_related("center")
+        .get(pk=resource_id)
+    )
+    if _video_generation(video) != generation:
+        raise ValueError("Video generation changed during hub export marking.")
+    readiness = resolve_video_hub_export_state(video)
     if not readiness.transfer_eligible:
         raise ValueError(
             f"Video {resource_id} is not eligible for hub export: "
             f"{readiness.blocked_reason}.",
         )
+    legacy = (
+        OutboundHubTransferJob.objects.filter(
+            video_file=video,
+            target_node=target_node,
+            processed_media_hash="",
+        )
+        .exclude(local_status=OutboundHubTransferJob.LocalStatus.COMPLETED)
+        .first()
+    )
+    if legacy is not None:
+        return legacy, False
     return OutboundHubTransferJob.objects.get_or_create(
         video_file=video,
         target_node=target_node,
+        processed_media_hash=readiness.processed_video_hash,
         transfer_mode=OutboundHubTransferJob.TransferMode.METADATA_AND_PROCESSED_MEDIA,
         defaults={
             "resource_kind": OutboundHubTransferJob.ResourceKind.VIDEO,
             "source_center": video.center,
+            "source_node_key": source_node.node_key,
             "local_cleanup_policy": (
                 configured_local_cleanup_policy()
                 if retain_local_processed_media is None
@@ -1258,11 +1570,14 @@ def _mark_video_for_hub_upload(
                 source_node_key=source_node.node_key,
                 resource_kind="video",
                 resource_hash=video.raw_video_hash,
+                processed_media_hash=readiness.processed_video_hash,
+                target_node_key=target_node.node_key,
             ),
         },
     )
 
 
+@transaction.atomic
 def _mark_report_for_hub_upload(
     *,
     resource_id: int,
@@ -1270,22 +1585,43 @@ def _mark_report_for_hub_upload(
     source_node: NetworkNode,
     marked_by: Any,
 ) -> tuple[OutboundHubTransferJob, bool]:
-    report = RawPdfFile.objects.select_related("center").get(pk=resource_id)
-    if not is_report_hub_export_eligible(report, verify_processed_media=True):
+    report = (
+        RawPdfFile.objects.select_for_update(of=("self",))
+        .select_related("center")
+        .get(pk=resource_id)
+    )
+    if report.state is None or not is_report_hub_export_eligible(
+        report, verify_processed_media=True
+    ):
         raise ValueError(f"Report {resource_id} is not eligible for hub export.")
+    legacy = (
+        OutboundHubTransferJob.objects.filter(
+            raw_pdf_file=report,
+            target_node=target_node,
+            processed_media_hash="",
+        )
+        .exclude(local_status=OutboundHubTransferJob.LocalStatus.COMPLETED)
+        .first()
+    )
+    if legacy is not None:
+        return legacy, False
     return OutboundHubTransferJob.objects.get_or_create(
         raw_pdf_file=report,
         target_node=target_node,
+        processed_media_hash=report.state.processed_file_sha256,
         transfer_mode=OutboundHubTransferJob.TransferMode.METADATA_AND_PROCESSED_MEDIA,
         defaults={
             "resource_kind": OutboundHubTransferJob.ResourceKind.REPORT,
             "source_center": report.center,
+            "source_node_key": source_node.node_key,
             "local_cleanup_policy": configured_local_cleanup_policy(),
             "marked_by": marked_by,
             "transfer_key": build_transfer_key(
                 source_node_key=source_node.node_key,
                 resource_kind="report",
                 resource_hash=report.pdf_hash,
+                processed_media_hash=report.state.processed_file_sha256,
+                target_node_key=target_node.node_key,
             ),
         },
     )
@@ -1299,6 +1635,10 @@ def _finalize_marked_job(
     created: bool,
     force_queue: bool = False,
 ) -> bool:
+    selected_source = resolve_job_source_node(job)
+    if selected_source is None:
+        raise ValueError("The transfer source node is no longer active.")
+    source_node = selected_source
     emit_hub_export_audit_event(
         "hub_export.marked",
         outbound_job=job,

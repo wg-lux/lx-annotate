@@ -21,11 +21,10 @@ from endoreg_db.models import (
     NetworkNode,
     PatientExaminationReport,
     RawPdfFile,
-    RawPdfState,
     VideoFile,
-    VideoState,
 )
 from endoreg_db.models.media.operation_lease import MediaOperationLease
+from endoreg_db.services.media.state import update_media_state
 from endoreg_db.utils.hashs import get_hub_record_pseudonym
 
 from lx_annotate.hub.hub_export_payloads import (
@@ -40,6 +39,7 @@ from tests.hub_payload_helpers import (
     hub_video_artifact,
     verify_hub_report_artifact,
 )
+from tests.media_state_helpers import create_report_state, create_video_state
 
 pytestmark = pytest.mark.usefixtures("master_key")
 
@@ -72,6 +72,8 @@ class HubExportPayloadTests(TestCase):
         meta = create_hub_sensitive_meta(center=self.center)
         first = build_hub_identity_payload(meta, hub_node_key=self.hub_node.node_key)
         meta.refresh_from_db()
+        assert meta.pseudo_patient is not None
+        assert meta.pseudo_examination is not None
         assert (
             build_hub_identity_payload(meta, hub_node_key=self.hub_node.node_key)
             == first
@@ -99,7 +101,7 @@ class HubExportPayloadTests(TestCase):
     def test_builds_and_validates_video_transfer_payload(self):
         source_hash, processed_bytes = hub_video_artifact()
         processed_hash = hashlib.sha256(processed_bytes).hexdigest()
-        state = VideoState.objects.create(
+        state = create_video_state(
             anonymized=True,
             sensitive_meta_processed=True,
             anonymization_validated=True,
@@ -247,8 +249,7 @@ class HubExportPayloadTests(TestCase):
         video.processed_video_hash = get_file_hash(video.processed_file)
         video.save(update_fields=["processed_video_hash"])
         state = video.get_or_create_state()
-        state.outside_segments_removed = True
-        state.save(update_fields=["outside_segments_removed"])
+        update_media_state(state, changes={"outside_segments_removed": True})
         state.mark_ready_for_export(
             processed_file_sha256=video.processed_video_hash,
             ready_for_export_by="test-suite",
@@ -266,7 +267,7 @@ class HubExportPayloadTests(TestCase):
         self.assertEqual(resolved.pk, original_pk)
 
     def test_rejects_inconsistent_processed_video_hash_metadata(self):
-        state = VideoState.objects.create(
+        state = create_video_state(
             anonymized=True,
             sensitive_meta_processed=True,
             anonymization_validated=True,
@@ -310,7 +311,7 @@ class HubExportPayloadTests(TestCase):
 
     def test_rejects_processed_video_file_hash_mismatch(self):
         persisted_hash = "a" * 64
-        state = VideoState.objects.create(
+        state = create_video_state(
             anonymized=True,
             sensitive_meta_processed=True,
             anonymization_validated=True,
@@ -354,7 +355,7 @@ class HubExportPayloadTests(TestCase):
 
     def test_rejects_unreadable_processed_video_as_typed_integrity_failure(self):
         processed_hash = hashlib.sha256(b"processed-video").hexdigest()
-        state = VideoState.objects.create(
+        state = create_video_state(
             anonymized=True,
             sensitive_meta_processed=True,
             anonymization_validated=True,
@@ -394,7 +395,7 @@ class HubExportPayloadTests(TestCase):
         )
 
         with patch(
-            "lx_annotate.hub.hub_export_state.get_file_hash",
+            "endoreg_db.services.hub.outbound_export_readiness.get_file_hash",
             side_effect=OSError("disappeared"),
         ):
             with self.assertRaisesMessage(ValueError, "media is unreadable"):
@@ -405,7 +406,7 @@ class HubExportPayloadTests(TestCase):
             name="Other Center",
             center_key="other-center",
         )
-        state = RawPdfState.objects.create(
+        state = create_report_state(
             anonymized=True,
             sensitive_meta_processed=True,
             processing_started=True,
@@ -437,7 +438,7 @@ class HubExportPayloadTests(TestCase):
             validate_transfer_payload(payload)
 
     def test_builds_and_validates_report_transfer_payload(self):
-        state = RawPdfState.objects.create(
+        state = create_report_state(
             anonymized=True,
             sensitive_meta_processed=True,
             processing_started=True,
@@ -489,7 +490,7 @@ class HubExportPayloadTests(TestCase):
         self.assertEqual(validated["target_node"].node_key, "hub-node")
 
     def test_rejects_non_anonymized_video_before_network_request(self):
-        state = VideoState.objects.create(
+        state = create_video_state(
             processing_started=True,
             anonymized=False,
             sensitive_meta_processed=False,
@@ -520,7 +521,7 @@ class HubExportPayloadTests(TestCase):
     def test_serializes_positive_annotations_and_safe_final_report_metadata(self):
         source_hash, processed_bytes = hub_video_artifact()
         processed_hash = hashlib.sha256(processed_bytes).hexdigest()
-        state = VideoState.objects.create(
+        state = create_video_state(
             anonymized=True,
             sensitive_meta_processed=True,
             anonymization_validated=True,
@@ -582,24 +583,17 @@ class HubExportPayloadTests(TestCase):
         # Segment edits invalidate export readiness on the video's cached state.
         # Finalize that same state instance before serializing the fixture.
         state = video.state
-        state.segment_annotations_created = True
-        state.segment_annotations_validated = True
-        state.outside_segments_removed = True
-        state.ready_for_export = True
-        state.ready_for_export_at = timezone.now()
-        state.ready_for_export_by = "test-suite"
-        state.processed_file_sha256 = processed_hash
-        state.save(
-            update_fields=[
-                "segment_annotations_created",
-                "segment_annotations_validated",
-                "outside_segments_removed",
-                "ready_for_export",
-                "ready_for_export_at",
-                "ready_for_export_by",
-                "processed_file_sha256",
-                "date_modified",
-            ],
+        update_media_state(
+            state,
+            changes={
+                "segment_annotations_created": True,
+                "segment_annotations_validated": True,
+                "outside_segments_removed": True,
+                "ready_for_export": True,
+                "ready_for_export_at": timezone.now(),
+                "ready_for_export_by": "test-suite",
+                "processed_file_sha256": processed_hash,
+            },
         )
         ImageClassificationAnnotation.objects.create(
             frame=frame,
@@ -633,7 +627,11 @@ class HubExportPayloadTests(TestCase):
             transfer_key=f"site-node__video__{source_hash}__processed_v1",
         )
 
-        payload = build_transfer_payload(outbound_job=job, source_node=self.site_node)
+        # This fixture exercises serialization of an already supplied coordinate,
+        # without an operator or a complete decoded frame sequence.
+        payload = build_transfer_payload(
+            outbound_job=job, source_node=self.site_node, recover_timestamps=False
+        )
         rows = payload["resource_rows"]
 
         self.assertEqual(

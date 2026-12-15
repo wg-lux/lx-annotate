@@ -1,3 +1,4 @@
+import type { MonitoringCheck } from '@/api/monitoringApi'
 import { defineStore } from 'pinia'
 import axios from 'axios'
 import { hubExportService, type HubExportResourceRef } from '@/api/hubExportService'
@@ -37,7 +38,7 @@ export type HubExportIntegrityStatus =
   | 'processed_media_unreadable'
   | 'processed_media_hash_mismatch'
 
-export type HubRecoveryAction = 'repair_processing' | 'review_anonymization' | 'review_segments' |
+export type HubRecoveryAction = 'check_frame_mapping' | 'repair_processing' | 'review_anonymization' | 'review_segments' |
   'check_export_readiness' | 'preflight' | 'inspect_recovery' | 'administrator_recovery' | 'mark' | 'send' | 'retry'
 export interface HubRecoveryAssessment {
   verification: 'stored_metadata' | 'fresh_payload'
@@ -80,6 +81,7 @@ export interface HubExportItem {
   markedAt: string | null
   outboundJobId: string | null
   outboundStatus: string
+  completedCurrentArtifact?: boolean
   localFilesRemoved?: boolean
   failureClass?:
     | 'configuration_rejection'
@@ -175,6 +177,7 @@ export interface HubExportPrivacySummary {
 }
 
 export interface HubExportOverviewResponse {
+  resourceChecks?: MonitoringCheck[]
   selectedTargetNodeKey: string | null
   sourceNodeKey: string | null
   hubNodes: HubNodeSummary[]
@@ -225,6 +228,7 @@ export const useHubExportStore = defineStore('hubExport', {
     sourceNodeKey: null as string | null,
     hubNodes: [] as HubNodeSummary[],
     items: [] as HubExportItem[],
+    resourceChecks: [] as MonitoringCheck[],
     configReady: false,
     configError: '',
     privacySummary: null as HubExportPrivacySummary | null,
@@ -253,12 +257,14 @@ export const useHubExportStore = defineStore('hubExport', {
         this.sourceNodeKey = data.sourceNodeKey
         this.hubNodes = data.hubNodes
         this.items = data.items
+        this.resourceChecks = data.resourceChecks ?? []
         this.configReady = data.configReady
         this.configError = data.configError
         this.privacySummary = data.privacySummary
         this.syncSummary = data.syncSummary
         return data
       } catch (error: unknown) {
+        this.resourceChecks = []
         this.error =
           (axios.isAxiosError<{ detail?: string }>(error)
             ? error.response?.data.detail || error.message
@@ -270,13 +276,13 @@ export const useHubExportStore = defineStore('hubExport', {
         this.loading = false
       }
     },
-    async markResources(resources: HubExportResourceRef[], retainLocalProcessedMedia?: boolean) {
+    async markResources(resources: HubExportResourceRef[], ...options: [retainLocalProcessedMedia?: boolean, queueMarkedJobId?: string]) {
       if (!this.selectedTargetNodeKey) {
         throw new Error('Kein Hub-Ziel ausgewählt.')
       }
       this.mutationError = null
       try {
-        await hubExportService.markResources(this.selectedTargetNodeKey, resources, retainLocalProcessedMedia)
+        await hubExportService.markResources(this.selectedTargetNodeKey, resources, ...options)
         await this.fetchOverview(this.selectedTargetNodeKey)
       } catch (error: unknown) {
         this.mutationError = mutationErrorMessage(

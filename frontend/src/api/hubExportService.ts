@@ -41,8 +41,8 @@ export const hubExportService = {
     return data
   },
 
-  async markResources(targetNodeKey: string, resources: HubExportResourceRef[], retainLocalProcessedMedia?: boolean): Promise<void> {
-    await axiosInstance.post(r(endpoints.hubExport.mark), { targetNodeKey, resources, retainLocalProcessedMedia })
+  async markResources(targetNodeKey: string, resources: HubExportResourceRef[], retainLocalProcessedMedia?: boolean, queueMarkedJobId?: string): Promise<void> {
+    await axiosInstance.post(r(endpoints.hubExport.mark), { targetNodeKey, resources, retainLocalProcessedMedia, queueMarkedJobId })
   },
 
   async unmarkResources(targetNodeKey: string, resources: HubExportResourceRef[]): Promise<void> {

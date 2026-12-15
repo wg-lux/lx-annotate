@@ -4,6 +4,8 @@ path: "lx_annotate/hub"
 parent: "../structure.yml"
 summary: "Outbound hub export and storage orchestration with typed transfer envelopes and job lifecycle."
 responsibilities:
+  - "Provide outbound mTLS credentials to the Endoreg-DB study vocabulary publisher. Django settings pin peer origins independently of browser navigation."
+  - "Delegate video/report export readiness and integrity types to endoreg_db.services.hub.outbound_export_readiness; delegate generation dispatch admission to outbound_transfer_state; compatibility imports retain object identity."
   - "Validate export eligibility and prepare version 7 payloads with hub-scoped patient and examination pseudonyms; source UUIDs and identity hashes stay local."
   - "Coordinate transfer workers, receipts, reconciliation, and cleanup."
   - "Keep acknowledgement identity and receipt validation in hub_export_status.py."

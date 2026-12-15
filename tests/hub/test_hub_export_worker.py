@@ -20,7 +20,8 @@ from cryptography.hazmat.primitives.asymmetric.x25519 import X25519PrivateKey
 from django.core.files.base import ContentFile
 from django.test import TestCase, override_settings
 from endoreg_db.exceptions import MediaOperationDeferred
-from endoreg_db.models import Center, NetworkNode, RawPdfFile, RawPdfState
+from endoreg_db.models import Center, NetworkNode, RawPdfFile
+from endoreg_db.services.media.state import update_media_state
 from endoreg_db.services.video_storage.contracts import VideoStorageNormalizationError
 from lx_dtypes.models.contracts.hub_media_envelope import (
     HubMediaEnvelopeMetadata,
@@ -50,6 +51,7 @@ from tests.hub_payload_helpers import (
     hub_transfer_status_payload,
     verify_hub_report_artifact,
 )
+from tests.media_state_helpers import create_report_state
 
 pytestmark = pytest.mark.usefixtures("master_key")
 
@@ -99,7 +101,7 @@ class HubExportWorkerTests(TestCase):
             base_url="https://hub.example/",
             owning_center=self.center,
         )
-        self.report_state = RawPdfState.objects.create(
+        self.report_state = create_report_state(
             anonymized=True,
             sensitive_meta_processed=True,
             processing_started=True,
@@ -432,6 +434,168 @@ class HubExportWorkerTests(TestCase):
         self.assertEqual(result.local_status, OutboundHubTransferJob.LocalStatus.FAILED)
         self.assertIn("Identifier erasure failed", result.last_error)
 
+    def test_failed_acknowledgements_always_persist_a_reason(self) -> None:
+        for status in ("failed", "inconsistent", "lost"):
+            for detail in (None, "  ", "Receiver could not verify processed media"):
+                with self.subTest(status=status, detail=detail):
+                    self.job.local_status = self.job.LocalStatus.UPLOADING
+                    self.job.failure_class = ""
+                    self.job.last_error = "old attempt"
+                    self.job.remote_transfer_status = ""
+                    self.job.save()
+                    payload = self._remote_status(
+                        transfer_status=status,
+                        processing_decision="wait_for_missing_media",
+                    )
+                    if detail is not None:
+                        payload["status_detail"] = detail
+                    apply_remote_status(
+                        self.job,
+                        cast(RemoteTransferStatusPayload, payload),
+                        expected_source_node_key=self.site_node.node_key,
+                    )
+                    self.job.refresh_from_db()
+                    self.assertEqual(self.job.local_status, self.job.LocalStatus.FAILED)
+                    self.assertEqual(
+                        self.job.last_error,
+                        detail
+                        if detail and detail.strip()
+                        else f"Hub reported transfer status {status!r}.",
+                    )
+
+    def test_repeated_acknowledgements_preserve_existing_diagnostics(self) -> None:
+        for status in ("running", "awaiting_media", "failed"):
+            with self.subTest(status=status):
+                self.job.local_status = self.job.LocalStatus.REGISTERING
+                self.job.failure_class = ""
+                self.job.last_error = ""
+                self.job.save()
+                payload = self._remote_status(
+                    transfer_status=status,
+                    processing_decision="wait_for_missing_media",
+                )
+                if status == "failed":
+                    payload["status_detail"] = "Receiver media verification failed"
+                apply_remote_status(
+                    self.job,
+                    cast(RemoteTransferStatusPayload, payload),
+                    expected_source_node_key=self.site_node.node_key,
+                )
+                original = (
+                    OutboundHubTransferJob.objects.filter(pk=self.job.pk).values().get()
+                )
+                payload.pop("status_detail", None)
+                with patch(
+                    "lx_annotate.hub.hub_export_status.emit_hub_export_audit_event"
+                ) as audit:
+                    apply_remote_status(
+                        self.job,
+                        cast(RemoteTransferStatusPayload, payload),
+                        expected_source_node_key=self.site_node.node_key,
+                    )
+                    audit.assert_not_called()
+                self.assertEqual(
+                    OutboundHubTransferJob.objects.filter(pk=self.job.pk)
+                    .values()
+                    .get(),
+                    original,
+                )
+
+    def test_blank_local_failure_reason_is_explicit(self) -> None:
+        mark_outbound_job_failure(
+            self.job,
+            error_message="  ",
+            source_node_key=self.site_node.node_key,
+            failure_class=HubExportFailureClass.CONFIGURATION_REJECTION,
+            retryable=False,
+        )
+        self.job.refresh_from_db()
+        self.assertEqual(self.job.local_status, self.job.LocalStatus.FAILED)
+        self.assertIn("configuration_rejection", self.job.last_error)
+        self.assertIn("no failure detail was supplied", self.job.last_error)
+
+    @patch("lx_annotate.hub.hub_export_worker.requests.post")
+    def test_invalid_timeout_is_persisted_before_network_dispatch(
+        self, post_mock
+    ) -> None:
+        result = run_outbound_transfer_job(
+            outbound_job_id=str(self.job.id),
+            source_node_key=self.site_node.node_key,
+            source_secret="super-secret",
+            request_timeout_s=0,
+        )
+        result.refresh_from_db()
+        self.assertEqual(result.local_status, self.job.LocalStatus.FAILED)
+        self.assertIn("request_timeout_s must be positive", result.last_error)
+        post_mock.assert_not_called()
+
+    @patch("lx_annotate.hub.hub_export_worker.requests.post")
+    def test_invalid_registration_json_is_persisted(self, post_mock) -> None:
+        response = requests.Response()
+        response.status_code = 201
+        response._content = b"invalid json"
+        post_mock.return_value = response
+        result = run_outbound_transfer_job(
+            outbound_job_id=str(self.job.id),
+            source_node_key=self.site_node.node_key,
+            source_secret="super-secret",
+        )
+        result.refresh_from_db()
+        self.assertEqual(result.local_status, self.job.LocalStatus.FAILED)
+        self.assertIn("acknowledgement contains invalid JSON", result.last_error)
+        self.assertEqual(
+            result.failure_class, HubExportFailureClass.CONFIGURATION_REJECTION
+        )
+
+    @patch("lx_annotate.hub.hub_export_worker.requests.post")
+    def test_non_object_acknowledgements_are_persisted(self, post_mock) -> None:
+        for payload in (None, [], "invalid"):
+            with self.subTest(payload=payload):
+                self.job.local_status = self.job.LocalStatus.MARKED
+                self.job.failure_class = ""
+                self.job.save()
+                post_mock.return_value = MagicMock(status_code=201)
+                post_mock.return_value.json.return_value = payload
+                result = run_outbound_transfer_job(
+                    outbound_job_id=str(self.job.id),
+                    source_node_key=self.site_node.node_key,
+                    source_secret="super-secret",
+                )
+                result.refresh_from_db()
+                self.assertEqual(result.local_status, self.job.LocalStatus.FAILED)
+                self.assertIn(
+                    "acknowledgement must be a JSON object", result.last_error
+                )
+
+    @patch("lx_annotate.hub.hub_export_worker.cleanup_persisted_hub_export_envelope")
+    @patch("lx_annotate.hub.hub_export_worker.requests.post")
+    def test_cleanup_failure_preserves_original_durable_failure(
+        self, post_mock, cleanup_mock
+    ) -> None:
+        cleanup_mock.side_effect = OSError("Envelope cleanup failed")
+        for status_code in (400, 403, 409):
+            with self.subTest(status_code=status_code):
+                self.job.local_status = self.job.LocalStatus.MARKED
+                self.job.failure_class = ""
+                self.job.last_error = ""
+                self.job.save()
+                post_mock.return_value = MagicMock(status_code=status_code)
+                with self.assertRaisesMessage(OSError, "Envelope cleanup failed"):
+                    run_outbound_transfer_job(
+                        outbound_job_id=str(self.job.id),
+                        source_node_key=self.site_node.node_key,
+                        source_secret="super-secret",
+                    )
+                self.job.refresh_from_db()
+                self.assertEqual(self.job.local_status, self.job.LocalStatus.FAILED)
+                self.assertIn(
+                    "canonical replay conflict"
+                    if status_code == 409
+                    else f"HTTP {status_code}",
+                    self.job.last_error,
+                )
+                self.assertNotIn("cleanup failed", self.job.last_error)
+
     def test_applied_status_without_validated_receipt_is_rejected(self) -> None:
         self.job.local_status = OutboundHubTransferJob.LocalStatus.REGISTERING
         self.job.save(update_fields=["local_status", "updated_at"])
@@ -670,8 +834,7 @@ class HubExportWorkerTests(TestCase):
             save=False,
         )
         self.report.save(update_fields=["anonymized_text", "processed_file"])
-        self.report_state.processed_file_sha256 = ""
-        self.report_state.save(update_fields=["processed_file_sha256"])
+        update_media_state(self.report_state, changes={"processed_file_sha256": ""})
         verify_hub_report_artifact(self.report)
 
         register_response = MagicMock()
@@ -1077,7 +1240,7 @@ class HubExportWorkerTests(TestCase):
             first_result.local_status,
             OutboundHubTransferJob.LocalStatus.FAILED,
         )
-        self.assertEqual(len(list(envelope_directory.glob("*"))), 2)
+        self.assertEqual(len(list(envelope_directory.glob("*.envelope/*"))), 2)
 
         applied_response = MagicMock()
         applied_response.json.return_value = applied_payload
@@ -1095,3 +1258,28 @@ class HubExportWorkerTests(TestCase):
             OutboundHubTransferJob.LocalStatus.COMPLETED,
         )
         self.assertEqual(list(envelope_directory.glob("*")), [])
+
+
+@pytest.mark.parametrize("status_code", [400, 409, 422, 500])
+def test_http_failures_preserve_only_safe_rejection_metadata(status_code: int) -> None:
+    from lx_annotate.hub.hub_export_worker import _raise_for_hub_response
+
+    response = requests.Response()
+    response.status_code = status_code
+    response._content = json.dumps(
+        {
+            "rejection_code": "media_integrity_conflict",
+            "rejection_phase": "media_attach",
+            "error_fields": ["processed_media_hash", "not a safe token"],
+            "detail": "private payload must not enter the error",
+        }
+    ).encode()
+    with pytest.raises(requests.RequestException) as caught:
+        _raise_for_hub_response(response)
+    message = str(caught.value)
+    assert f"HTTP {status_code}" in message
+    assert "code=media_integrity_conflict" in message
+    assert "phase=media_attach" in message
+    assert "fields=processed_media_hash" in message
+    assert "private payload" not in message
+    assert "not a safe token" not in message

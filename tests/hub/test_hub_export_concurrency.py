@@ -2,8 +2,8 @@ from __future__ import annotations
 
 from concurrent.futures import ThreadPoolExecutor
 from threading import Event
-from time import sleep
 from typing import cast
+from unittest.mock import Mock
 
 import pytest
 from django.db import close_old_connections, connections, transaction
@@ -15,8 +15,12 @@ from endoreg_db.services.hub.outbound_transfer_state import (
 from endoreg_db.utils.rust_backend import HubTransferEvent
 from lx_dtypes.models.contracts.hub_media_envelope import HubMediaEnvelopeReceipt
 
+from lx_annotate.hub import hub_export_state
 from lx_annotate.hub.hub_export_contracts import HubExportFailureClass
-from lx_annotate.hub.hub_export_state import sync_outbound_jobs_for_video
+from lx_annotate.hub.hub_export_state import (
+    queue_outbound_job,
+    sync_outbound_jobs_for_video,
+)
 from lx_annotate.hub.hub_export_status import (
     RemoteTransferStatusPayload,
     apply_remote_status,
@@ -197,9 +201,23 @@ def test_stale_worker_cannot_resume_a_transfer_failed_as_ineligible(
 
 
 @pytest.mark.django_db(transaction=True)
-def test_ineligibility_sync_cannot_overwrite_concurrent_completion() -> None:
+def test_ineligibility_sync_cannot_overwrite_concurrent_completion(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
     job = _create_outbound_job("race", "uploading")
-    sync_started = Event()
+    completion_written = Event()
+    stale_loaded = Event()
+
+    def observe_ineligible(
+        stale: OutboundHubTransferJob, event: HubTransferEvent
+    ) -> bool:
+        assert stale.local_status == "uploading"
+        stale_loaded.set()
+        return apply_outbound_transfer_event(stale, event)
+
+    monkeypatch.setattr(
+        hub_export_state, "apply_outbound_transfer_event", observe_ineligible
+    )
 
     def complete() -> None:
         close_old_connections()
@@ -210,8 +228,10 @@ def test_ineligibility_sync_cannot_overwrite_concurrent_completion() -> None:
                     current, HubTransferEvent.ACKNOWLEDGE, remote_status="applied"
                 )
                 current.save(update_fields=[*TRANSITION_FIELDS])
-                assert sync_started.wait(10), "Sync thread did not start"
-                sleep(0.2)  # Let the sync read its pre-commit snapshot and block.
+                completion_written.set()
+                assert stale_loaded.wait(10), (
+                    "Sync did not load its pre-commit snapshot"
+                )
         finally:
             connections.close_all()
 
@@ -219,8 +239,8 @@ def test_ineligibility_sync_cannot_overwrite_concurrent_completion() -> None:
         close_old_connections()
         try:
             video = VideoFile.objects.get(pk=job.video_file_id)
-            sync_started.set()
-            sync_outbound_jobs_for_video(video)
+            assert completion_written.wait(10), "Completion did not reach its write"
+            assert sync_outbound_jobs_for_video(video) == 0
         finally:
             connections.close_all()
 
@@ -231,3 +251,60 @@ def test_ineligibility_sync_cannot_overwrite_concurrent_completion() -> None:
         synced.result(timeout=30)
     job.refresh_from_db()
     assert (job.local_status, job.failure_class) == ("completed", "")
+    assert job.last_error == ""
+
+
+@pytest.mark.django_db
+def test_ignored_ineligibility_preserves_failed_transfer_diagnostics() -> None:
+    job = _create_outbound_job("failed", "queued")
+    mark_outbound_job_failure(
+        job,
+        error_message="Hub rejected the transfer identity",
+        source_node_key="failed-source",
+        failure_class=HubExportFailureClass.INTEGRITY_INCONSISTENCY,
+    )
+    job.refresh_from_db()
+    recorded = (job.last_error, job.failure_class, job.retry_count, job.updated_at)
+    assert job.video_file is not None
+    assert sync_outbound_jobs_for_video(job.video_file) == 0
+    job.refresh_from_db()
+    assert (
+        job.last_error,
+        job.failure_class,
+        job.retry_count,
+        job.updated_at,
+    ) == recorded
+
+
+@pytest.mark.django_db(transaction=True)
+def test_queue_rollback_preserves_mark_and_dispatches_only_committed_retry(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    job = _create_outbound_job("rollback", "marked")
+    # Earlier versions stored readiness diagnostics while a job remained marked.
+    job.last_error = "not ready for export"
+    job.save(update_fields=["last_error"])
+    source = NetworkNode.objects.create(
+        display_name="Site",
+        node_key="rollback-source",
+        role="site_node",
+        owning_center=job.source_center,
+    )
+    dispatch = Mock()
+    monkeypatch.setattr(
+        "lx_annotate.tasks.run_outbound_hub_transfer_job_task.delay", dispatch
+    )
+    with transaction.atomic():
+        assert queue_outbound_job(job)
+        assert OutboundHubTransferJob.objects.get(pk=job.pk).local_status == "queued"
+        dispatch.assert_not_called()
+        transaction.set_rollback(True)
+    job.refresh_from_db()
+    assert (job.local_status, job.failure_class, job.queued_at) == ("marked", "", None)
+    assert job.last_error == "not ready for export"
+    dispatch.assert_not_called()
+    assert queue_outbound_job(job)
+    assert not queue_outbound_job(job)
+    dispatch.assert_called_once_with(str(job.pk), source.node_key)
+    job.refresh_from_db()
+    assert job.last_error == ""

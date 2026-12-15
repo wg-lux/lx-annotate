@@ -12,10 +12,12 @@ from endoreg_db.models import Center, NetworkNode, VideoFile, VideoState
 from endoreg_db.models.state.anonymization import AnonymizationState
 from endoreg_db.models.state.video_segment_validation import (
     SegmentAnnotationStatus,
+)
+from endoreg_db.services.media.export_ready import mark_video_ready_for_export
+from endoreg_db.services.media.state import (
     mark_post_validation_complete,
     mark_segment_annotations_stale,
 )
-from endoreg_db.services.media.export_ready import mark_video_ready_for_export
 from endoreg_db.services.privacy.quality_evaluation import (
     clear_sensitive_meta_direct_identifiers,
 )
@@ -24,6 +26,7 @@ from lx_annotate.hub import hub_export_state
 from lx_annotate.hub.hub_export_jobs import mark_resources_for_hub_upload
 from lx_annotate.models import OutboundHubTransferJob
 from tests.hub_payload_helpers import create_hub_sensitive_meta
+from tests.media_state_helpers import create_video_state
 
 pytestmark = pytest.mark.usefixtures("master_key")
 
@@ -61,7 +64,7 @@ class HubExportVideoStatePathTests(TestCase):
 
     def _imported_video(self) -> VideoFile:
         suffix = uuid4().hex[:8]
-        state = VideoState.objects.create(processing_started=True)
+        state = create_video_state(processing_started=True)
         return VideoFile.objects.create(
             center=self.center,
             state=state,
@@ -252,3 +255,31 @@ class HubExportVideoStatePathTests(TestCase):
         job.refresh_from_db()
         assert job.local_status == OutboundHubTransferJob.LocalStatus.QUEUED
         schedule.assert_called_once_with(job)
+
+
+def test_hub_readiness_uses_backend_owners():
+    from endoreg_db.services.hub import outbound_export_readiness as backend
+    from endoreg_db.services.hub.outbound_transfer_state import (
+        other_generation_blocks_dispatch,
+    )
+
+    assert (
+        hub_export_state.other_generation_blocks_dispatch
+        is other_generation_blocks_dispatch
+    )
+    from lx_annotate.hub import hub_export_contracts
+
+    assert (
+        hub_export_contracts.HubExportIntegrityStatus
+        is backend.HubExportIntegrityStatus
+    )
+    for name in (
+        "VideoHubExportReadiness",
+        "has_usable_processed_artifact",
+        "is_report_hub_export_eligible",
+        "is_video_hub_export_eligible",
+        "report_hub_export_blocked_reason",
+        "resolve_video_hub_export_state",
+        "video_hub_export_blocked_reason",
+    ):
+        assert getattr(hub_export_state, name) is getattr(backend, name)

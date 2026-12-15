@@ -2,12 +2,13 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
+import requests
 from django.conf import settings
 from django.contrib.auth.base_user import AbstractBaseUser
 from django.db import transaction
 from django.db.models.fields.files import FieldFile
 from django.utils import timezone
-from endoreg_db.models import VideoFile
+from endoreg_db.models import NetworkNode, VideoFile
 from endoreg_db.models.media.operation_lease import MediaOperationLease
 from endoreg_db.models.media.video.video_processing import VideoProcessingHistory
 from endoreg_db.services.hub.deployment import hub_mode_enabled
@@ -35,13 +36,8 @@ def request_local_video_cleanup(
     from rest_framework.exceptions import PermissionDenied
 
     from .hub_export_jobs import (
-        get_default_source_node,
         require_normal_sender_target_hub,
-    )
-    from .hub_export_worker import (
-        fetch_remote_transfer_status,
-        resolve_hub_request_timeout_seconds,
-        resolve_outbound_node_secret,
+        resolve_job_source_node,
     )
 
     _require_sender_deployment()
@@ -64,7 +60,7 @@ def request_local_video_cleanup(
         or job.remote_transfer_status != "applied"
     ):
         raise ValueError("The hub transfer must complete before local cleanup.")
-    source = get_default_source_node()
+    source = resolve_job_source_node(job)
     if source is None or source.owning_center != job.source_center:
         raise ValueError("The active sender does not own this transfer.")
     if job.target_node_id != require_normal_sender_target_hub().pk:
@@ -73,6 +69,35 @@ def request_local_video_cleanup(
     receipt = HubMediaEnvelopeReceipt.model_validate(job.envelope_receipt)
     if receipt.source_node_key != source.node_key:
         raise ValueError("The receipt identifies another source node.")
+    _verify_remote_cleanup_media(job, receipt=receipt)
+    cleanup_transferred_video_files(outbound_job_id=outbound_job_id, receipt=receipt)
+    emit_hub_export_audit_event(
+        "hub_export.local_files_removed",
+        outbound_job=job,
+        source_node_key=source.node_key,
+        request_user=requested_by,
+    )
+
+
+def _verify_remote_cleanup_media(
+    job: OutboundHubTransferJob,
+    *,
+    receipt: HubMediaEnvelopeReceipt,
+) -> None:
+    """Require fresh authenticated evidence for this exact historical receipt."""
+    from .hub_export_worker import (
+        fetch_remote_transfer_status,
+        resolve_hub_request_timeout_seconds,
+        resolve_outbound_node_secret,
+    )
+
+    _validate_cleanup_receipt_identity(job, receipt=receipt)
+    source = NetworkNode.objects.get(
+        node_key=receipt.source_node_key,
+        owning_center_id=job.source_center_id,
+        role=NetworkNode.Role.SITE_NODE,
+        is_active=True,
+    )
     remote = fetch_remote_transfer_status(
         outbound_job=job,
         source_node=source,
@@ -90,13 +115,26 @@ def request_local_video_cleanup(
         raise ValueError(
             "The hub did not verify the transferred video; local files were retained."
         )
-    cleanup_transferred_video_files(outbound_job_id=outbound_job_id, receipt=receipt)
-    emit_hub_export_audit_event(
-        "hub_export.local_files_removed",
-        outbound_job=job,
-        source_node_key=source.node_key,
-        request_user=requested_by,
-    )
+
+
+def _validate_cleanup_receipt_identity(
+    job: OutboundHubTransferJob,
+    *,
+    receipt: HubMediaEnvelopeReceipt,
+) -> None:
+    if (
+        job.source_center is None
+        or receipt.transfer_key != job.transfer_key
+        or receipt.target_node_key != job.target_node.node_key
+        or receipt.source_center_key != job.source_center.center_key
+        or receipt.receiver_transfer_id != str(job.remote_transfer_id)
+        or (job.source_node_key and receipt.source_node_key != job.source_node_key)
+        or (
+            job.processed_media_hash
+            and receipt.processed_media_hash != job.processed_media_hash
+        )
+    ):
+        raise ValueError("The cleanup receipt does not identify this transfer.")
 
 
 class HubExportCleanupBlocked(RuntimeError):
@@ -219,8 +257,10 @@ def _validated_cleanup_receipt(
         ) from exc
     if receipt.source_node_key != source_node_key:
         raise HubExportCleanupBlocked("Hub receipt identifies another source node.")
-    if receipt.receiver_transfer_id != str(outbound_job.remote_transfer_id):
-        raise HubExportCleanupBlocked("Hub receipt identifies another remote transfer.")
+    try:
+        _validate_cleanup_receipt_identity(outbound_job, receipt=receipt)
+    except ValueError as exc:
+        raise HubExportCleanupBlocked(str(exc)) from exc
     if receipt.plaintext_sha256 != receipt.processed_media_hash:
         raise HubExportCleanupBlocked(
             "Hub receipt plaintext digest does not match processed media.",
@@ -294,12 +334,37 @@ def cleanup_verified_local_processed_video(
     """
 
     _require_sender_deployment()
+    # Network verification must not hold a database row lock. Recheck the exact
+    # receipt under the cleanup locks before authorizing any local mutation.
+    snapshot = OutboundHubTransferJob.objects.select_related(
+        "source_center", "target_node"
+    ).get(pk=outbound_job_id)
+    source_node_key = snapshot.source_node_key or source_node_key
+    verified_receipt = None
+    if snapshot.local_cleanup_status != snapshot.LocalCleanupStatus.CLEANED:
+        verified_receipt = _validated_cleanup_receipt(
+            snapshot, source_node_key=source_node_key
+        )
+        try:
+            _verify_remote_cleanup_media(snapshot, receipt=verified_receipt)
+        except (
+            requests.RequestException,
+            OSError,
+            ValueError,
+            NetworkNode.DoesNotExist,
+        ) as exc:
+            raise HubExportCleanupBlocked(
+                "Fresh Hub media verification failed; local files were retained."
+            ) from exc
     with transaction.atomic():
+        video = _locked_cleanup_video(snapshot)
         outbound_job = (
             OutboundHubTransferJob.objects.select_for_update(of=("self",))
             .select_related("video_file", "source_center", "target_node")
             .get(pk=outbound_job_id)
         )
+        if outbound_job.video_file_id != video.pk:
+            raise HubExportCleanupBlocked("Cleanup resource binding changed.")
         if (
             outbound_job.local_cleanup_status
             == OutboundHubTransferJob.LocalCleanupStatus.CLEANED
@@ -314,7 +379,10 @@ def cleanup_verified_local_processed_video(
             outbound_job,
             source_node_key=source_node_key,
         )
-        video = _locked_cleanup_video(outbound_job)
+        if receipt != verified_receipt:
+            raise HubExportCleanupBlocked(
+                "Cleanup receipt changed during Hub verification."
+            )
         _assert_video_is_idle(video)
         if (
             apply
@@ -340,16 +408,22 @@ def cleanup_verified_local_processed_video(
         outbound_job.save(update_fields=["local_cleanup_status", "updated_at"])
 
     with transaction.atomic():
+        video = _locked_cleanup_video(snapshot)
         outbound_job = (
             OutboundHubTransferJob.objects.select_for_update(of=("self",))
             .select_related("video_file", "source_center", "target_node")
             .get(pk=outbound_job_id)
         )
+        if outbound_job.video_file_id != video.pk:
+            raise HubExportCleanupBlocked("Cleanup resource binding changed.")
         receipt = _validated_cleanup_receipt(
             outbound_job,
             source_node_key=source_node_key,
         )
-        video = _locked_cleanup_video(outbound_job)
+        if receipt != verified_receipt:
+            raise HubExportCleanupBlocked(
+                "Cleanup receipt changed before local deletion."
+            )
         _assert_video_is_idle(video)
         field_file = video.processed_file
         storage_name = str(getattr(field_file, "name", "") or "").strip()

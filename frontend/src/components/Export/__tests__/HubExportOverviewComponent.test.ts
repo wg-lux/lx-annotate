@@ -45,6 +45,28 @@ describe('HubExportOverviewComponent', () => {
     setActivePinia(createPinia())
   })
 
+  it.each([false, true])('qualifies report completion by current artifact evidence: %s', async (completedCurrentArtifact) => {
+    hoisted.get.mockResolvedValue({ data: {
+      selectedTargetNodeKey: 'hub-node', sourceNodeKey: 'site', hubNodes: [],
+      configReady: true, configError: '', privacySummary: null, syncSummary: null,
+      items: [{
+        id: 92, resourceKind: 'report', filename: 'corrected.pdf',
+        anonymizationStatus: 'validated', segmentAnnotationStatus: 'not_started',
+        exportIntegrityStatus: 'persisted_verified', processedMediaPresent: true,
+        sourceCenterKey: 'center-a', sourceCenterName: 'Center A',
+        markedForUpload: completedCurrentArtifact, markedByUsername: 'operator', markedAt: null,
+        outboundJobId: 'job-92', outboundStatus: 'completed', completedCurrentArtifact,
+        lastError: '', lastTransferTimestamp: null, targetNodeKey: 'hub-node',
+        eligible: true, createdAt: null
+      }]
+    } })
+    const wrapper = mount(HubExportOverviewComponent)
+    await flushPromises()
+    const progress = wrapper.get('[data-test="hub-transfer-progress-report-92"]').text()
+    expect(progress).toContain(completedCurrentArtifact ? 'Übertragen' : 'Historischer Abschluss')
+    wrapper.unmount()
+  })
+
   it.each(['completed', 'uploading', 'queued'])('exposes local file cleanup only for completed retained videos: %s', async (outboundStatus) => {
     const confirm = vi.spyOn(window, 'confirm').mockReturnValue(true)
     const item = {
@@ -1182,16 +1204,127 @@ describe('hub recovery guidance', () => {
       recovery: { verification: 'stored_metadata', blockers, allowedActions: [action], checkedAt: null, completedCurrentArtifact: false }
     }]
   })
+  it('shows local usage and unavailable probes without starting a transfer', async () => {
+    const observedAt = '2026-10-13T10:00:00Z'
+    hoisted.get.mockResolvedValue({ data: { ...overview('preflight'), resourceChecks: [
+      { key: 'storage.media', status: 'warning', summary: '8 GiB free', observedAt },
+      { key: 'hardware.cpu', status: 'ok', summary: 'CPU 70% used', observedAt },
+      { key: 'hardware.gpu', status: 'unknown', summary: 'Unavailable', observedAt }
+    ] } })
+    const wrapper = mount(HubExportOverviewComponent)
+    await flushPromises()
+    const resources = wrapper.get('[data-test="site-resources"]').text()
+    for (const value of ['8 GiB free', 'Warnung', 'CPU 70%', 'GPU', 'Unbekannt']) expect(resources).toContain(value)
+    expect(hoisted.post).not.toHaveBeenCalled()
+    wrapper.unmount()
+  })
+
+  it.each(['mark', 'send', 'retry'])('runs only the selected %s action after preflight', async action => {
+    const data = overview('preflight')
+    const item = { ...data.items[0], markedForUpload: action !== 'mark',
+      outboundStatus: action === 'retry' ? 'failed' : action === 'send' ? 'marked' : '',
+      outboundJobId: action === 'mark' ? null : 'job-38' }
+    hoisted.get.mockResolvedValueOnce({ data: { ...data, items: [item] } }).mockResolvedValue({ data: overview('preflight') })
+    hoisted.post.mockResolvedValueOnce({ data: { ...item.recovery, allowedActions: [action], verification: 'fresh_payload' } })
+      .mockResolvedValueOnce({ data: {} })
+    const wrapper = mount(HubExportOverviewComponent)
+    await flushPromises()
+    const next = () => wrapper.get('[data-test="hub-next-step-38"]')
+    await next().trigger('click')
+    await flushPromises()
+    expect(hoisted.post).toHaveBeenCalledExactlyOnceWith('/api/hub-export/videos/38/preflight/')
+    await next().trigger('click')
+    await flushPromises()
+    expect(hoisted.post).toHaveBeenCalledTimes(2)
+    if (action === 'retry') {
+      expect(hoisted.post).toHaveBeenLastCalledWith('/api/hub-export/jobs/job-38/retry/')
+    } else {
+      expect(hoisted.post).toHaveBeenLastCalledWith('/api/hub-export/mark/', {
+        targetNodeKey: 'hub-node', resources: [{ id: 38, resourceKind: 'video' }],
+        retainLocalProcessedMedia: action === 'mark' ? true : undefined,
+        queueMarkedJobId: action === 'send' ? 'job-38' : undefined
+      })
+    }
+    expect(next().text()).toBe('Transfer prüfen')
+    wrapper.unmount()
+  })
+
+  it('allows the requested proof repair even when the overview had a verified digest', async () => {
+    hoisted.get.mockImplementation(() => Promise.resolve({ data: overview('preflight') }))
+    hoisted.post.mockResolvedValueOnce({ data: overview('check_export_readiness', [
+      { code: 'export_proof', action: 'check_export_readiness', detail: 'Renew export proof' }
+    ]).items[0].recovery }).mockResolvedValueOnce({ data: {} })
+    const wrapper = mount(HubExportOverviewComponent)
+    await flushPromises()
+    const next = () => wrapper.get('[data-test="hub-next-step-38"]')
+    await next().trigger('click')
+    await flushPromises()
+    await next().trigger('click')
+    await flushPromises()
+    expect(hoisted.post).toHaveBeenLastCalledWith('/api/media/videos/38/mark-ready-for-export/', { centerKey: 'center-a' })
+    expect(next().text()).toBe('Transfer prüfen')
+    wrapper.unmount()
+  })
+
+  it('shows the specific administrative blocker and clears it on manual refresh', async () => {
+    hoisted.get.mockResolvedValue({ data: overview('preflight') })
+    hoisted.post.mockResolvedValueOnce({ data: overview('administrator_recovery', [
+      { code: 'receipt', action: 'administrator_recovery', detail: 'Receipt mismatch' }
+    ]).items[0].recovery })
+    const wrapper = mount(HubExportOverviewComponent)
+    await flushPromises()
+    const next = () => wrapper.get('[data-test="hub-next-step-38"]')
+    await next().trigger('click')
+    await flushPromises()
+    await next().trigger('click')
+    expect(wrapper.get('[role="status"]').text()).toContain('Video-ID 38. Receipt mismatch')
+    expect(hoisted.post).toHaveBeenCalledTimes(1)
+    await wrapper.get('[data-test="hub-export-refresh"]').trigger('click')
+    await flushPromises()
+    expect(wrapper.text()).not.toContain('Receipt mismatch')
+    expect(next().text()).toBe('Transfer prüfen')
+    wrapper.unmount()
+  })
+
+  it('keeps a repair available through polling only while the failed job is unchanged', async () => {
+    vi.useFakeTimers()
+    let jobId = 'job-38'
+    hoisted.get.mockImplementation(() => {
+      const data = overview('preflight')
+      return Promise.resolve({ data: { ...data, items: [{ ...data.items[0], markedForUpload: true,
+        outboundStatus: 'failed', outboundJobId: jobId }] } })
+    })
+    hoisted.post.mockResolvedValueOnce({ data: overview('check_frame_mapping', [
+      { code: 'provenance', detail: 'Conflicting frame mapping', action: 'check_frame_mapping' }
+    ]).items[0].recovery })
+    const wrapper = mount(HubExportOverviewComponent)
+    try {
+      await flushPromises()
+      await wrapper.get('[data-test="hub-next-step-38"]').trigger('click')
+      await vi.advanceTimersByTimeAsync(5000)
+      expect(wrapper.find('[data-test="hub-provenance-repair-38"]').exists()).toBe(true)
+      expect(wrapper.get('[data-test="hub-export-retry-job-38"]').attributes('disabled')).toBeDefined()
+      jobId = 'replacement'
+      await vi.advanceTimersByTimeAsync(5000)
+      expect(wrapper.find('[data-test="hub-provenance-repair-38"]').exists()).toBe(false)
+      expect(wrapper.get('[data-test="hub-next-step-38"]').text()).toBe('Transfer prüfen')
+    } finally {
+      wrapper.unmount()
+      vi.useRealTimers()
+    }
+  })
+
   it('recovers a marked failed video and retries only its existing job after an explicit click', async () => {
     const data = overview('preflight')
     const item = { ...data.items[0], markedForUpload: true, outboundStatus: 'failed', outboundJobId: 'job-38' }
     hoisted.get.mockResolvedValue({ data: { ...data, items: [item] } })
     hoisted.post.mockResolvedValueOnce({ data: {
-      verification: 'stored_metadata', blockers: [{ code: 'provenance', detail: 'Missing provenance', action: 'administrator_recovery' }],
-      allowedActions: ['administrator_recovery'], completedCurrentArtifact: false
+      verification: 'stored_metadata', blockers: [{ code: 'provenance', detail: 'Conflicting frame mapping', action: 'check_frame_mapping' }],
+      allowedActions: ['check_frame_mapping'], completedCurrentArtifact: false
     } })
     const wrapper = mount(HubExportOverviewComponent)
     await flushPromises()
+    expect(wrapper.find('[data-test="hub-provenance-repair-38"]').exists()).toBe(false)
     await wrapper.get('[data-test="hub-next-step-38"]').trigger('click')
     await flushPromises()
     expect(wrapper.get('[data-test="hub-export-retry-job-38"]').attributes('disabled')).toBeDefined()
@@ -1237,9 +1370,9 @@ describe('hub recovery guidance', () => {
     expect(wrapper.text()).not.toContain('Freigegeben')
     wrapper.unmount()
   })
-  it('runs only preflight and announces a missing-source administrator action', async () => {
+  it('runs only preflight and offers a frame-mapping check for conflicting evidence', async () => {
     hoisted.get.mockResolvedValue({ data: overview('preflight') })
-    hoisted.post.mockResolvedValue({ data: { verification: 'stored_metadata', blockers: [{ code: 'provenance', detail: 'Authenticated provenance is missing.', action: 'administrator_recovery' }], allowedActions: ['administrator_recovery'], checkedAt: '2026-10-13T10:00:00Z', completedCurrentArtifact: false } })
+    hoisted.post.mockResolvedValue({ data: { verification: 'stored_metadata', blockers: [{ code: 'provenance', detail: 'Conflicting frame mapping', action: 'check_frame_mapping' }], allowedActions: ['check_frame_mapping'], checkedAt: '2026-10-13T10:00:00Z', completedCurrentArtifact: false } })
     const wrapper = mount(HubExportOverviewComponent, { attachTo: document.body })
     await flushPromises()
     const button = wrapper.get<HTMLButtonElement>('[data-test="hub-next-step-38"]')
@@ -1248,7 +1381,7 @@ describe('hub recovery guidance', () => {
     await button.trigger('click')
     await flushPromises()
     expect(hoisted.post).toHaveBeenCalledExactlyOnceWith('/api/hub-export/videos/38/preflight/')
-    expect(wrapper.text()).toContain('Administrator-Wiederherstellung anfordern')
+    expect(wrapper.get('[data-test="hub-provenance-repair-38"]').text()).toBe('Frame-Zuordnung prüfen')
     expect(wrapper.find('[role="status"]').exists()).toBe(true)
     expect(wrapper.text()).not.toContain('Erneut versuchen')
     wrapper.unmount()

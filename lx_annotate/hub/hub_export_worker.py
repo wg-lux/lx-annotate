@@ -228,13 +228,25 @@ def _remote_rejection_context(
     return rejection_code, rejection_phase, error_fields
 
 
+def _read_remote_transfer_status(
+    response: requests.Response,
+) -> RemoteTransferStatusPayload:
+    try:
+        payload = response.json()
+    except ValueError as exc:
+        raise ValueError("Hub transfer acknowledgement contains invalid JSON.") from exc
+    if not isinstance(payload, dict):
+        raise ValueError("Hub transfer acknowledgement must be a JSON object.")
+    return cast(RemoteTransferStatusPayload, payload)
+
+
 def _raise_for_hub_response(response: requests.Response) -> None:
     status_code = response.status_code
     if status_code in {401, 403}:
         raise RemoteTransferAuthorizationError(
             f"Hub transfer authorization denied with HTTP {status_code}.",
         )
-    if status_code == 400:
+    if isinstance(status_code, int) and status_code >= 400:
         rejection_code, rejection_phase, error_fields = _remote_rejection_context(
             response
         )
@@ -244,13 +256,16 @@ def _raise_for_hub_response(response: requests.Response) -> None:
         if error_fields:
             context_parts.append(f"fields={','.join(error_fields)}")
         context = f" ({'; '.join(context_parts)})" if context_parts else ""
-        raise RemoteTransferConfigurationError(
-            f"Hub transfer request rejected with HTTP {status_code}{context}.",
-            status_code=status_code,
-            rejection_code=rejection_code,
-            rejection_phase=rejection_phase,
-            error_fields=error_fields,
-        )
+        message = f"Hub transfer request rejected with HTTP {status_code}{context}."
+        if status_code == 400:
+            raise RemoteTransferConfigurationError(
+                message,
+                status_code=status_code,
+                rejection_code=rejection_code,
+                rejection_phase=rejection_phase,
+                error_fields=error_fields,
+            )
+        raise requests.HTTPError(message, response=response)
     if isinstance(status_code, int) and 300 <= status_code < 400:
         raise requests.RequestException(
             "Hub transfer redirects are prohibited to prevent credential disclosure.",
@@ -408,7 +423,7 @@ def fetch_remote_transfer_status(
         **resolved_transport.request_kwargs(),
     )
     _raise_for_hub_response(response)
-    return cast(RemoteTransferStatusPayload, response.json())
+    return _read_remote_transfer_status(response)
 
 
 @contextmanager
@@ -451,6 +466,10 @@ def _claim_outbound_job_attempt(outbound_job_id: str, *, source_node_key: str) -
     """Queue a marked or retryable failed job; False when this attempt must not run."""
     with transaction.atomic():
         job = OutboundHubTransferJob.objects.get(pk=outbound_job_id)
+        from .hub_export_state import other_generation_blocks_dispatch
+
+        if other_generation_blocks_dispatch(job):
+            return False
         lock_outbound_job(job)
         match job.local_status:
             case OutboundHubTransferJob.LocalStatus.MARKED:
@@ -478,7 +497,6 @@ def _run_outbound_transfer_job(
     source_secret: str | None = None,
     request_timeout_s: int | None = None,
 ) -> OutboundHubTransferJob:
-    resolved_request_timeout_s = resolve_hub_request_timeout_seconds(request_timeout_s)
     if not _claim_outbound_job_attempt(
         outbound_job_id, source_node_key=source_node_key
     ):
@@ -493,6 +511,9 @@ def _run_outbound_transfer_job(
     ).get(pk=outbound_job_id)
 
     try:
+        resolved_request_timeout_s = resolve_hub_request_timeout_seconds(
+            request_timeout_s
+        )
         transport = resolve_hub_transport_config()
         envelope_config = resolve_hub_export_envelope_config()
         source_node = NetworkNode.objects.get(
@@ -575,11 +596,7 @@ def _run_outbound_transfer_job(
             **transport.request_kwargs(),
         )
         if register_response.status_code == 409:
-            cleanup_persisted_hub_export_envelope(
-                config=envelope_config,
-                transfer_key=str(outbound_job.transfer_key),
-            )
-            return mark_outbound_job_failure(
+            mark_outbound_job_failure(
                 outbound_job,
                 error_message=(
                     "Hub transfer registration rejected as a canonical replay conflict"
@@ -588,8 +605,13 @@ def _run_outbound_transfer_job(
                 failure_class=HubExportFailureClass.INTEGRITY_INCONSISTENCY,
                 retryable=False,
             )
+            cleanup_persisted_hub_export_envelope(
+                config=envelope_config,
+                transfer_key=str(outbound_job.transfer_key),
+            )
+            return outbound_job
         _raise_for_hub_response(register_response)
-        register_payload = cast(RemoteTransferStatusPayload, register_response.json())
+        register_payload = _read_remote_transfer_status(register_response)
         applied_envelope: PreparedHubExportEnvelope | None = None
         if register_payload.get("transfer_status") == "applied":
             applied_envelope = _prepare_media_envelope(
@@ -612,35 +634,33 @@ def _run_outbound_transfer_job(
         if applied_envelope is not None:
             applied_envelope.cleanup()
     except RemoteTransferIntegrityError as exc:
-        cleanup_persisted_hub_export_envelope(
-            config=envelope_config,
-            transfer_key=str(outbound_job.transfer_key),
-        )
-        return mark_outbound_job_failure(
+        mark_outbound_job_failure(
             outbound_job,
             error_message=f"Hub transfer acknowledgement inconsistent: {exc}",
             source_node_key=source_node.node_key,
             failure_class=HubExportFailureClass.INTEGRITY_INCONSISTENCY,
             retryable=False,
         )
-    except RemoteTransferAuthorizationError as exc:
         cleanup_persisted_hub_export_envelope(
             config=envelope_config,
             transfer_key=str(outbound_job.transfer_key),
         )
-        return mark_outbound_job_failure(
+        return outbound_job
+    except RemoteTransferAuthorizationError as exc:
+        mark_outbound_job_failure(
             outbound_job,
             error_message=str(exc),
             source_node_key=source_node.node_key,
             failure_class=HubExportFailureClass.AUTHORIZATION_DENIAL,
             retryable=False,
         )
-    except RemoteTransferConfigurationError as exc:
         cleanup_persisted_hub_export_envelope(
             config=envelope_config,
             transfer_key=str(outbound_job.transfer_key),
         )
-        return mark_outbound_job_failure(
+        return outbound_job
+    except RemoteTransferConfigurationError as exc:
+        mark_outbound_job_failure(
             outbound_job,
             error_message=f"Hub transfer registration rejected: {exc}",
             source_node_key=source_node.node_key,
@@ -651,12 +671,31 @@ def _run_outbound_transfer_job(
             rejection_phase=exc.rejection_phase,
             rejection_error_fields=exc.error_fields,
         )
+        cleanup_persisted_hub_export_envelope(
+            config=envelope_config,
+            transfer_key=str(outbound_job.transfer_key),
+        )
+        return outbound_job
     except requests.RequestException as exc:
         return mark_outbound_job_failure(
             outbound_job,
             error_message=f"Hub transfer registration failed: {exc}",
             source_node_key=source_node.node_key,
             failure_class=HubExportFailureClass.TRANSIENT_RETRY,
+        )
+
+    except (InvalidTag, OSError, ValueError) as exc:
+        if outbound_job.local_status in {
+            outbound_job.LocalStatus.FAILED,
+            outbound_job.LocalStatus.COMPLETED,
+        }:
+            raise  # Cleanup failure must not erase the recorded transfer outcome.
+        return mark_outbound_job_failure(
+            outbound_job,
+            error_message=f"Hub transfer registration acknowledgement rejected: {exc}",
+            source_node_key=source_node.node_key,
+            failure_class=HubExportFailureClass.CONFIGURATION_REJECTION,
+            retryable=False,
         )
 
     with transaction.atomic():
@@ -714,7 +753,7 @@ def _run_outbound_transfer_job(
             **transport.request_kwargs(),
         )
         _raise_for_hub_response(media_response)
-        media_payload = cast(RemoteTransferStatusPayload, media_response.json())
+        media_payload = _read_remote_transfer_status(media_response)
         validated_receipt = validate_envelope_receipt(
             response_data=media_payload,
             prepared=prepared,
@@ -728,29 +767,29 @@ def _run_outbound_transfer_job(
         if outbound_job.local_status == OutboundHubTransferJob.LocalStatus.COMPLETED:
             prepared.cleanup()
     except RemoteTransferIntegrityError as exc:
-        if prepared is not None:
-            prepared.cleanup()
-        return mark_outbound_job_failure(
+        mark_outbound_job_failure(
             outbound_job,
             error_message=f"Hub transfer acknowledgement inconsistent: {exc}",
             source_node_key=source_node.node_key,
             failure_class=HubExportFailureClass.INTEGRITY_INCONSISTENCY,
             retryable=False,
         )
-    except RemoteTransferAuthorizationError as exc:
         if prepared is not None:
             prepared.cleanup()
-        return mark_outbound_job_failure(
+        return outbound_job
+    except RemoteTransferAuthorizationError as exc:
+        mark_outbound_job_failure(
             outbound_job,
             error_message=str(exc),
             source_node_key=source_node.node_key,
             failure_class=HubExportFailureClass.AUTHORIZATION_DENIAL,
             retryable=False,
         )
-    except RemoteTransferConfigurationError as exc:
         if prepared is not None:
             prepared.cleanup()
-        return mark_outbound_job_failure(
+        return outbound_job
+    except RemoteTransferConfigurationError as exc:
+        mark_outbound_job_failure(
             outbound_job,
             error_message=f"Hub transfer media upload rejected: {exc}",
             source_node_key=source_node.node_key,
@@ -761,6 +800,9 @@ def _run_outbound_transfer_job(
             rejection_phase=exc.rejection_phase,
             rejection_error_fields=exc.error_fields,
         )
+        if prepared is not None:
+            prepared.cleanup()
+        return outbound_job
     except requests.RequestException as exc:
         return mark_outbound_job_failure(
             outbound_job,
@@ -769,13 +811,16 @@ def _run_outbound_transfer_job(
             failure_class=HubExportFailureClass.TRANSIENT_RETRY,
         )
     except (InvalidTag, OSError, ValueError) as exc:
-        if prepared is not None:
-            prepared.cleanup()
-        return mark_outbound_job_failure(
+        if outbound_job.local_status == outbound_job.LocalStatus.COMPLETED:
+            raise
+        mark_outbound_job_failure(
             outbound_job,
             error_message=f"Hub transfer processed media rejected: {exc}",
             source_node_key=source_node.node_key,
             failure_class=HubExportFailureClass.CONFIGURATION_REJECTION,
             retryable=False,
         )
+        if prepared is not None:
+            prepared.cleanup()
+        return outbound_job
     return outbound_job

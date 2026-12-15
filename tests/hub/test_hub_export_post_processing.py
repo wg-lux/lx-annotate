@@ -3,11 +3,13 @@ from __future__ import annotations
 import pytest
 from django.core.files.base import ContentFile
 from django.test import TestCase, override_settings
-from endoreg_db.models import Center, NetworkNode, RawPdfFile, RawPdfState
+from endoreg_db.models import Center, NetworkNode, RawPdfFile
+from endoreg_db.services.media.state import update_media_state
 
 from lx_annotate.hub.hub_export_jobs import build_hub_export_overview
 from lx_annotate.models import OutboundHubTransferJob
 from tests.hub_payload_helpers import hub_report_pdf_bytes, verify_hub_report_artifact
+from tests.media_state_helpers import create_report_state
 
 pytestmark = pytest.mark.usefixtures("master_key")
 
@@ -30,7 +32,7 @@ class HubExportPostProcessingTests(TestCase):
             base_url="https://hub.example/",
             owning_center=self.center,
         )
-        self.report_state = RawPdfState.objects.create(
+        self.report_state = create_report_state(
             anonymized=False,
             sensitive_meta_processed=False,
             processing_started=False,
@@ -51,11 +53,15 @@ class HubExportPostProcessingTests(TestCase):
         before = build_hub_export_overview(target_node=self.hub_node)
         self.assertFalse(before["items"][0]["eligible"])
 
-        self.report_state.anonymized = True
-        self.report_state.sensitive_meta_processed = True
-        self.report_state.anonymization_validated = True
-        self.report_state.processing_started = True
-        self.report_state.save()
+        update_media_state(
+            self.report_state,
+            changes={
+                "anonymized": True,
+                "sensitive_meta_processed": True,
+                "anonymization_validated": True,
+                "processing_started": True,
+            },
+        )
 
         after = build_hub_export_overview(target_node=self.hub_node)
         self.assertTrue(after["items"][0]["eligible"])
@@ -71,22 +77,30 @@ class HubExportPostProcessingTests(TestCase):
             local_status=OutboundHubTransferJob.LocalStatus.MARKED,
         )
 
-        self.report_state.anonymized = True
-        self.report_state.sensitive_meta_processed = True
-        self.report_state.anonymization_validated = True
-        self.report_state.processing_started = True
-        self.report_state.save()
+        update_media_state(
+            self.report_state,
+            changes={
+                "anonymized": True,
+                "sensitive_meta_processed": True,
+                "anonymization_validated": True,
+                "processing_started": True,
+            },
+        )
 
         job.refresh_from_db()
         self.assertEqual(job.local_status, OutboundHubTransferJob.LocalStatus.QUEUED)
         self.assertIsNotNone(job.queued_at)
 
     def test_inflight_job_fails_when_resource_becomes_ineligible(self):
-        self.report_state.anonymized = True
-        self.report_state.sensitive_meta_processed = True
-        self.report_state.anonymization_validated = True
-        self.report_state.processing_started = True
-        self.report_state.save()
+        update_media_state(
+            self.report_state,
+            changes={
+                "anonymized": True,
+                "sensitive_meta_processed": True,
+                "anonymization_validated": True,
+                "processing_started": True,
+            },
+        )
 
         job = OutboundHubTransferJob.objects.create(
             resource_kind=OutboundHubTransferJob.ResourceKind.REPORT,
@@ -97,11 +111,15 @@ class HubExportPostProcessingTests(TestCase):
             local_status=OutboundHubTransferJob.LocalStatus.UPLOADING,
         )
 
-        self.report_state.anonymized = False
-        self.report_state.sensitive_meta_processed = False
-        self.report_state.anonymization_validated = False
-        self.report_state.processing_started = True
-        self.report_state.save()
+        update_media_state(
+            self.report_state,
+            changes={
+                "anonymized": False,
+                "sensitive_meta_processed": False,
+                "anonymization_validated": False,
+                "processing_started": True,
+            },
+        )
 
         job.refresh_from_db()
         self.assertEqual(job.local_status, OutboundHubTransferJob.LocalStatus.FAILED)

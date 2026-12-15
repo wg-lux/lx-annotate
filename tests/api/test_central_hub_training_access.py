@@ -23,12 +23,12 @@ from endoreg_db.models import (
     LabelSet,
     PortalUserInfo,
     VideoFile,
-    VideoState,
 )
 from endoreg_db.schemas.video_storage import CanonicalTimelineHistoryEntry
 from endoreg_db.services.frames.materialize_training_frames import (
     materialize_frames_for_annotation_ids,
 )
+from endoreg_db.services.media.state import update_media_state
 from endoreg_db.services.video_storage.canonical_timelines import (
     capture_canonical_timeline,
 )
@@ -37,6 +37,8 @@ from endoreg_db.utils.file_operations import safe_rmtree
 from endoreg_db.utils.storage.files import delete_field_file
 from PIL import Image
 from rest_framework.test import APIClient
+
+from tests.media_state_helpers import create_video_state
 
 pytestmark = pytest.mark.django_db
 
@@ -74,7 +76,7 @@ def retained_video(
     ).stdout
     center = Center.objects.create(name="Hub source", center_key="hub-source")
     digest = hashlib.sha256(media).hexdigest()
-    state = VideoState.objects.create(
+    state = create_video_state(
         anonymized=True,
         sensitive_meta_processed=True,
         anonymization_validated=True,
@@ -322,9 +324,7 @@ def test_virtual_training_frames_require_validation(
     video, dataset, label_set, _ = retained_video
     state = video.state
     assert state is not None
-    setattr(state, gate, False)
-    state.ready_for_export = False
-    state.save(update_fields=list({gate, "ready_for_export"}))
+    update_media_state(state, changes={gate: False, "ready_for_export": False})
     with pytest.raises(
         ValueError, match="no extracted or validated processed frame annotations"
     ):

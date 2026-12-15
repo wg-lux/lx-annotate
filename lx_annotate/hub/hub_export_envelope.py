@@ -20,7 +20,11 @@ from cryptography.hazmat.primitives.ciphers.aead import AESGCM
 from cryptography.hazmat.primitives.kdf.hkdf import HKDF
 from django.conf import settings
 from endoreg_db.utils.file_operations import (
+    advisory_file_lock,
     atomic_create_file,
+    atomic_move_path,
+    ensure_directory,
+    safe_rmtree,
     safe_unlink_file,
 )
 from endoreg_db.utils.paths import get_runtime_paths
@@ -121,8 +125,7 @@ def resolve_hub_export_envelope_config() -> HubExportEnvelopeConfig:
         ) from exc
     if staging.exists() and (staging.is_symlink() or not staging.is_dir()):
         raise ValueError("Hub envelope staging path must be a non-symlink directory.")
-    staging.mkdir(parents=True, exist_ok=True, mode=0o700)
-    os.chmod(staging, 0o700)
+    ensure_directory(staging, dir_mode=0o700)
     load_hub_recipient_public_key(recipient)
     return HubExportEnvelopeConfig(
         recipient_public_key_file=recipient,
@@ -141,6 +144,8 @@ class PreparedHubExportEnvelope:
     def cleanup(self) -> None:
         safe_unlink_file(self.metadata_path, missing_ok=True)
         safe_unlink_file(self.ciphertext_path, missing_ok=True)
+        if self.ciphertext_path.parent.suffix == ".envelope":
+            safe_rmtree(self.ciphertext_path.parent)
 
 
 class PersistedHubExportEnvelope(BaseModel):
@@ -153,10 +158,14 @@ class PersistedHubExportEnvelope(BaseModel):
 
 def _staging_paths(*, staging_directory: Path, transfer_key: str) -> tuple[Path, Path]:
     staging_key = hashlib.sha256(transfer_key.encode("utf-8")).hexdigest()
-    return (
+    legacy = (
         staging_directory / f"{staging_key}.ciphertext",
         staging_directory / f"{staging_key}.json",
     )
+    if any(path.exists() for path in legacy):
+        return legacy
+    bundle = staging_directory / f"{staging_key}.envelope"
+    return bundle / "media.ciphertext", bundle / "metadata.json"
 
 
 def cleanup_persisted_hub_export_envelope(
@@ -170,6 +179,8 @@ def cleanup_persisted_hub_export_envelope(
     )
     safe_unlink_file(metadata_path, missing_ok=True)
     safe_unlink_file(ciphertext_path, missing_ok=True)
+    if ciphertext_path.parent.suffix == ".envelope":
+        safe_rmtree(ciphertext_path.parent)
 
 
 def _metadata(
@@ -224,6 +235,35 @@ def prepare_hub_export_envelope(
 ) -> PreparedHubExportEnvelope:
     """Create or exactly replay one ciphertext envelope without plaintext staging."""
 
+    staging_key = hashlib.sha256(transfer_key.encode("utf-8")).hexdigest()
+    with advisory_file_lock(
+        lock_path=get_runtime_paths().locks / f"hub-envelope-{staging_key}.lock",
+    ):
+        return _prepare_hub_export_envelope(
+            field_file=field_file,
+            config=config,
+            transfer_key=transfer_key,
+            source_node_key=source_node_key,
+            source_center_key=source_center_key,
+            target_node_key=target_node_key,
+            resource_kind=resource_kind,
+            resource_hash=resource_hash,
+            processed_media_hash=processed_media_hash,
+        )
+
+
+def _prepare_hub_export_envelope(
+    *,
+    field_file: Any,
+    config: HubExportEnvelopeConfig,
+    transfer_key: str,
+    source_node_key: str,
+    source_center_key: str,
+    target_node_key: str,
+    resource_kind: Literal["video", "report"],
+    resource_hash: str,
+    processed_media_hash: str,
+) -> PreparedHubExportEnvelope:
     plaintext_size = field_file_size(field_file)
     if plaintext_size <= 0:
         raise ValueError("Hub export processed media must not be empty.")
@@ -280,6 +320,16 @@ def prepare_hub_export_envelope(
             ciphertext_sha256=actual_digest,
             ciphertext_size=actual_size,
         )
+
+    # Nothing in this private directory has been returned to an uploader. The
+    # transfer lock permits recovery after process death without changing any
+    # published envelope. Both files become visible through one directory rename.
+    published_directory = ciphertext_path.parent
+    preparing_directory = published_directory.with_suffix(".preparing")
+    safe_rmtree(preparing_directory)
+    ensure_directory(preparing_directory, dir_mode=0o700)
+    candidate_ciphertext = preparing_directory / ciphertext_path.name
+    candidate_metadata = preparing_directory / metadata_path.name
 
     ephemeral_private = X25519PrivateKey.generate()
     ephemeral_public = ephemeral_private.public_key().public_bytes(
@@ -351,7 +401,7 @@ def prepare_hub_export_envelope(
             yield final
 
     atomic_create_file(
-        destination=ciphertext_path,
+        destination=candidate_ciphertext,
         content=ciphertext_chunks(),
         required_bytes=plaintext_size,
         file_mode=0o600,
@@ -374,7 +424,7 @@ def prepare_hub_export_envelope(
         payload_nonce=payload_nonce,
         payload_tag=encryptor.tag,
     )
-    ciphertext_sha256, ciphertext_size = _hash_file(ciphertext_path)
+    ciphertext_sha256, ciphertext_size = _hash_file(candidate_ciphertext)
     persisted = PersistedHubExportEnvelope(
         envelope=envelope,
         ciphertext_sha256=ciphertext_sha256,
@@ -382,14 +432,15 @@ def prepare_hub_export_envelope(
     )
     try:
         atomic_create_file(
-            destination=metadata_path,
+            destination=candidate_metadata,
             content=[persisted.model_dump_json().encode("utf-8")],
             required_bytes=4096,
             file_mode=0o600,
             dir_mode=0o700,
         )
+        atomic_move_path(source=preparing_directory, destination=published_directory)
     except Exception:
-        safe_unlink_file(ciphertext_path, missing_ok=True)
+        safe_rmtree(preparing_directory)
         raise
     return PreparedHubExportEnvelope(
         envelope=envelope,
