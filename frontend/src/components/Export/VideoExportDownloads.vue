@@ -59,6 +59,7 @@
       {{ error_message }}
     </p>
   </section>
+  <VideoFullExport />
 </template>
 
 <script setup lang="ts">
@@ -66,6 +67,7 @@ import { computed, ref, watch } from 'vue'
 import axios from 'axios'
 import axiosInstance, { r } from '@/api/axiosInstance'
 import { saveDownload } from '@/utils/saveDownload'
+import VideoFullExport from './VideoFullExport.vue'
 
 const props = defineProps<{ video: number; marked: boolean }>()
 const busy = ref(false)

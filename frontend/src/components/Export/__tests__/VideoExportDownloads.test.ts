@@ -7,6 +7,9 @@ vi.mock('@/api/axiosInstance', () => ({
   r: (path: string) => `/endoreg-api/${path}`
 }))
 vi.mock('@/utils/saveDownload', () => ({ saveDownload: mocks.save }))
+vi.mock('../VideoFullExport.vue', () => ({
+  default: { name: 'VideoFullExport', template: '<div data-test="full-export-stub" />' }
+}))
 import VideoExportDownloads from '../VideoExportDownloads.vue'
 
 describe('direct video export downloads', () => {
