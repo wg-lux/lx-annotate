@@ -319,6 +319,7 @@
 <script setup lang="ts">
 import BrowserUploadPanel from './BrowserUploadPanel.vue'
 import { usePatientStore } from '@/stores/patientStore'
+import { useStudyVocabularyStore } from '@/stores/studyVocabularyStore'
 import HubRecoveryReturnLink from '@/components/Export/HubRecoveryReturnLink.vue'
 import { ref, computed, nextTick, onMounted, onUnmounted, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
@@ -357,11 +358,13 @@ const anonymizationStore = useAnonymizationStore()
 const validation_drafts = useAnonymizationValidationDraftStore()
 const mediaStore = useMediaTypeStore()
 const patient_store = usePatientStore()
+const vocabulary = useStudyVocabularyStore()
 const file_patient_context = (file: FileItem): string =>
   getFilePatientContext(
     file,
     anonymizationStore.overview,
-    patient_store.patients.find((patient) => patient.id === file.pseudoPatientId)
+    patient_store.patients.find((patient) => patient.id === file.pseudoPatientId),
+    vocabulary.label('document_type', file.documentType)
   )
 const pollingProtection = usePollingProtection()
 const mediaManagement = useMediaManagement()
@@ -895,6 +898,7 @@ const statusSummary = computed(() => {
 
 // Lifecycle
 onMounted(async () => {
+  void vocabulary.load()
   isMounted = true
   // Fetch overview data
   await Promise.all([refreshOverview(), patient_store.fetchPatients()])

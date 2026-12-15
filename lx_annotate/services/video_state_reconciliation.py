@@ -2,18 +2,36 @@
 
 from __future__ import annotations
 
+from collections.abc import Mapping
+from copy import copy
 from typing import Any
 
 from django.db.models import Q
 from endoreg_db.models import VideoFile, VideoState
 from endoreg_db.models.media.video.video_processing import VideoProcessingHistory
 from endoreg_db.models.state.audit_ledger import AuditLedger
+from endoreg_db.services.clinical_lifecycle.facts import video_record_facts
+from endoreg_db.services.clinical_lifecycle.persistence import read_workflow_state
+from endoreg_db.services.clinical_lifecycle.state_machine import ClinicalRecordKind
 from endoreg_db.services.media.operation_gate import (
     MediaOperationDeferred,
     defer_if_video_media_busy,
 )
+from endoreg_db.services.media.state import update_media_state
 
 from lx_annotate.models import OutboundHubTransferJob
+
+
+def validate_repair_facts(
+    video: VideoFile, state: VideoState, changes: Mapping[str, object]
+) -> None:
+    """Resolve the proposed evidence through the same native projection as the worklist."""
+    candidate = copy(video)
+    candidate.state = copy(state)
+    update_media_state(candidate.state, changes=changes, save=False)
+    read_workflow_state(
+        ClinicalRecordKind.VIDEO, video.pk, video_record_facts(candidate), proposed=True
+    )
 
 
 def reset_video_for_backfill(
@@ -62,7 +80,6 @@ def reset_video_for_backfill(
         result["missing"] = ["registered_or_active_transfer"]
         return result
 
-    state = VideoState.objects.select_for_update().get(pk=state.pk)
     # Keep actual media identities and all annotation/metadata rows. Only derived
     # completion and approval flags are revoked for the next processing attempt.
     target: dict[str, object] = {
@@ -83,12 +100,11 @@ def reset_video_for_backfill(
     }
     before = {name: getattr(state, name) for name in target}
     changed = [name for name, value in target.items() if before[name] != value]
+    validate_repair_facts(video, state, target)
     result.update(status="repaired" if changed else "consistent", changes=changed)
     if dry_run or not changed:
         return result
-    for name, value in target.items():
-        setattr(state, name, value)
-    state.save(update_fields=[*changed, "date_modified"])
+    update_media_state(state, changes={name: target[name] for name in changed})
     AuditLedger.objects.create(
         user=actor,
         object_type="VideoFile",

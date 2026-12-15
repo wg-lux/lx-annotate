@@ -6,26 +6,11 @@ import {
   caseLinkageStatusLabel,
   formatPatientExamination,
   formatPseudoPatient,
-  normalizeDocumentTypeOptions,
   normalizePatientExaminationOption,
   resolveCaseLinkageStatus
 } from '../anonymizationValidationPresentation'
 
 describe('anonymization validation presentation', () => {
-  it('normalizes document-type dropdown payloads', () => {
-    expect(
-      normalizeDocumentTypeOptions([
-        'report',
-        { value: 'discharge_letter', label: 'Entlassbrief' },
-        { value: 3, label: 'invalid' },
-        null
-      ])
-    ).toEqual([
-      { value: 'report', label: 'report' },
-      { value: 'discharge_letter', label: 'Entlassbrief' }
-    ])
-  })
-
   it('normalizes patient-examination dropdown records', () => {
     expect(
       normalizePatientExaminationOption({

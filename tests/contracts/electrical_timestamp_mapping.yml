@@ -1,0 +1,61 @@
+# Synthetic regression data only. These identities, clocks, samples and tolerances
+# do not describe Activations.csv/.xlsx and are not a clinical approval profile.
+wall_clock_origin: "2026-01-01T00:00:00+00:00"
+anchor_wall_times:
+  - "2026-01-01T00:00:01+00:00"
+  - "2026-01-01T00:00:01.200+00:00"
+provenance:
+  transformations:
+    - source:
+        content_hash: "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+        time_base_num: 1
+        time_base_den: 1000
+        presentation_timestamps: [100, 120, 150, 180, 260]
+      output:
+        content_hash: "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+        time_base_num: 1
+        time_base_den: 1000
+        presentation_timestamps: [0, 40, 80, 120]
+      source_frame_indices: [0, 2, 3, 4]
+  synchronization:
+    session_id: "11111111111111111111111111111111"
+    video_clock_id: "22222222222222222222222222222222"
+    electrical_clock_id: "33333333333333333333333333333333"
+    source_content_hash: "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+    electrical_time_base_num: 1
+    electrical_time_base_den: 1000
+    method: measured_clock_correlation
+    anchors:
+      - {video_timestamp: 100, electrical_timestamp: 1000}
+      - {video_timestamp: 300, electrical_timestamp: 1200}
+    uncertainty_num: 1
+    uncertainty_den: 1000
+series:
+  source_sha256: "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee"
+  parser_id: synthetic_timestamp_fixture
+  parser_version: "1"
+  timestamps:
+    session_id: "11111111111111111111111111111111"
+    clock_id: "33333333333333333333333333333333"
+    time_base_num: 1
+    time_base_den: 1000
+    presentation_timestamps: [1000, 1010, 1020, 1030, 1040, 1050, 1060, 1070, 1080, 1090, 1100, 1110, 1120, 1130, 1140, 1150, 1160, 1170, 1180, 1190]
+  channels:
+    - channel_id: power
+      quantity: power
+      unit: W
+      values: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19]
+profile:
+  profile_id: synthetic_timestamp_fixture
+  profile_version: 1
+  max_sample_gap_num: 2
+  max_sample_gap_den: 100
+  max_alignment_uncertainty_num: 1
+  max_alignment_uncertainty_den: 1000
+# Recording frame 1 was dropped. Its samples belong to the preceding output
+# frame's half-open recording interval; the terminal interval remains unbounded.
+expected_frames:
+  - {pts: 0, recording_pts: 100, samples: [0, 5], mean: 2.0, status: complete}
+  - {pts: 40, recording_pts: 150, samples: [5, 8], mean: 6.0, status: complete}
+  - {pts: 80, recording_pts: 180, samples: [8, 16], mean: 11.5, status: complete}
+  - {pts: 120, recording_pts: 260, samples: [null, null], mean: null, status: unbounded_interval}

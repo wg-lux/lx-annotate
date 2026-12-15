@@ -9,11 +9,12 @@ import pytest
 from django.contrib.auth.models import Group
 from django.core.files.base import ContentFile
 from django.utils import timezone
-from endoreg_db.models import Center, PortalUserInfo, UploadJob, VideoFile, VideoState
+from endoreg_db.models import Center, PortalUserInfo, UploadJob, VideoFile
 from rest_framework.authentication import SessionAuthentication
 from rest_framework.views import APIView
 
 from tests.hub_payload_helpers import create_hub_sensitive_meta
+from tests.media_state_helpers import create_upload_job_state, create_video_state
 
 pytestmark = pytest.mark.django_db
 
@@ -54,7 +55,7 @@ def test_mounted_cancellation_preserves_source_and_overview_visibility(
     client, operator, master_key, initial_status, expected_status, expected_http
 ):
     _, center = operator
-    job = UploadJob.objects.create(
+    job = create_upload_job_state(
         source_center=center,
         status=initial_status,
         content_type="video/mp4",
@@ -74,6 +75,7 @@ def test_mounted_cancellation_preserves_source_and_overview_visibility(
     assert response.json()["upload_job"]["status"] == expected_status
     job.refresh_from_db()
     assert job.status == expected_status
+    assert job.file.name is not None
     assert job.file.storage.exists(job.file.name)
     overview = client.get("/api/anonymization/items/overview/")
     assert overview.status_code == 200
@@ -104,7 +106,7 @@ def test_mounted_import_dismissal_hides_only_the_row_and_preserves_source(
     client, operator, master_key
 ):
     user, center = operator
-    job = UploadJob.objects.create(
+    job = create_upload_job_state(
         source_center=center,
         status="error",
         error_code="processing_failed",
@@ -123,7 +125,8 @@ def test_mounted_import_dismissal_hides_only_the_row_and_preserves_source(
     assert client.post(endpoint).status_code == 204
     assert client.post(endpoint).status_code == 204
     job.refresh_from_db()
-    assert job.overview_dismissed_by_id == user.pk
+    assert job.overview_dismissed_by == user
+    assert job.file.name is not None
     assert job.file.storage.exists(job.file.name)
     assert client.get("/api/anonymization/items/overview/").json() == []
 
@@ -132,7 +135,7 @@ def test_mounted_import_dismissal_rejects_read_only_user_even_in_debug(
     client, operator
 ):
     user, center = operator
-    job = UploadJob.objects.create(
+    job = create_upload_job_state(
         source_center=center, status="lost", error_code="source_missing"
     )
     user.groups.clear()
@@ -152,8 +155,8 @@ def test_mounted_import_dismissal_rejects_read_only_user_even_in_debug(
         "hub-export/mark/",
         "hub-export/unmark/",
         "hub-export/offload-eligible-videos/",
-        f"hub-export/jobs/{uuid4()}/retry/",
-        f"anonymization/upload-jobs/{uuid4()}/retry/",
+        "hub-export/jobs/00000000-0000-4000-8000-000000000001/retry/",
+        "anonymization/upload-jobs/00000000-0000-4000-8000-000000000002/retry/",
     ],
 )
 @pytest.mark.parametrize("missing", ["role", "center"])
@@ -177,7 +180,7 @@ def test_repair_filters_bulk_and_hides_wrong_center_target(client, operator):
     _, center = operator
     other = Center.objects.create(name="other", center_key="other")
     own_video = VideoFile.objects.create(
-        center=center, raw_video_hash="own", state=VideoState.objects.create()
+        center=center, raw_video_hash="own", state=create_video_state()
     )
     other_video = VideoFile.objects.create(center=other, raw_video_hash="other")
     denied = client.post(
@@ -202,9 +205,9 @@ def test_metadata_only_repair_never_completes_failed_upload(client, operator):
         center=center,
         raw_video_hash="partial",
         sensitive_meta=metadata,
-        state=VideoState.objects.create(),
+        state=create_video_state(),
     )
-    job = UploadJob.objects.create(
+    job = create_upload_job_state(
         source_center=center,
         content_hash="partial",
         status=UploadJob.Status.ERROR,
@@ -294,7 +297,7 @@ def test_retry_denies_wrong_center_and_centerless_users(client, operator):
 
 
 def create_upload_job(center, status):
-    return UploadJob.objects.create(
+    return create_upload_job_state(
         source_center=center,
         status=status,
         content_type="video/mp4",
@@ -316,11 +319,11 @@ def test_processed_repair_preserves_approval_and_other_center_jobs(
     video = VideoFile.objects.create(
         center=center,
         raw_video_hash="processed",
-        state=VideoState.objects.create(),
+        state=create_video_state(),
         processed_file=ContentFile(b"processed", name="processed.mp4"),
     )
     jobs = [
-        UploadJob.objects.create(
+        create_upload_job_state(
             source_center=source_center,
             content_hash=video.raw_video_hash,
             status="error",
@@ -356,7 +359,7 @@ def backfill_video(operator, master_key):
             b"retained reviewed media", name="backfill-processed.mp4"
         ),
         sensitive_meta=create_hub_sensitive_meta(center=center),
-        state=VideoState.objects.create(
+        state=create_video_state(
             processing_started=True,
             sensitive_meta_processed=True,
             frames_extracted=True,
@@ -415,7 +418,7 @@ def test_backfill_reset_previews_revokes_approval_and_preserves_artifacts(
     assert video.raw_file.storage.exists(video.raw_file.name)
     assert video.processed_file.storage.exists(video.processed_file.name)
     audit = AuditLedger.objects.get(action="reset_for_backfill")
-    assert audit.user_id == operator[0].pk
+    assert audit.user == operator[0]
     assert audit.data["before"]["anonymization_validated"] is True
     assert audit.data["after"]["anonymization_validated"] is False
     repeated = client.post(url, {"reset_to": "import"}, content_type="application/json")

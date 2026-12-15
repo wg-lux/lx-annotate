@@ -100,6 +100,46 @@ describe('Timeline.vue', () => {
     wrapper.unmount()
   })
 
+  it('extends an editable outside segment to the exact backend duration', async () => {
+    const startTime = 10.123456
+    const videoEnd = 120.123456
+    const wrapper = mount(Timeline, {
+      props: {
+        ...baseProps,
+        selectionMode: true,
+        videoEnd,
+        segments: [{ ...baseProps.segments[0], startTime }]
+      }
+    })
+
+    await wrapper.get('.segment').trigger('contextmenu')
+    await wrapper.get('[data-test="extend-outside-to-end"]').trigger('click')
+
+    expect(wrapper.emitted('segment-resize')).toEqual([[1, startTime, videoEnd, 'manual', true]])
+    expect(wrapper.find('.time-editor').exists()).toBe(false)
+    wrapper.unmount()
+  })
+
+  it.each([
+    ['read-only', false, 'outside', 120],
+    ['other label', true, 'polyp', 120],
+    ['missing backend duration', true, 'outside', undefined],
+    ['already at the end', true, 'outside', 20]
+  ])('hides the extension action for %s', async (_, selectionMode, label, videoEnd) => {
+    const wrapper = mount(Timeline, {
+      props: {
+        ...baseProps,
+        selectionMode,
+        videoEnd,
+        segments: [{ ...baseProps.segments[0], label }]
+      }
+    })
+
+    await wrapper.get('.segment').trigger('contextmenu')
+    expect(wrapper.find('[data-test="extend-outside-to-end"]').exists()).toBe(false)
+    wrapper.unmount()
+  })
+
   it('opens legacy context menu on shift + right-click', async () => {
     const wrapper = mount(Timeline, {
       props: baseProps

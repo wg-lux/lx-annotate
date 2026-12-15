@@ -3,12 +3,13 @@ import { defineConfig } from 'vitest/config'
 import vue from '@vitejs/plugin-vue'
 import vueJsx from '@vitejs/plugin-vue-jsx'
 import { resolve, dirname } from 'node:path'
+import { rustWasm } from './vite.config.wasm'
 
 const __filename = fileURLToPath(import.meta.url)
 const __dirname = dirname(__filename)
 
 export default defineConfig({
-  plugins: [vue(), vueJsx()],
+  plugins: [rustWasm(), vue(), vueJsx()],
   test: {
     environment: 'jsdom',
     include: ['tests/**/*.{test,spec}.ts', 'src/**/*.{test,spec}.ts'],

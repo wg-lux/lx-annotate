@@ -4,6 +4,7 @@ import { reactive } from 'vue'
 
 import { withServerPhase } from '@/test-fixtures/anonymizationPhase'
 import { usePatientStore } from '@/stores/patientStore'
+import { useStudyVocabularyStore } from '@/stores/studyVocabularyStore'
 import type { AnonymizationStatus } from '@/stores/anonymizationStore'
 import AnonymizationOverviewComponent from '../AnonymizationOverviewComponent.vue'
 import OverviewTranscodePanel from '../OverviewTranscodePanel.vue'
@@ -242,6 +243,11 @@ describe('AnonymizationOverviewComponent', () => {
   })
 
   beforeEach(() => {
+    useStudyVocabularyStore().$patch({
+      groups: [{ group: 'document_type', options: [
+        { value: 'report_final', de: 'Finaler Befund', en: 'Final report', aliases: [], selectable: true }
+      ] }]
+    })
     hoisted.route.query = {}
     vi.clearAllMocks()
     vi.spyOn(usePatientStore(), 'fetchPatients').mockResolvedValue(undefined)

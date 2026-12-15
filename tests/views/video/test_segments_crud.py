@@ -15,16 +15,18 @@ from endoreg_db.models import (
     PortalUserInfo,
     VideoFile,
     VideoProcessingHistory,
-    VideoState,
 )
 from endoreg_db.services.jobs.video_post_validation_jobs import (
     JobDispatchResult,
 )
+from endoreg_db.services.media.state import update_media_state
 from endoreg_db.services.video_files.segment_blackening import (
     OUTSIDE_FRAME_BLACKENING_KIND,
     blackening_history_config,
 )
 from rest_framework.test import APIClient
+
+from tests.media_state_helpers import create_video_state
 
 pytestmark = pytest.mark.django_db
 
@@ -45,7 +47,7 @@ def center():
 
 
 def _make_video(center, *, raw_video_hash: str = "outside-cleanup-video") -> VideoFile:
-    state = VideoState.objects.create(
+    state = create_video_state(
         frames_extracted=True,
         frames_initialized=True,
         frame_count=4,
@@ -86,6 +88,7 @@ def _validate_bulk_url(video: VideoFile) -> str:
     return f"/api/media/videos/{video.pk}/segments/validate-bulk/"
 
 
+@pytest.mark.usefixtures("eager_segment_expansion")
 def test_bulk_validation_with_queued_cleanup_stays_non_final(api_client, center):
     video = _make_video(center)
     segment = _make_segment(video, label_name="outside")
@@ -135,6 +138,7 @@ def test_bulk_validation_with_queued_cleanup_stays_non_final(api_client, center)
     assert state.outside_segments_removed is False
 
 
+@pytest.mark.usefixtures("eager_segment_expansion")
 def test_manual_segments_without_model_meta_create_frame_annotations(
     api_client, center
 ):
@@ -198,6 +202,7 @@ def test_bulk_validation_annotation_expansion_failure_does_not_go_green(
     assert state.outside_segments_removed is False
 
 
+@pytest.mark.usefixtures("eager_segment_expansion")
 def test_bulk_validation_dispatch_failure_returns_503(api_client, center):
     video = _make_video(center, raw_video_hash="dispatch-failure")
     segment = _make_segment(video, label_name="outside")
@@ -249,17 +254,13 @@ def test_bulk_validation_dispatch_failure_returns_503(api_client, center):
 
 def test_video_list_surfaces_failed_cleanup_job_for_frontend(api_client, center):
     video = _make_video(center, raw_video_hash="failed-cleanup-visible")
-    state = video.get_or_create_state()
-    state.segment_annotations_created = True
-    state.segment_annotations_validated = True
-    state.outside_segments_removed = False
-    state.save(
-        update_fields=[
-            "segment_annotations_created",
-            "segment_annotations_validated",
-            "outside_segments_removed",
-            "date_modified",
-        ]
+    update_media_state(
+        video.get_or_create_state(),
+        changes=dict(
+            segment_annotations_created=True,
+            segment_annotations_validated=True,
+            outside_segments_removed=False,
+        ),
     )
     failure_details = "outside-frame verification failed: majority frames not blackened"
     VideoProcessingHistory.objects.create(

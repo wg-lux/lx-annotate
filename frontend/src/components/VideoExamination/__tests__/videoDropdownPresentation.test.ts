@@ -6,7 +6,6 @@ import {
   getVideoDropdownItemClass,
   getVideoDropdownStatusBadgeClass,
   getVideoDropdownStatusText,
-  normalizeGenderLabel,
   normalizeValidatedAnnotators,
   resolveVideoDropdownStatus
 } from '../videoDropdownPresentation'
@@ -17,8 +16,6 @@ describe('video dropdown presentation', () => {
     expect(getAgeFromDob('31.12.2000', today)).toBe(25)
     expect(getAgeFromDob('2000-08-03', today)).toBe(26)
     expect(getAgeFromDob('unknown', today)).toBeNull()
-    expect(normalizeGenderLabel('female')).toBe('Weiblich')
-    expect(normalizeGenderLabel(null)).toBe('Unbekannt')
   })
 
   it('normalizes annotators and distinguishes another annotation track', () => {

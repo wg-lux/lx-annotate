@@ -1,6 +1,10 @@
 <template>
   <div class="container-fluid py-4">
     <HubRecoveryReturnLink />
+    <div v-if="vocabulary.error" class="alert alert-danger" role="alert">
+      {{ vocabulary.error }}
+      <button type="button" class="btn btn-link" @click="vocabulary.load()">Erneut versuchen</button>
+    </div>
     <div class="card">
       <div class="card-header pb-0">
         <h4 class="mb-0">Anonymisierungsvalidierung und Annotationen</h4>
@@ -106,9 +110,7 @@
               v-model="noMoreNamesConfirmation"
               class="form-select"
             >
-              <option value="unknown">Nicht bewertet</option>
-              <option value="confirmed">Keine weiteren Namen vorhanden</option>
-              <option value="not_confirmed">Weitere Namen nicht ausgeschlossen</option>
+              <StudyVocabularyOptions :options="vocabulary.options('name_confirmation')" />
             </select>
             <small class="form-text text-muted">
               Diese Angabe ist optional und blockiert die Validierung nicht.
@@ -198,9 +200,8 @@
                     v-model="editedPatient.patientGenderName"
                     class="form-select"
                   >
-                    <option value="male">Männlich</option>
-                    <option value="female">Weiblich</option>
-                    <option value="unknown">Divers</option>
+                    <option value="">Keine Angabe</option>
+                    <StudyVocabularyOptions :options="vocabulary.options('gender')" />
                   </select>
                 </div>
                 <div class="mb-3">
@@ -291,18 +292,6 @@
                       {{ option.label }}
                     </option>
                   </select>
-                  <small
-                    v-if="isLoadingDocumentTypes"
-                    class="form-text text-muted"
-                  >
-                    Dokumenttypen werden geladen...
-                  </small>
-                  <small
-                    v-else-if="documentTypeLoadError"
-                    class="form-text text-danger"
-                  >
-                    {{ documentTypeLoadError }}
-                  </small>
                   <div
                     v-if="documentTypeTouched && !hasValidDocumentType"
                     class="invalid-feedback"
@@ -319,7 +308,13 @@
                     v-model="selectedPatientExaminationOption"
                     class="form-select"
                   >
-                    <option value="">Über Reporting-Fallauflösung bestimmen</option>
+                    <option
+                      v-for="link in vocabulary.options('examination_link')"
+                      :key="link.value"
+                      :value="link.value === 'auto' ? '' : link.value"
+                    >
+                      {{ link.label }}
+                    </option>
                     <option
                       v-for="option in patientExaminationOptions"
                       :key="option.id"
@@ -327,7 +322,6 @@
                     >
                       {{ option.label }}
                     </option>
-                    <option value="__manual__">Andere ID manuell eingeben</option>
                   </select>
                   <input
                     v-if="selectedPatientExaminationOption === '__manual__'"
@@ -398,14 +392,14 @@
                   <label class="form-label">Validierungs-Tags:</label>
                   <div class="d-flex flex-wrap gap-2 mb-2">
                     <button
-                      v-for="tag in presetValidationTags"
-                      :key="tag"
+                      v-for="tag in vocabulary.options('validation_tag')"
+                      :key="tag.value"
                       type="button"
                       class="btn btn-sm"
-                      :class="selectedTags.includes(tag) ? 'btn-primary' : 'btn-outline-primary'"
-                      @click="toggleValidationTag(tag)"
+                      :class="selectedTags.includes(tag.value) ? 'btn-primary' : 'btn-outline-primary'"
+                      @click="toggleValidationTag(tag.value)"
                     >
-                      {{ tag }}
+                      {{ tag.label }}
                     </button>
                   </div>
                   <div class="input-group mb-2">
@@ -433,7 +427,7 @@
                       :key="tag"
                       class="badge bg-secondary d-inline-flex align-items-center gap-1"
                     >
-                      {{ tag }}
+                      {{ vocabulary.label('validation_tag', tag) }}
                       <button
                         type="button"
                         class="btn-close btn-close-white btn-close-sm"
@@ -786,13 +780,7 @@
                   Bitte hier den Medientyp eingeben - Der mediaStore hat einen Fehler
                 </strong>
                 <select v-model="mediaInferral">
-                  <option
-                    v-for="mediaOption in mediaOptions"
-                    :key="mediaOption.value"
-                    :value="mediaOption.value"
-                  >
-                    {{ mediaOption.text }}
-                  </option>
+                  <StudyVocabularyOptions :options="vocabulary.options('media_type')" />
                 </select>
               </div>
 
@@ -893,6 +881,8 @@ import { DateConverter, DateValidator } from '@/utils/dateHelpers'
 import { useAuthenticatedVideoStream } from '@/composables/useAuthenticatedVideoStream'
 import { buildPdfStreamUrl, buildVideoHlsPlaylistUrl } from '@/utils/mediaUrls'
 import { useRoute } from 'vue-router'
+import StudyVocabularyOptions from '@/components/StudyVocabularyOptions.vue'
+import { useStudyVocabularyStore } from '@/stores/studyVocabularyStore'
 import { createRuntimeLogger } from '@/utils/runtimeLogger'
 
 import axiosInstance, { r } from '@/api/axiosInstance'
@@ -913,13 +903,12 @@ import {
   buildValidationReturnPath,
   validationFileQuery,
   formatPseudoPatient,
-  normalizeDocumentTypeOptions,
   normalizePatientExaminationOption,
   resolveCaseLinkageStatus,
-  type DocumentTypeOption,
   type PatientExaminationOption
 } from './anonymizationValidationPresentation'
 
+const vocabulary = useStudyVocabularyStore()
 const toast = useToastStore()
 const router = useRouter()
 const logger = createRuntimeLogger('anonymization-validation')
@@ -1012,11 +1001,6 @@ if (!Number.isFinite(fileId) || !scope) {
   sourceMediaScope.value = scope
 }
 
-const mediaOptions = [
-  { text: 'Video', value: 'video' },
-  { text: 'PDF', value: 'pdf' }
-] as const
-
 const mediaInferral = ref<'video' | 'pdf' | ''>('')
 
 const mediaUnknown = computed(() => !isPdf.value && !isVideo.value)
@@ -1081,8 +1065,6 @@ type ApiErrorPayload = {
   detail?: string
   error?: string
   errorCode?: string
-  allowedDocumentTypes?: unknown
-  allowed_document_types?: unknown
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -1101,9 +1083,7 @@ function parseApiErrorPayload(value: unknown): ApiErrorPayload | undefined {
         ? value.errorCode
         : typeof value.error_code === 'string'
           ? value.error_code
-          : undefined,
-    allowedDocumentTypes: value.allowedDocumentTypes,
-    allowed_document_types: value.allowed_document_types
+          : undefined
   }
 }
 
@@ -1160,15 +1140,12 @@ interface AnonymizationValidationPayload {
 const editedAnonymizedText = ref('')
 const examinationDate = ref('')
 const noMoreNamesConfirmation = ref<NoMoreNamesConfirmation>('unknown')
-const presetValidationTags = ['Nochmal Überprüfen', 'Ausgeschlossen']
 const selectedTags = ref<string[]>([])
 const customTagInput = ref('')
 const validationComment = ref('')
 const caseResolution = ref<CaseResolutionPayload | null>(null)
-const documentTypeOptions = ref<DocumentTypeOption[]>([])
+const documentTypeOptions = computed(() => vocabulary.options('document_type'))
 const selectedDocumentType = ref('')
-const isLoadingDocumentTypes = ref(false)
-const documentTypeLoadError = ref('')
 const documentTypeTouched = ref(false)
 const patientExaminationOptions = ref<PatientExaminationOption[]>([])
 const selectedPatientExaminationOption = ref('')
@@ -1354,8 +1331,18 @@ const hasValidPatientExaminationSelection = computed(
     selectedPatientExaminationIdForRouting.value !== null
 )
 
+const studyChoiceError = computed(() => {
+  if (!vocabulary.ready) return vocabulary.error || 'Auswahl wird geladen.'
+  const gender = editedPatient.value.patientGenderName
+  if (gender && !vocabulary.resolve('gender', gender)) return 'Bitte prüfen Sie das Geschlecht.'
+  if (!vocabulary.resolve('name_confirmation', noMoreNamesConfirmation.value)) return 'Bitte prüfen Sie die Namensbestätigung.'
+  if (selectedPatientExaminationOption.value === '__manual__' && !vocabulary.resolve('examination_link', '__manual__')) return 'Bitte wählen Sie einen gültigen Befund-Fall.'
+  if (sourceMediaScope.value && !vocabulary.resolve('media_type', sourceMediaScope.value)) return 'Medientyp für diese Studie nicht verfügbar.'
+  return ''
+})
+
 const canApprove = computed(
-  () => dataOk.value && hasValidDocumentType.value && hasValidPatientExaminationSelection.value
+  () => !studyChoiceError.value && dataOk.value && hasValidDocumentType.value && hasValidPatientExaminationSelection.value
 )
 
 /**
@@ -1373,6 +1360,7 @@ function invalidPatientFieldLabels(): string[] {
 }
 
 const approvalBlockReason = computed(() => {
+  if (studyChoiceError.value) return studyChoiceError.value
   const invalidFields = invalidPatientFieldLabels()
   if (invalidFields.length > 0) {
     return `Bitte korrigieren Sie: ${invalidFields.join(', ')}`
@@ -1698,46 +1686,6 @@ const downloadAnonymizedPdf = () => {
   logger.info('anonymized-pdf-download-opened')
 }
 
-function convertGender(gender: string | undefined) {
-  if (gender == undefined) {
-    return 'unknown'
-  }
-  if (['male', 'männlich', 'm'].includes(gender)) {
-    return 'male'
-  } else if (['female', 'weiblich', 'f', 'w'].includes(gender)) {
-    return 'female'
-  } else if (['other', 'divers', 'd'].includes(gender)) {
-    return 'unknown' // #TODO Change to diverse gender once supportec
-  }
-  return gender
-}
-
-async function fetchDocumentTypeOptions(): Promise<void> {
-  if (isLoadingDocumentTypes.value) {
-    return
-  }
-  isLoadingDocumentTypes.value = true
-  documentTypeLoadError.value = ''
-
-  try {
-    const response = await axiosInstance.get(r(endpoints.anonymization.documentTypesDropdown))
-    const options = normalizeDocumentTypeOptions(response.data)
-    documentTypeOptions.value = options
-    if (!options.some((option) => option.value === selectedDocumentType.value)) {
-      selectedDocumentType.value = ''
-    }
-  } catch (error: unknown) {
-    logger.error('document-types-load-failed', error)
-    documentTypeOptions.value = []
-    documentTypeLoadError.value = getErrorMessage(
-      error,
-      'Dokumenttypen konnten nicht geladen werden.'
-    )
-  } finally {
-    isLoadingDocumentTypes.value = false
-  }
-}
-
 function addOrReplacePatientExaminationOption(
   target: PatientExaminationOption[],
   option: PatientExaminationOption
@@ -1835,7 +1783,7 @@ function editablePatientFromItem(item: SensitiveMeta, normalizedExamDate: string
   return {
     patientFirstName: stringOrEmpty(item.patientFirstName),
     patientLastName: stringOrEmpty(item.patientLastName),
-    patientGenderName: stringOrEmpty(convertGender(item.patientGenderName)),
+    patientGenderName: stringOrEmpty(item.patientGenderName),
     patientDob: normalizeDateInputToGerman(item.patientDobDisplay || item.patientDob),
     casenumber: stringOrEmpty(item.casenumber),
     externalId: stringOrEmpty(item.externalId),
@@ -1943,9 +1891,20 @@ function loadCurrentItemData(item: SensitiveMeta): void {
 
   snapshotOriginalItemState()
   restore_validation_draft()
+  reconcileStudyChoices()
   validateAllDates()
   persistCurrentFileId()
 }
+
+function reconcileStudyChoices(): void {
+  if (!vocabulary.ready) return
+  selectedDocumentType.value = vocabulary.resolve('document_type', selectedDocumentType.value)
+  for (const patient of [editedPatient.value, original.value.patient]) {
+    patient.patientGenderName = vocabulary.resolve('gender', patient.patientGenderName) || patient.patientGenderName
+  }
+}
+
+watch(() => vocabulary.groups, reconcileStudyChoices)
 
 // Watch
 watch(
@@ -1972,9 +1931,6 @@ watch(isPdf, async (pdfMode) => {
     return
   }
 
-  if (documentTypeOptions.value.length === 0) {
-    await fetchDocumentTypeOptions()
-  }
   await fetchCaseResolution()
   await fetchPatientExaminationOptions()
 })
@@ -2386,7 +2342,7 @@ function buildApprovalValidationPayload(
   const payload: AnonymizationValidationPayload = {
     patient_first_name: editedPatient.value.patientFirstName,
     patient_last_name: editedPatient.value.patientLastName,
-    patient_gender: editedPatient.value.patientGenderName,
+    ...(editedPatient.value.patientGenderName ? { patient_gender: editedPatient.value.patientGenderName } : {}),
     patient_dob: approvalDate(dobISO.value),
     examination_date: approvalDate(examISO.value),
     casenumber: stringOrEmpty(editedPatient.value.casenumber),
@@ -2431,12 +2387,6 @@ function applyApprovalErrorDetails(error: unknown): void {
       text: 'Die anonymisierte PDF fehlt oder ist nicht lesbar bzw. inkonsistent. Bitte in der PDF-Korrektur speichern und prüfen, danach erneut bestätigen. Es wurde kein Bericht freigegeben.'
     })
     return
-  }
-  const allowedTypes = normalizeDocumentTypeOptions(
-    payload?.allowedDocumentTypes ?? payload?.allowed_document_types
-  )
-  if (allowedTypes.length > 0) {
-    documentTypeOptions.value = allowedTypes
   }
   const backendMessage = payload?.error
   toast.error({
@@ -2514,7 +2464,8 @@ const approveItem = async () => {
   try {
     logger.info('approval-started')
     const response = await axiosInstance.post(
-      r(endpoints.anonymization.validate(context.validationFileId)),
+      r(endpoints.anonymization.validate(context.validationFileId)) +
+        (vocabulary.cohortId === null ? '' : '?cohort_id=' + String(vocabulary.cohortId)),
       validationPayload
     )
     validation_drafts.clear(context.mediaKind, context.validationFileId)
@@ -2585,9 +2536,7 @@ const navigateToCorrection = async () => {
 }
 
 onMounted(async () => {
-  if (isPdf.value) {
-    await fetchDocumentTypeOptions()
-  }
+  void vocabulary.load()
 
   if (Number.isFinite(fileId) && scope) {
     mediaStore.setCurrentByKey(scope, fileId)

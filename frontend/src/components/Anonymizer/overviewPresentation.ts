@@ -24,35 +24,14 @@ export const getOverviewSummaryBucket = (file: FileItem): OverviewSummaryBucket 
   return file.anonymizationPhase
 }
 
-const documentTypeLabels: Record<string, string> = {
-  report: 'Befund',
-  report_draft: 'Befund-Entwurf',
-  report_final: 'Finaler Befund',
-  report_correction: 'Befund-Korrektur',
-  histology_draft: 'Histologie-Entwurf',
-  histology_final: 'Finale Histologie',
-  referral: 'Überweisung',
-  discharge: 'Entlassbrief'
-}
-
-const getDocumentTypeLabel = (documentType?: string | null) => {
-  if (!documentType) {
-    return ''
-  }
-  const normalized = documentType.trim()
-  if (!normalized) {
-    return ''
-  }
-  return documentTypeLabels[normalized] || `Dokumenttyp: ${normalized}`
-}
-
 export const getFileDisplayName = (file: FileItem): string =>
   media_file_name(file.filename, file.mediaType, file.id)
 
 export const getFilePatientContext = (
   file: FileItem,
   files: readonly FileItem[],
-  patient?: Patient
+  patient?: Patient,
+  documentLabel?: string
 ): string => {
   if (file.quarantined || file.importOnly) return ''
   const patient_id = file.pseudoPatientId
@@ -63,7 +42,7 @@ export const getFilePatientContext = (
     typeof file.pseudoExaminationId === 'number'
       ? `Untersuchung #${String(file.pseudoExaminationId)}`
       : 'Untersuchung noch nicht zugeordnet',
-    getDocumentTypeLabel(file.documentType)
+    documentLabel
   ]
   if (typeof patient_id === 'number') {
     const related = files.filter(

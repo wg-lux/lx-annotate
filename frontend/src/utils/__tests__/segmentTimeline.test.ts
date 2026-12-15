@@ -6,6 +6,7 @@ import {
   getFrameOffsetBoundary,
   getAdjacentFrameTimestamp,
   parseVideoFrameNeighborhood,
+  requireFrameOffset,
   requireSegmentTimestampRange
 } from '@/utils/segmentTimeline'
 
@@ -66,6 +67,85 @@ describe('segment timeline contract', () => {
     expect(() => requireSegmentTimestampRange(Number.NaN, 1)).toThrow(RangeError)
     expect(() => requireSegmentTimestampRange(1, 1)).toThrow(RangeError)
     expect(() => requireSegmentTimestampRange(1, 3, 2)).toThrow(RangeError)
+  })
+
+  it('preserves numeric validation at the WebAssembly boundary', () => {
+    expect(requireSegmentTimestampRange(0, 1)).toEqual({ startTime: 0, endTime: 1 })
+    expect(requireSegmentTimestampRange(0, 1, 1)).toEqual({ startTime: 0, endTime: 1 })
+    for (const duration of [0, -1, Number.NaN, Number.POSITIVE_INFINITY, null, '1']) {
+      expect(() => requireSegmentTimestampRange(0, 1, duration)).toThrow(
+        'Media duration must be finite and positive'
+      )
+    }
+    expect(() => requireSegmentTimestampRange('0', 1)).toThrow(
+      'Segment timestamps must be finite'
+    )
+    expect(() => requireFrameOffset('1')).toThrow('Frame offset must be a safe integer')
+
+    const last = { frameNumber: Number.MAX_SAFE_INTEGER, timestamp: 12.75 }
+    const neighborhood = { current: last, frames: [last] }
+    expect(getFrameOffsetBoundary(neighborhood, 0)).toBe(last)
+    expect(() => getFrameOffsetBoundary(neighborhood, 1)).toThrow(
+      'Destination frame number exceeds the safe integer range'
+    )
+  })
+
+  it('rejects invalid ordinals even when the offset would make their sum valid', () => {
+    const first = { frameNumber: 0, timestamp: 0.125 }
+    const neighborhood = { current: first, frames: [first] }
+    for (const [frameNumber, offset] of [
+      [-1, 1],
+      [Number.MAX_SAFE_INTEGER + 1, -1],
+      [0.5, 1]
+    ]) {
+      expect(() =>
+        getFrameOffsetBoundary({ ...neighborhood, current: { ...first, frameNumber } }, offset)
+      ).toThrow('Destination frame number exceeds the safe integer range')
+    }
+    expect(getFrameOffsetBoundary(neighborhood, -Number.MAX_SAFE_INTEGER)).toBeNull()
+  })
+
+  it('validates the final safe ordinal and rejects holes in the frame window', () => {
+    const last = { frameNumber: Number.MAX_SAFE_INTEGER, timestamp: 12.75 }
+    const neighborhood = {
+      videoId: VIDEO_ID,
+      requestedTimestamp: last.timestamp,
+      timelineVersion: 'pts_v1',
+      timestampMapping: 'ffprobe_pts',
+      previous: null,
+      current: last,
+      next: null,
+      frames: [last]
+    }
+    expect(parseVideoFrameNeighborhood(neighborhood)).toEqual(neighborhood)
+    const sparseFrames = Array<unknown>(2)
+    sparseFrames[1] = last
+    expect(() =>
+      parseVideoFrameNeighborhood({ ...neighborhood, frames: sparseFrames })
+    ).toThrow('Window 0 frame boundary is missing')
+  })
+
+  it('rejects duplicate or nonconsecutive ordinals and nonincreasing timestamps', () => {
+    const current = { frameNumber: 1, timestamp: CURRENT_FRAME_SECONDS }
+    for (const next of [
+      { frameNumber: 1, timestamp: NEXT_FRAME_SECONDS },
+      { frameNumber: 3, timestamp: NEXT_FRAME_SECONDS },
+      { frameNumber: 2, timestamp: CURRENT_FRAME_SECONDS },
+      { frameNumber: 2, timestamp: PREVIOUS_FRAME_SECONDS }
+    ]) {
+      expect(() =>
+        parseVideoFrameNeighborhood({
+          videoId: VIDEO_ID,
+          requestedTimestamp: REQUESTED_FRAME_SECONDS,
+          timelineVersion: 'pts_v1',
+          timestampMapping: 'ffprobe_pts',
+          previous: null,
+          current,
+          next,
+          frames: [current, next]
+        })
+      ).toThrow('Frame neighborhood window is inconsistent')
+    }
   })
 
   it('uses only validated backend PTS for adjacent-frame navigation', () => {

@@ -4,7 +4,7 @@ from __future__ import annotations
 import tempfile
 from pathlib import Path
 from types import SimpleNamespace
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
 import pytest
 from django.test import override_settings
@@ -301,27 +301,28 @@ def test_handler_process_report_delegates_to_shared_hub_ingest(monkeypatch, tmp_
     report_path.write_bytes(b"%PDF-1.4 delegated report")
 
     center = SimpleNamespace(center_key=handler.default_center_key)
-    upload_job = SimpleNamespace(is_complete=True, id="job-1")
+    upload_job = SimpleNamespace(
+        is_complete=True,
+        is_successful=True,
+        id="job-1",
+        refresh_from_db=lambda **kwargs: None,
+    )
 
     monkeypatch.setattr(handler, "_resolve_default_center", lambda: center)
-    monkeypatch.setattr(
-        file_watcher,
-        "process_watcher_file",
-        lambda **kwargs: (
-            kwargs["file_path"] == report_path
-            and kwargs["file_type"] == "report"
-            and kwargs["center"] is center
-            and kwargs["source_system"] == "watcher"
-            and upload_job
-        ),
-    )
+    ingest = Mock(return_value=upload_job)
+    monkeypatch.setattr(file_watcher, "process_watcher_file", ingest)
 
     try:
         handler._process_report(report_path)
+        ingest.assert_called_once_with(
+            file_path=report_path,
+            file_type="report",
+            center=center,
+            source_system="watcher",
+        )
         # Hub ingest owns source cleanup. A file now at this path could be a
         # new arrival and must not be deleted again by the watcher.
         assert report_path.exists()
-        assert str(report_path) in handler.processed_files
     finally:
         report_path.unlink(missing_ok=True)
 
@@ -344,10 +345,122 @@ def test_handler_process_report_defers_not_ready_source(monkeypatch):
     try:
         handler._process_report(report_path)
         assert report_path.exists()
-        assert str(report_path) not in handler.processed_files
         assert str(report_path) not in handler.in_flight_files
     finally:
         report_path.unlink(missing_ok=True)
+
+
+@pytest.mark.django_db
+@pytest.mark.parametrize("kind", ["report", "video", "pseudonymized"])
+@pytest.mark.parametrize(
+    ("status", "message"),
+    [
+        (UploadJob.Status.PROCESSING, "Watcher import handed off:"),
+        (UploadJob.Status.ANONYMIZED, "Watcher import completed:"),
+        (UploadJob.Status.ERROR, "Watcher import did not complete successfully:"),
+    ],
+)
+def test_handoff_observes_persisted_job_after_worker_transition(
+    monkeypatch, caplog, kind, status, message
+):
+    from endoreg_db.services.hub.upload_job_state_machine import (
+        mark_upload_job_completed,
+        mark_upload_job_error,
+        mark_upload_job_processing,
+    )
+
+    job = UploadJob.objects.create(content_type="text/plain")
+    stale = UploadJob.objects.get(pk=job.pk)
+    mark_upload_job_processing(job)
+    if status == UploadJob.Status.ANONYMIZED:
+        mark_upload_job_completed(job)
+    elif status == UploadJob.Status.ERROR:
+        mark_upload_job_error(job, "internal diagnostic")
+
+    handler = file_watcher.AutoProcessingHandler()
+    monkeypatch.setattr(handler, "_resolve_default_center", lambda: None)
+    monkeypatch.setattr(handler, "_check_video_storage_capacity", lambda path: True)
+    monkeypatch.setattr(file_watcher, "process_watcher_file", lambda **kwargs: stale)
+    monkeypatch.setattr(
+        file_watcher, "process_preanonymized_watcher_file", lambda **kwargs: stale
+    )
+    path = {
+        "video": file_watcher.INTAKE_VIDEO_DIR / "handoff.mp4",
+        "report": file_watcher.INTAKE_REPORT_DIR / "handoff.pdf",
+        "pseudonymized": file_watcher.INTAKE_PREANONYMIZED_DIR / "handoff.txt",
+    }[kind]
+    try:
+        with caplog.at_level("INFO", logger=file_watcher.__name__):
+            handler._process_file(str(path))
+        assert stale.status == status
+        assert job.status == UploadJob.objects.get(pk=job.pk).status == status
+        assert f"{message} job={job.id}" in caplog.text
+        assert "internal diagnostic" not in caplog.text
+        assert not handler.in_flight_files
+    finally:
+        handler.shutdown()
+
+
+@pytest.mark.parametrize("status", ["error", "lost", "cancelled"])
+def test_report_terminal_failure_is_not_logged_as_success(monkeypatch, caplog, status):
+    handler = file_watcher.AutoProcessingHandler()
+    path = file_watcher.INTAKE_REPORT_DIR / "patient-name.pdf"
+    job = SimpleNamespace(
+        id="failed-job",
+        status=status,
+        is_complete=True,
+        is_successful=False,
+        refresh_from_db=lambda **kwargs: None,
+    )
+    monkeypatch.setattr(handler, "_resolve_default_center", lambda: None)
+    monkeypatch.setattr(file_watcher, "process_watcher_file", lambda **kwargs: job)
+    with caplog.at_level("INFO", logger=file_watcher.__name__):
+        handler._process_report(path)
+    assert "did not complete successfully" in caplog.text
+    assert "Watcher import completed" not in caplog.text
+    assert path.name not in caplog.text
+    handler.shutdown()
+
+
+@pytest.mark.parametrize("kind", ["report", "video", "pseudonymized"])
+def test_watcher_import_errors_do_not_log_patient_paths(monkeypatch, caplog, kind):
+    handler = file_watcher.AutoProcessingHandler()
+    root = {
+        "report": file_watcher.INTAKE_REPORT_DIR,
+        "video": file_watcher.INTAKE_VIDEO_DIR,
+        "pseudonymized": file_watcher.INTAKE_PREANONYMIZED_DIR,
+    }[kind]
+    path = root / "patient-name.pdf"
+
+    def fail(**kwargs):
+        raise OSError(f"Cannot open clinical file {path}")
+
+    monkeypatch.setattr(handler, "_resolve_default_center", lambda: None)
+    monkeypatch.setattr(handler, "_check_video_storage_capacity", lambda _path: True)
+    monkeypatch.setattr(file_watcher, "process_watcher_file", fail)
+    monkeypatch.setattr(file_watcher, "process_preanonymized_watcher_file", fail)
+    with caplog.at_level("DEBUG", logger=file_watcher.__name__):
+        getattr(handler, f"_process_{kind}")(path)
+    assert "OSError" in caplog.text
+    assert path.name not in caplog.text
+    assert str(path) not in caplog.text
+    assert all(record.exc_info is None for record in caplog.records)
+    handler.shutdown()
+
+
+def test_video_storage_probe_error_defers_import(monkeypatch, caplog):
+    handler = file_watcher.AutoProcessingHandler()
+    path = file_watcher.INTAKE_VIDEO_DIR / "patient-name.mp4"
+
+    def fail(*args):
+        raise OSError(f"Cannot inspect {path}")
+
+    monkeypatch.setattr(file_watcher, "check_storage_capacity", fail)
+    with caplog.at_level("ERROR", logger=file_watcher.__name__):
+        assert handler._check_video_storage_capacity(path) is False
+    assert "deferring import" in caplog.text
+    assert path.name not in caplog.text
+    handler.shutdown()
 
 
 @pytest.mark.parametrize("complete", [False, True])
@@ -416,7 +529,6 @@ def test_not_ready_source_can_be_scanned_again(monkeypatch, tmp_path, kind):
     monkeypatch.setattr(file_watcher, "process_preanonymized_watcher_file", not_ready)
     handler._process_file(str(source))
     assert source.read_bytes() == b"partial input"
-    assert str(source) not in handler.processed_files
     assert handler.in_flight_files == set()
 
 
@@ -690,3 +802,76 @@ def test_overlapping_triggers_share_in_flight_slot(one_shot_service, monkeypatch
         release.set()
         handler.shutdown()
     assert handler.in_flight_files == set()
+
+
+@pytest.fixture
+def command_intake(tmp_path, monkeypatch, master_key):
+    for setting in (
+        "INTAKE_VIDEO_DIR",
+        "INTAKE_REPORT_DIR",
+        "INTAKE_PREANONYMIZED_DIR",
+    ):
+        root = tmp_path / setting
+        root.mkdir()
+        monkeypatch.setattr(file_watcher, setting, root)
+    # The test exercises storage, the executor and database, without loading OCR models.
+    monkeypatch.setattr(file_watcher, "_preload_processing_stack", lambda: None)
+    return Center.objects.create(name="command-replay-center")
+
+
+@pytest.mark.django_db(transaction=True)
+def test_command_replays_preanonymized_txt_with_guarded_report_state(command_intake):
+    from django.core.management import call_command
+    from endoreg_db.models import RawPdfFile
+    from endoreg_db.utils.hashs import get_file_hash
+
+    center = command_intake
+    content = b"Anonymisierter Befund."
+    first_id = None
+    for name in ("initial.txt", "renamed.txt"):
+        drop = file_watcher.INTAKE_PREANONYMIZED_DIR / name
+        drop.write_bytes(content)
+        source_hash = get_file_hash(drop)
+        with override_settings(LX_ANNOTATE_DEFAULT_CENTER=center.center_key):
+            call_command("run_filewatcher", "--process-existing-once")
+        job = UploadJob.objects.get(content_hash=source_hash)
+        assert job.is_successful
+        assert not drop.exists()
+        if first_id is None:
+            first_id = job.pk
+        assert job.pk == first_id
+        report = RawPdfFile.objects.get(pdf_hash=source_hash)
+        assert report.center_id == center.pk
+        state = report.state
+        assert state and state.anonymized and not state.anonymization_validated
+        assert state.processed_file_sha256 == get_file_hash(report.processed_file)
+
+
+@pytest.mark.django_db(transaction=True)
+@pytest.mark.parametrize("kind,suffix", [("report", ".pdf"), ("video", ".mp4")])
+def test_command_hands_off_renamed_raw_content_once(
+    command_intake, monkeypatch, kind, suffix
+):
+    from django.core.management import call_command
+
+    dispatches = []
+    monkeypatch.setattr(
+        "endoreg_db.tasks.process_upload_job",
+        SimpleNamespace(apply_async=lambda **kwargs: dispatches.append(kwargs["args"])),
+    )
+    root = (
+        file_watcher.INTAKE_REPORT_DIR
+        if kind == "report"
+        else file_watcher.INTAKE_VIDEO_DIR
+    )
+    for name in ("first", "renamed"):
+        drop = root / (name + suffix)
+        drop.write_bytes(
+            b"%PDF-1.4\n%%EOF" if kind == "report" else b"watcher video handoff"
+        )
+        with override_settings(LX_ANNOTATE_DEFAULT_CENTER=command_intake.center_key):
+            call_command("run_filewatcher", "--process-existing-once")
+        assert not drop.exists()
+    job = UploadJob.objects.get(source_center=command_intake)
+    assert job.status == UploadJob.Status.PROCESSING, job.error_detail
+    assert dispatches == [(str(job.pk),)]

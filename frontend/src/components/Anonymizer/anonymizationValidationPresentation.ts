@@ -4,11 +4,6 @@ import type { PatientExaminationOption } from '@/types/patientExamination'
 
 export type { PatientExaminationOption } from '@/types/patientExamination'
 
-export interface DocumentTypeOption {
-  value: string
-  label: string
-}
-
 export type CaseLinkageStatus = 'not_linked' | 'suggested' | 'linked' | 'deferred'
 
 const toPositiveInteger = (value: unknown): number | null => {
@@ -34,26 +29,6 @@ const patientExaminationLabel = (
   examinationName: string,
   dateStart: string
 ): string => [`#${String(examinationId)}`, examinationName, dateStart].filter(Boolean).join(' · ')
-
-export const normalizeDocumentTypeOptions = (raw: unknown): DocumentTypeOption[] => {
-  if (!Array.isArray(raw)) {
-    return []
-  }
-  return raw
-    .map((entry) => {
-      if (typeof entry === 'string') {
-        return { value: entry, label: entry }
-      }
-      if (!entry || typeof entry !== 'object') {
-        return null
-      }
-      const option = entry as Record<string, unknown>
-      return typeof option.value === 'string' && typeof option.label === 'string'
-        ? { value: option.value, label: option.label }
-        : null
-    })
-    .filter((entry): entry is DocumentTypeOption => entry !== null)
-}
 
 export const normalizePatientExaminationOption = (
   raw: unknown

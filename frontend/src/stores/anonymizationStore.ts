@@ -5,6 +5,8 @@ import axios, { type AxiosError } from 'axios'
 import { endpoints } from '@/types/api/endpoints'
 import { createRuntimeLogger } from '@/utils/runtimeLogger'
 import type { TranscodeOption, VideoTranscodeJob } from '@/api/anonymizationOperations'
+import type { WorkflowToken } from '@/api/mediaWorkflowTokens'
+import { isWorkflowToken } from '@/api/workflowValidation'
 
 const runtimeLogger = createRuntimeLogger('anonymization-store')
 
@@ -81,40 +83,9 @@ export interface HlsMaterializationOverview {
   updatedAt: string
 }
 
-// Wire tokens of endoreg_db AnonymizationState (resolved by the Rust state engine).
-const ANONYMIZATION_STATUSES = [
-  'not_started',
-  'extracting_frames',
-  'processing_anonymization',
-  'done_processing_anonymization',
-  'validated',
-  'failed',
-  'started',
-  'anonymized'
-] as const
-export type AnonymizationStatus = (typeof ANONYMIZATION_STATUSES)[number]
-
-// Lifecycle phase classified by the Rust state engine; never re-derive it from statuses here.
-const ANONYMIZATION_PHASES = [
-  'not_started',
-  'in_progress',
-  'awaiting_validation',
-  'validated',
-  'failed'
-] as const
-export type AnonymizationPhase = (typeof ANONYMIZATION_PHASES)[number]
-
-// AI prediction and frame annotation lifecycle (endoreg_db FrameAnnotationStatus,
-// derived by the Rust state engine). Videos only; null for reports and import rows.
-const AI_PREDICTION_STATUSES = [
-  'not_started',
-  'frames_unavailable',
-  'prediction_pending',
-  'prediction_ready',
-  'annotation_ready',
-  'annotation_complete'
-] as const
-export type AiPredictionStatus = (typeof AI_PREDICTION_STATUSES)[number]
+export type AnonymizationStatus = WorkflowToken<'anonymizationStatus'>
+export type AnonymizationPhase = WorkflowToken<'anonymizationPhase'>
+export type AiPredictionStatus = WorkflowToken<'aiPredictionStatus'>
 
 export interface FileItem {
   id: number
@@ -286,22 +257,10 @@ interface PdfReimportResponse {
   sensitive_meta_created?: boolean
 }
 
-function isAnonymizationStatus(value: unknown): value is AnonymizationStatus {
-  return typeof value === 'string' && (ANONYMIZATION_STATUSES as readonly string[]).includes(value)
-}
-
-function isAnonymizationPhase(value: unknown): value is AnonymizationPhase {
-  return typeof value === 'string' && (ANONYMIZATION_PHASES as readonly string[]).includes(value)
-}
-
-function isAiPredictionStatus(value: unknown): value is AiPredictionStatus {
-  return typeof value === 'string' && (AI_PREDICTION_STATUSES as readonly string[]).includes(value)
-}
-
 // Persisted videos always carry a server-derived prediction state; nothing else may.
 function hasValidAiPredictionStatus(row: Partial<Record<keyof FileItem, unknown>>): boolean {
   if (row.mediaType === 'video' && row.importOnly !== true) {
-    return isAiPredictionStatus(row.aiPredictionStatus)
+    return isWorkflowToken('aiPredictionStatus', row.aiPredictionStatus)
   }
   return row.aiPredictionStatus === null
 }
@@ -310,8 +269,8 @@ function hasValidAiPredictionStatus(row: Partial<Record<keyof FileItem, unknown>
 function assertOverviewRowsClassified(rows: FileItem[]): void {
   for (const row of rows as Array<Partial<Record<keyof FileItem, unknown>>>) {
     if (
-      !isAnonymizationStatus(row.anonymizationStatus) ||
-      !isAnonymizationPhase(row.anonymizationPhase) ||
+      !isWorkflowToken('anonymizationStatus', row.anonymizationStatus) ||
+      !isWorkflowToken('anonymizationPhase', row.anonymizationPhase) ||
       !hasValidAiPredictionStatus(row)
     ) {
       throw new Error('Übersicht enthält einen nicht klassifizierten Anonymisierungsstatus.')
@@ -725,8 +684,8 @@ export const useAnonymizationStore = defineStore('anonymization', {
         )
         if (
           !currentFile ||
-          !isAnonymizationStatus(data.anonymizationStatus) ||
-          !isAnonymizationPhase(data.anonymizationPhase)
+          !isWorkflowToken('anonymizationStatus', data.anonymizationStatus) ||
+          !isWorkflowToken('anonymizationPhase', data.anonymizationPhase)
         ) {
           return false
         }

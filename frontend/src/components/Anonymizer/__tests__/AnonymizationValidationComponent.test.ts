@@ -5,6 +5,7 @@ import { AxiosHeaders, type AxiosResponse } from 'axios'
 
 import { useAnonymizationValidationDraftStore } from '@/stores/anonymizationValidationDraftStore'
 import { useAuthKcStore } from '@/stores/auth_kc'
+import { useStudyVocabularyStore } from '@/stores/studyVocabularyStore'
 import AnonymizationValidationComponent from '../AnonymizationValidationComponent.vue'
 
 interface AnonymizationStoreFixture {
@@ -138,7 +139,6 @@ vi.mock('vue-router', () => ({
 vi.mock('@/types/api/endpoints', () => ({
   endpoints: {
     anonymization: {
-      documentTypesDropdown: 'anonymization/document-types/',
       validate: (fileId: number) => `anonymization/${String(fileId)}/validate/`
     },
     media: {
@@ -211,6 +211,17 @@ function requireAttribute(
 describe('AnonymizationValidationComponent', () => {
   beforeEach(() => {
     vi.clearAllMocks()
+    const option = (value: string, de = value, aliases: string[] = []) => ({
+      value, de, en: value, aliases, selectable: true
+    })
+    useStudyVocabularyStore().$patch({ groups: [
+      { group: 'gender', options: [option('female'), option('male'), option('other', 'Divers', ['d']), option('unknown', 'Unbekannt')] },
+      { group: 'media_type', options: [option('video'), option('pdf')] },
+      { group: 'name_confirmation', options: [option('unknown', 'Nicht bewertet'), option('confirmed', 'Keine weiteren Namen vorhanden'), option('not_confirmed', 'Weitere Namen nicht ausgeschlossen')] },
+      { group: 'examination_link', options: [option('auto'), option('__manual__')] },
+      { group: 'validation_tag', options: [option('Ausgeschlossen')] },
+      { group: 'document_type', options: [option('report_final', 'Finaler Befund'), option('histology_draft', 'Histologie-Entwurf')] }
+    ] })
     hoisted.useAuthenticatedVideoStream.mockImplementation(() => ({
       playbackMode: ref('idle'),
       playbackSourceUrl: ref(''),
@@ -246,9 +257,6 @@ describe('AnonymizationValidationComponent', () => {
     }
 
     hoisted.axiosGet.mockImplementation((url: string) => {
-      if (url === 'anonymization/document-types/') {
-        return resolvedApiResponse([{ value: 'report_final', label: 'report_final' }])
-      }
       if (url === 'media/pdfs/5/case-resolution/') {
         return resolvedApiResponse({})
       }
@@ -503,6 +511,26 @@ describe('AnonymizationValidationComponent', () => {
     expect(hoisted.axiosPost).toHaveBeenCalledWith(
       'anonymization/5/validate/',
       expect.objectContaining({ examination_date: '' })
+    )
+    wrapper.unmount()
+  })
+
+  it('renders German labels and submits only configured identifiers after switching PDFs', async () => {
+    const wrapper = mountComponent()
+    await flushPromises()
+    requireAnonymizationStore().current = buildPdfItem({ documentType: 'referral', patientGenderName: 'D' })
+    await flushPromises()
+    const document = field(wrapper, 'Dokumenttyp:')
+    expect((document.element as HTMLSelectElement).selectedIndex).toBe(0)
+    expect(document.text()).toContain('Histologie-Entwurf')
+    expect(wrapper.find('button.btn.btn-success').attributes('disabled')).toBeDefined()
+    await document.setValue('histology_draft')
+    hoisted.axiosPost.mockResolvedValue(apiResponse({}))
+    await wrapper.find('button.btn.btn-success').trigger('click')
+    await flushPromises()
+    expect(hoisted.axiosPost).toHaveBeenCalledWith(
+      'anonymization/5/validate/',
+      expect.objectContaining({ patient_gender: 'other', document_type: 'histology_draft' })
     )
     wrapper.unmount()
   })

@@ -16,8 +16,52 @@ const catalog: AnnotationLabelCatalog = {
 describe('optional study label selector', () => {
   beforeEach(() => {
     vi.resetAllMocks()
+    localStorage.clear()
     mocks.catalog.mockResolvedValue(catalog)
     mocks.studies.mockResolvedValue([{ id: 7, name: 'Study' }])
+  })
+
+  it('restores the requested catalog and scope on return, scoped to the signed-in user', async () => {
+    const studyCatalog = {
+      ...catalog,
+      studyCohortId: 7,
+      scopes: [{ name: 'expert', displayName: 'Expert', labels: [] }]
+    }
+    mocks.catalog.mockResolvedValue(studyCatalog)
+    const props = { catalog: null, scope: '', rememberFor: 'user-one' }
+    const first = mount(AnnotationLabelSelector, { props })
+    await flushPromises()
+    await first.get('[data-test="label-study"]').setValue('7')
+    await flushPromises()
+    await first.setProps({ catalog: studyCatalog })
+    await first.get('[data-test="label-scope"]').setValue('expert')
+    first.unmount()
+
+    const second = mount(AnnotationLabelSelector, { props })
+    await flushPromises()
+    expect(mocks.catalog).toHaveBeenLastCalledWith(7)
+    expect(second.emitted('catalog')).toEqual([[studyCatalog]])
+    expect(second.emitted('update:scope')).toEqual([['expert']])
+    expect(second.emitted('context-blocked')).toEqual([[true], [false]])
+
+    await second.setProps({ rememberFor: 'user-two' })
+    await flushPromises()
+    expect(second.emitted('catalog')?.at(-1)).toEqual([null])
+    expect(mocks.catalog).toHaveBeenCalledTimes(2)
+  })
+
+  it('keeps edits blocked when restoring the saved catalog fails until the study is cleared', async () => {
+    localStorage.setItem('videoAnnotationLabels.v1.user-one', JSON.stringify({ studyId: 7, scope: '' }))
+    mocks.catalog.mockRejectedValue(new Error('Forbidden'))
+    const wrapper = mount(AnnotationLabelSelector, {
+      props: { catalog: null, scope: '', rememberFor: 'user-one' }
+    })
+    await flushPromises()
+    expect(wrapper.emitted('context-blocked')).toEqual([[true]])
+    expect(wrapper.get('[role="alert"]').text()).toContain('Gespeicherte Studienlabels')
+    await wrapper.get('[data-test="label-study"]').setValue('')
+    expect(wrapper.emitted('context-blocked')).toEqual([[true], [false]])
+    expect(localStorage.getItem('videoAnnotationLabels.v1.user-one')).toBeNull()
   })
 
   it('keeps unscoped annotation independent from catalog requests when the study list fails', async () => {

@@ -7,13 +7,19 @@
       <label
         >Studie (optional)
         <select
-          :value="catalog?.studyCohortId ?? ''"
+          :value="selectedStudyId ?? ''"
           class="form-select"
           :disabled="disabled"
           data-test="label-study"
           @change="changeStudy"
         >
           <option value="">Ohne Studie – alle Labels</option>
+          <option
+            v-if="selectedStudyId !== null && !studies.some((study) => study.id === selectedStudyId)"
+            :value="selectedStudyId"
+          >
+            Ausgewählte Studie
+          </option>
           <option
             v-for="study in studies"
             :key="study.id"
@@ -76,7 +82,7 @@
 </template>
 
 <script setup lang="ts">
-import { onMounted, onUnmounted, ref } from 'vue'
+import { computed, onUnmounted, ref, watch } from 'vue'
 import { fetchAnnotationLabelCatalog, type AnnotationLabelCatalog } from '@/api/annotationLabelsApi'
 import { fetchStudyCohorts, type SavedStudyCohort } from '@/api/studyCohortApi'
 
@@ -86,36 +92,98 @@ const props = defineProps<{
   disabled?: boolean
   beforeChange?: () => boolean
   beforeScopeChange?: () => boolean
+  rememberFor?: string
 }>()
 const emit = defineEmits<{
   catalog: [value: AnnotationLabelCatalog | null]
   'update:scope': [value: string]
+  'context-blocked': [value: boolean]
 }>()
 const studies = ref<SavedStudyCohort[]>([])
 const loading = ref(false)
 const error = ref('')
+type LabelPreference = { studyId: number; scope: string }
+const preferredContext = ref<LabelPreference | null>(null)
+const preferenceKey = computed(() =>
+  props.rememberFor ? `videoAnnotationLabels.v1.${props.rememberFor}` : ''
+)
+const selectedStudyId = computed(
+  () => preferredContext.value?.studyId ?? props.catalog?.studyCohortId ?? null
+)
 let generation = 0
+
+function readPreference(key: string): LabelPreference | null {
+  try {
+    const value = JSON.parse(localStorage.getItem(key) ?? 'null') as Partial<LabelPreference> | null
+    if (value && typeof value.studyId === 'number' && Number.isSafeInteger(value.studyId) &&
+        value.studyId > 0 && typeof value.scope === 'string') {
+      return { studyId: value.studyId, scope: value.scope }
+    }
+  } catch {
+    // Browser storage is optional.
+  }
+  return null
+}
+
+function savePreference(studyId: number | null, scope = ''): void {
+  const key = preferenceKey.value
+  if (!key) return
+  try {
+    if (studyId === null) localStorage.removeItem(key)
+    else localStorage.setItem(key, JSON.stringify({ studyId, scope }))
+  } catch {
+    // The current selection is still available in the view.
+  }
+}
+
+function clearRestoration(): void {
+  if (!preferredContext.value) return
+  preferredContext.value = null
+  emit('context-blocked', false)
+}
+
+function applyLoadedCatalog(catalog: AnnotationLabelCatalog): void {
+  const studyId = catalog.studyCohortId
+  emit('catalog', catalog)
+  if (preferenceKey.value) {
+    const pending = preferredContext.value
+    const requestedScope = pending?.studyId === studyId
+      ? pending.scope
+      : props.catalog?.studyCohortId === studyId ? props.scope : ''
+    const scope = catalog.scopes.some((item) => item.name === requestedScope) ? requestedScope : ''
+    emit('update:scope', scope)
+    savePreference(studyId, scope)
+  }
+  clearRestoration()
+}
 
 async function load(studyId: number | null, refreshStudies: boolean): Promise<void> {
   const request = ++generation
   loading.value = true
   error.value = ''
   const catalogRequest = fetchAnnotationLabelCatalog(studyId)
-  const studiesRequest = refreshStudies ? fetchStudyCohorts() : Promise.resolve(studies.value)
+  const studiesRequest = refreshStudies ? fetchStudyCohorts() : Promise.resolve(null)
   const [catalogResult, studiesResult] = await Promise.allSettled([catalogRequest, studiesRequest])
   if (request !== generation) return
-  if (catalogResult.status === 'fulfilled') emit('catalog', catalogResult.value)
-  else error.value = 'Labels konnten nicht geladen werden. Die bisherige Auswahl bleibt aktiv.'
-  if (studiesResult.status === 'fulfilled') studies.value = studiesResult.value
-  else
+  if (catalogResult.status === 'fulfilled' && catalogResult.value.studyCohortId === studyId) {
+    applyLoadedCatalog(catalogResult.value)
+  } else {
+    error.value = preferredContext.value
+      ? 'Gespeicherte Studienlabels konnten nicht geladen werden. Bitte erneut laden oder die Studie wechseln bzw. abwählen.'
+      : 'Labels konnten nicht geladen werden. Die bisherige Auswahl bleibt aktiv.'
+  }
+  if (studiesResult.status === 'fulfilled') {
+    if (studiesResult.value) studies.value = studiesResult.value
+  } else {
     error.value +=
       ' Die Studienauswahl konnte nicht geladen werden; Annotation ohne Studie bleibt möglich.'
+  }
   loading.value = false
 }
 function changeStudy(event: Event): void {
   const select = event.target as HTMLSelectElement
   const id = select.value ? Number(select.value) : null
-  select.value = props.catalog?.studyCohortId == null ? '' : String(props.catalog.studyCohortId)
+  select.value = selectedStudyId.value === null ? '' : String(selectedStudyId.value)
   if (props.beforeChange && !props.beforeChange()) return
   if (id === null) {
     generation += 1
@@ -123,6 +191,8 @@ function changeStudy(event: Event): void {
     error.value = ''
     emit('catalog', null)
     emit('update:scope', '')
+    savePreference(null)
+    clearRestoration()
     return
   }
   void load(id, false)
@@ -134,10 +204,11 @@ function changeScope(event: Event): void {
     return
   }
   emit('update:scope', select.value)
+  savePreference(props.catalog?.studyCohortId ?? null, select.value)
 }
 function reload(): void {
   if (props.beforeChange && !props.beforeChange()) return
-  void load(props.catalog?.studyCohortId ?? null, true)
+  void load(selectedStudyId.value, true)
 }
 async function loadStudies(): Promise<void> {
   const request = generation
@@ -145,10 +216,32 @@ async function loadStudies(): Promise<void> {
     const available = await fetchStudyCohorts()
     if (request === generation) studies.value = available
   } catch {
-    if (request === generation) error.value = 'Die Studienauswahl konnte nicht geladen werden; Annotation ohne Studie bleibt möglich.'
+    if (request === generation && !error.value) {
+      error.value = 'Die Studienauswahl konnte nicht geladen werden; Annotation ohne Studie bleibt möglich.'
+    }
   }
 }
-onMounted(() => { void loadStudies() })
+watch(preferenceKey, (key, previousKey) => {
+  generation += 1
+  loading.value = false
+  error.value = ''
+  studies.value = []
+  if (previousKey) {
+    emit('catalog', null)
+    emit('update:scope', '')
+  }
+  clearRestoration()
+  preferredContext.value = key ? readPreference(key) : null
+  if (preferredContext.value) {
+    emit('context-blocked', true)
+    if (!props.beforeChange || props.beforeChange()) {
+      void load(preferredContext.value.studyId, true)
+      return
+    }
+    error.value = 'Die gespeicherten Studienlabels warten auf Bestätigung. Bitte erneut laden oder die Studie abwählen.'
+  }
+  void loadStudies()
+}, { immediate: true })
 onUnmounted(() => {
   generation += 1
 })

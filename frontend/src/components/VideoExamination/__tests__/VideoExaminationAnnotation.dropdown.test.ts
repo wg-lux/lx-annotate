@@ -1,5 +1,6 @@
 import { flushPromises, mount } from '@vue/test-utils'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { useStudyVocabularyStore } from '@/stores/studyVocabularyStore'
 import { createPinia, setActivePinia } from 'pinia'
 import { AxiosHeaders, type AxiosResponse } from 'axios'
 
@@ -147,7 +148,7 @@ function createGetImplementation(factories: DropdownFixtureFactories) {
     const staticPatterns = [
       {
         matches: url.includes('/sensitive-metadata/'),
-        data: { patient_dob: null, patient_gender_name: null }
+        data: { patient_dob: null, patient_gender_name: 'd' }
       },
       { matches: url.includes('/examinations/'), data: [] },
       { matches: url.includes('/details/'), data: { duration: 90 } },
@@ -324,6 +325,26 @@ describe('VideoExaminationAnnotation dropdown status display', () => {
     wrapper.unmount()
   })
 
+  it('opens report frame proposals for the reviewed video and its linked examination', async () => {
+    routerMocks.query = { video: '10' }
+    const wrapper = mountComponent()
+    await flushPromises()
+    const button = requireDefined(
+      findButtonByText(wrapper, 'Videobilder für den Bericht auswählen'),
+      'Reviewed video reporting button'
+    )
+    apiMocks.get.mockResolvedValueOnce(apiResponse({ linkedPatientExaminationId: 314 }))
+    await button.trigger('click')
+    await flushPromises()
+
+    expect(apiMocks.get).toHaveBeenCalledWith('media/videos/10/case-resolution/')
+    expect(routerMocks.push).toHaveBeenLastCalledWith({
+      path: '/reporting/314/frame-selector',
+      query: { video: '10' }
+    })
+    wrapper.unmount()
+  })
+
   const findButtonByText = (wrapper: ReturnType<typeof mount>, text: string) =>
     wrapper.findAll('button').find((button) => button.text().includes(text))
 
@@ -393,6 +414,12 @@ describe('VideoExaminationAnnotation dropdown status display', () => {
     localStorage.clear()
     routerMocks.query = {}
     setActivePinia(createPinia())
+    useStudyVocabularyStore().$patch({
+      groups: [{
+        group: 'gender',
+        options: [{ value: 'other', de: 'Divers', en: 'Other', selectable: true, aliases: ['d'] }]
+      }]
+    })
     mediaVideosFactory = baseMediaVideos
     fpsNormalizationStateFactory = () => ({ status: 'ready', fps: 25, maxFps: 50 })
     videoLabelsFactory = () => []
@@ -521,6 +548,7 @@ describe('VideoExaminationAnnotation dropdown status display', () => {
     const wrapper = mountComponent()
     await flushPromises()
     await openVideoDropdown(wrapper)
+    expect(wrapper.text()).toContain('Geschlecht: Divers')
     const store = useAnonymizationStore()
     store.overview = [
       { ...store.overview[0], mediaType: 'pdf', anonymizationStatus: 'validated' },

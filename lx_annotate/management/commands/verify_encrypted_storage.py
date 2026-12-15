@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 from argparse import ArgumentParser
-from pathlib import Path
 from uuid import uuid4
 
 from django.core.files.base import ContentFile
@@ -59,8 +58,8 @@ class Command(BaseCommand):
                     "the original probe payload."
                 )
 
-            raw_path = Path(storage.path(saved_name))
-            raw_bytes = raw_path.read_bytes()
+            with storage.open_encrypted(saved_name) as ciphertext:
+                raw_bytes = ciphertext.read()
             if plaintext in raw_bytes:
                 raise CommandError(
                     "Encryption verification failed: plaintext probe payload was "
@@ -71,12 +70,13 @@ class Command(BaseCommand):
                     "Encryption verification failed: on-disk file did not start "
                     "with the expected encrypted-file header."
                 )
-
-            self.stdout.write(
-                self.style.SUCCESS(
-                    f"Encrypted storage verified for {saved_name} at {raw_path}"
-                )
-            )
         finally:
             if cleanup:
                 storage.delete(saved_name)
+                if storage.exists(saved_name):
+                    raise CommandError("Encrypted storage probe cleanup failed.")
+
+        message = "Encrypted storage verified"
+        if not cleanup:
+            message += f" (retained probe: {saved_name})"
+        self.stdout.write(self.style.SUCCESS(message))

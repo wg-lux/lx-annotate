@@ -3,8 +3,10 @@
     <HubRecoveryReturnLink />
     <AnnotationLabelSelector
       v-model:scope="labelScope" :catalog="labelCatalog"
+      :remember-for="authStore.user?.sub ?? authStore.user?.username"
       :disabled="videoStore.isSavingSegments || videoStore.isDraftSaving || validationRequestVideoId !== null"
       :before-change="confirmLabelContextChange" @catalog="applyLabelCatalog"
+      @context-blocked="labelContextBlocked = $event"
     />
     <VideoFeedbackAlert
       v-if="errorMessage"
@@ -487,6 +489,9 @@
                   <Timeline
                     :height="timelinePanelHeight"
                     :video="{ duration: duration || 1 }"
+                    :video-end="
+                      videoStore.currentVideo?.id === selectedVideoId ? videoStore.duration : undefined
+                    "
                     :segments="timelineSegmentsForSelectedVideo"
                     :labels="timelineLabels"
                     :current-time="currentTime"
@@ -504,6 +509,31 @@
                     @segment-create="handleCreateSegment"
                     @segment-delete="handleSegmentDelete"
                     @time-selection="handleTimeSelection"
+                  />
+                  <div class="form-check form-switch mt-2 mb-0">
+                    <input
+                      id="electrical-lane-toggle"
+                      v-model="showElectricalLane"
+                      class="form-check-input"
+                      type="checkbox"
+                      data-test="electrical-lane-toggle"
+                    />
+                    <label class="form-check-label" for="electrical-lane-toggle">
+                      Elektrische Messdaten (HF-Chirurgie) anzeigen
+                    </label>
+                  </div>
+                  <ElectricalActivationLane
+                    v-if="showElectricalLane && selectedVideoId !== null"
+                    :video-id="selectedVideoId"
+                    :current-time="currentTime"
+                    @seek="seekToTime"
+                  />
+                  <ElectricalMeasurementLane
+                    v-if="showElectricalLane && selectedVideoId !== null"
+                    :video-id="selectedVideoId"
+                    :duration="duration"
+                    :current-time="currentTime"
+                    @seek="seekToTime"
                   />
                   <small class="text-muted">
                     W halten + 1–0: Sprungmarke speichern/ersetzen. 1–0 drücken oder Zahl in der
@@ -912,9 +942,22 @@
                 class="btn btn-primary"
                 type="button"
                 :disabled="openingReporting"
-                @click="openReporting"
+                @click="openReporting()"
               >
                 Zur Dokumentation wechseln
+              </button>
+              <button
+                v-if="
+                  selectedVideoId !== null &&
+                  getVideoAnonymizationStatus(selectedVideoId) === 'validated' &&
+                  isAnnotationFinished(selectedVideoId)
+                "
+                class="btn btn-outline-primary ms-2"
+                type="button"
+                :disabled="openingReporting"
+                @click="openReporting('evidence')"
+              >
+                Videobilder für den Bericht auswählen
               </button>
             </div>
           </div>
@@ -962,7 +1005,11 @@
 <script setup lang="ts">
 import HubRecoveryReturnLink from '@/components/Export/HubRecoveryReturnLink.vue'
 import VideoProvenanceRepairPanel from './VideoProvenanceRepairPanel.vue'
+import ElectricalMeasurementLane from './ElectricalMeasurementLane.vue'
+import ElectricalActivationLane from './ElectricalActivationLane.vue'
+import { loadElectricalLaneEnabled, saveElectricalLaneEnabled } from './electricalLane'
 import { ref, computed, onMounted, onUnmounted, watch, nextTick } from 'vue'
+import { useStudyVocabularyStore } from '@/stores/studyVocabularyStore'
 import {
   useVideoStore,
   type PredictionModelMeta,
@@ -1011,7 +1058,7 @@ import {
   getVideoDropdownItemClass as getDropdownItemClass,
   getVideoDropdownStatusBadgeClass as getDropdownStatusBadgeClass,
   getVideoDropdownStatusText as getDropdownStatusText,
-  normalizeGenderLabel,
+
   normalizeValidatedAnnotators,
   resolveVideoDropdownStatus,
   type VideoDropdownFilter,
@@ -1159,6 +1206,7 @@ const rejectedUnknown = (error: unknown): Promise<never> =>
 // Store setup
 const videoStore = useVideoStore()
 const { catalog: labelCatalog, scope: labelScope, studyCohortId, presentLabels, applyCatalog } = useAnnotationLabels()
+const labelContextBlocked = ref(false)
 const getTranslationForLabel = (name: string): string => videoStore.getTranslationForLabel(name)
 function confirmLabelContextChange(): boolean {
   return !videoStore.draftSegment || window.confirm('Label-Auswahl ändern? Eine nicht mehr zulässige Markierung wird verworfen; gespeicherte Segmente bleiben erhalten.')
@@ -1214,7 +1262,32 @@ function getVideoOverviewItem(videoId: number) {
 }
 
 const openingReporting = ref(false)
-async function openReporting(): Promise<void> {
+function reportingHandoffTarget(
+  videoId: number,
+  examinationId: number | null | undefined,
+  destination: 'case' | 'evidence'
+) {
+  const query = {
+    fileId: String(videoId),
+    mediaType: 'video',
+    returnTo: `/video-untersuchung?video=${String(videoId)}`
+  }
+  if (typeof examinationId !== 'number' || !Number.isSafeInteger(examinationId) || examinationId <= 0) {
+    return { path: '/reporting/case-resolution', query }
+  }
+  if (destination === 'evidence') {
+    return {
+      path: `/reporting/${String(examinationId)}/frame-selector`,
+      query: { video: String(videoId) }
+    }
+  }
+  return {
+    path: '/reporting/case-setup',
+    query: { ...query, patient_examination_id: String(examinationId) }
+  }
+}
+
+async function openReporting(destination: 'case' | 'evidence' = 'case'): Promise<void> {
   const videoId = selectedVideoId.value
   if (videoId === null) {
     await router.push('/reporting/case-setup')
@@ -1229,17 +1302,7 @@ async function openReporting(): Promise<void> {
     if (selectedVideoId.value !== videoId) return
     const examinationId =
       data.linkedPatientExaminationId ?? data.pseudoExamination?.linkedPatientExaminationId
-    const linked =
-      typeof examinationId === 'number' && Number.isSafeInteger(examinationId) && examinationId > 0
-    await router.push({
-      path: linked ? '/reporting/case-setup' : '/reporting/case-resolution',
-      query: {
-        fileId: String(videoId),
-        mediaType: 'video',
-        returnTo: `/video-untersuchung?video=${String(videoId)}`,
-        ...(linked ? { patient_examination_id: String(examinationId) } : {})
-      }
-    })
+    await router.push(reportingHandoffTarget(videoId, examinationId, destination))
   } catch (error) {
     showErrorMessage(
       `Die Fallzuordnung konnte nicht geladen werden: ${getRequestErrorMessage(error)}`
@@ -1318,6 +1381,9 @@ function isSegmentCleanupFailed(videoId: number): boolean {
 // Reactive data
 const selectedVideoId = ref<number | null>(initialVideoId)
 const currentTime = ref<number>(0)
+const PLAYBACK_UI_UPDATE_INTERVAL_MS = 100
+let playbackUiUpdateTimer: ReturnType<typeof setTimeout> | null = null
+let pendingPlaybackTime: number | null = null
 const duration = ref<number>(0)
 const isPlaying = ref<boolean>(false) // ✅ NEW: Track video playing state
 const examinationMarkers = ref<ExaminationMarker[]>([])
@@ -1409,8 +1475,49 @@ const videoDropdownRef = ref<HTMLElement | null>(null)
 const isVideoDropdownOpen = ref<boolean>(false)
 const videoDropdownSearch = ref<string>('')
 const videoDropdownFilter = ref<VideoDropdownFilter>('all')
+const vocabulary = useStudyVocabularyStore()
 const videoSensitiveMetaMap = ref<Record<number, VideoSensitiveMeta>>({})
 // Video Dropdown Watcher
+
+const cancelPlaybackUiUpdate = (): void => {
+  if (playbackUiUpdateTimer !== null) {
+    clearTimeout(playbackUiUpdateTimer)
+    playbackUiUpdateTimer = null
+  }
+  pendingPlaybackTime = null
+}
+
+const readPlaybackTime = (): number | null => {
+  const time = videoRef.value?.currentTime
+  return time !== undefined && Number.isFinite(time) && time >= 0 ? time : null
+}
+
+const flushPlaybackUiUpdate = (): void => {
+  if (playbackUiUpdateTimer !== null) {
+    clearTimeout(playbackUiUpdateTimer)
+    playbackUiUpdateTimer = null
+  }
+  const time = pendingPlaybackTime ?? readPlaybackTime()
+  pendingPlaybackTime = null
+  if (time !== null) {
+    currentTime.value = time
+  }
+}
+
+const schedulePlaybackUiUpdate = (): void => {
+  const time = readPlaybackTime()
+  if (time === null) {
+    return
+  }
+  pendingPlaybackTime = time
+  if (playbackUiUpdateTimer !== null) {
+    return
+  }
+  playbackUiUpdateTimer = setTimeout(() => {
+    playbackUiUpdateTimer = null
+    flushPlaybackUiUpdate()
+  }, PLAYBACK_UI_UPDATE_INTERVAL_MS)
+}
 
 const selectedSegmentAiDatasetId = computed({
   get: () => videoStore.segmentAiDatasetId ?? '',
@@ -1462,6 +1569,7 @@ function isCurrentSelectedVideoLoad(videoId: number, loadSerial: number): boolea
 async function loadSelectedVideo(videoId: number | null = selectedVideoId.value): Promise<void> {
   const loadSerial = ++selectedVideoLoadSerial
   clearFpsNormalizationPolling()
+  cancelPlaybackUiUpdate()
 
   if (videoId == null) {
     clearSelectedVideoContext()
@@ -1680,7 +1788,7 @@ const handleDocumentClick = (event: MouseEvent): void => {
 const getVideoPatientGender = (videoId: number): string => {
   const meta =
     videoId in videoSensitiveMetaMap.value ? videoSensitiveMetaMap.value[videoId] : undefined
-  return normalizeGenderLabel(meta?.patient_gender_name)
+  return vocabulary.label('gender', meta?.patient_gender_name) || 'Keine Angabe'
 }
 
 const getVideoPatientAgeLabel = (videoId: number): string => {
@@ -1870,6 +1978,12 @@ const baseAnnotatorPrincipal = computed(() =>
   getAnnotatorPrincipalFromAuthUser(authStore.user as Record<string, unknown> | null)
 )
 
+// Optional electrosurgical lane: off by default, remembered per browser.
+const showElectricalLane = ref(loadElectricalLaneEnabled())
+watch(showElectricalLane, (enabled) => {
+  saveElectricalLaneEnabled(enabled)
+})
+
 const jumpmarks = ref<Array<{ number: string; time: number }>>([])
 const jumpmarkError = ref('')
 let jumpmarkKeyHeld = false
@@ -1982,7 +2096,7 @@ const hasSegmentEditOverride = computed(
   () => isSegmentEditingUnlocked.value || isAnnotatorOverrideActive.value
 )
 const canMutateSelectedSegments = computed(() => {
-  if (selectedVideoId.value === null) {
+  if (selectedVideoId.value === null || labelContextBlocked.value) {
     return false
   }
   if (!canViewProcessedVideo(selectedVideoId.value)) {
@@ -2234,6 +2348,7 @@ async function retryVideoDropdownLoad(): Promise<void> {
 }
 
 onMounted(async () => {
+  void vocabulary.load()
   document.addEventListener('keydown', handleKeyDown)
   document.addEventListener('keyup', handleKeyUp)
   window.addEventListener('blur', resetJumpmarkKey)
@@ -2269,6 +2384,7 @@ onUnmounted(() => {
   stopTimelineResize()
   selectedVideoLoadSerial += 1
   clearFpsNormalizationPolling()
+  cancelPlaybackUiUpdate()
   stopSegmentValidationPolling()
   document.removeEventListener('keydown', handleKeyDown)
   document.removeEventListener('keyup', handleKeyUp)
@@ -2474,16 +2590,16 @@ const onVideoPlay = (): void => {
 
 const onVideoPause = (): void => {
   isPlaying.value = false
+  flushPlaybackUiUpdate()
 }
 
 const onVideoEnded = (): void => {
   isPlaying.value = false
+  flushPlaybackUiUpdate()
 }
 
 const handleTimeUpdate = (): void => {
-  if (videoRef.value) {
-    currentTime.value = videoRef.value.currentTime
-  }
+  schedulePlaybackUiUpdate()
 }
 
 // TS2322-safe event handlers like VideoClassificationComponent
@@ -2683,6 +2799,7 @@ const handleSegmentDelete = async (...args: unknown[]): Promise<void> => {
 
 const seekToTime = (time: number): void => {
   if (videoRef.value && time >= 0 && time <= duration.value) {
+    cancelPlaybackUiUpdate()
     videoRef.value.currentTime = time
     currentTime.value = time
   }
@@ -2942,6 +3059,7 @@ const startLabelMarking = (): void => {
     videoStore.setCurrentVideo(selectedVideoId.value)
   }
 
+  flushPlaybackUiUpdate()
   labelMarkingStart.value = currentTime.value
 
   // FIX: Use startDraft statt startDraftSegment
@@ -2958,6 +3076,7 @@ const finishLabelMarking = async (): Promise<void> => {
     return
   }
 
+  flushPlaybackUiUpdate()
   const draftId = videoStore.draftSegment?.id
   const videoId = selectedVideoId.value
   const ownsDraft = (): boolean =>

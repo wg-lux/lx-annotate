@@ -7,6 +7,11 @@ from uuid import UUID, uuid5
 
 from django.db import transaction
 from endoreg_db.models import VideoFile, VideoState
+from endoreg_db.services.clinical_lifecycle.persistence import WorkflowStateDriftError
+from endoreg_db.services.clinical_lifecycle.state_machine import (
+    ClinicalLifecycleInvariantError,
+)
+from endoreg_db.services.media.state import update_media_state
 from pydantic import (
     BaseModel,
     ConfigDict,
@@ -21,6 +26,10 @@ from rest_framework.response import Response
 from rest_framework.views import APIView
 
 from lx_annotate.permissions import LifecyclePolicyPermission, lifecycle_center_ids
+from lx_annotate.services.video_state_reconciliation import (
+    reset_video_for_backfill,
+    validate_repair_facts,
+)
 
 
 class RepairTranscodeRequest(BaseModel):
@@ -55,24 +64,22 @@ def _stored_file_exists(field_file: Any) -> bool:
 
 
 def repair_video_state(video: VideoFile, *, dry_run: bool = False) -> dict[str, Any]:
-    """Reconcile facts backed by durable artifacts without deleting clinical data."""
+    """Refresh supplied media under lock before deriving repairs from its artifacts."""
+    return _repair_one(video.pk, dry_run=dry_run)
+
+
+def _repair_locked_video(video: VideoFile, *, dry_run: bool) -> dict[str, Any]:
     changes: list[str] = []
+    state_changes: dict[str, object] = {}
     state = getattr(video, "state", None)
     if state is None:
         changes.append("state_created")
-        create_kwargs = (
-            {"was_created": False} if hasattr(VideoState, "was_created") else {}
-        )
-        if dry_run:
-            state = VideoState(**create_kwargs)
-        else:
-            state = VideoState.objects.create(**create_kwargs)
-            video.state = state
-            video.save(update_fields=["state", "date_modified"])
+        state = VideoState()
+        state_changes["was_created"] = False
 
     def prove(field: str, condition: bool) -> None:
         if condition and hasattr(state, field) and not getattr(state, field):
-            setattr(state, field, True)
+            state_changes[field] = True
             changes.append(field)
 
     frame_count = video.frames.count()
@@ -87,10 +94,14 @@ def repair_video_state(video: VideoFile, *, dry_run: bool = False) -> dict[str, 
     prove("anonymized", processed_exists)
 
     if frame_count and getattr(state, "frame_count", None) != frame_count:
-        state.frame_count = frame_count
+        state_changes["frame_count"] = frame_count
         changes.append("frame_count")
-    if changes and not dry_run:
-        state.save()
+    validate_repair_facts(video, state, state_changes)
+    if state_changes and not dry_run:
+        update_media_state(state, changes=state_changes)
+        if video.state_id is None:
+            video.state = state
+            video.save(update_fields=["state", "date_modified"])
 
     # A processed-file reference is not a successful replacement receipt for a
     # failed upload. Preserve its diagnostics, source and cleanup eligibility.
@@ -128,32 +139,32 @@ def _repair_one(
             .select_related("state", "video_meta", "sensitive_meta")
             .get(pk=video_id)
         )
-        # Legacy installed dependencies cannot start a transcode; newer ones
-        # expose this guard and must participate in the same publication lock.
-        guard = getattr(operation_gate, "assert_video_not_transcoding", None)
+        if video.state_id is not None:
+            video.state = VideoState.objects.select_for_update().get(pk=video.state_id)
         try:
-            if guard is not None:
-                guard(video_id)
+            operation_gate.assert_video_not_transcoding(video_id)
+            if reset_to is not None:
+                return reset_video_for_backfill(video, actor=actor, dry_run=dry_run)
+            return _repair_locked_video(video, dry_run=dry_run)
         except operation_gate.MediaOperationDeferred:
-            return {
-                "video_id": video.pk,
-                "filename": video.original_file_name or "",
-                "status": "blocked",
-                "changes": [],
-                "missing": ["active_transcode"],
-                "annotations_preserved": True,
-            }
-        if reset_to is not None:
-            from lx_annotate.services.video_state_reconciliation import (
-                reset_video_for_backfill,
-            )
-
-            return reset_video_for_backfill(video, actor=actor, dry_run=dry_run)
-        return repair_video_state(video, dry_run=dry_run)
+            reasons = ["active_transcode"]
+        except WorkflowStateDriftError:
+            reasons = ["stored_state_drift"]
+        except ClinicalLifecycleInvariantError as error:
+            reasons = [violation.value for violation in error.violations]
+        transaction.set_rollback(True)
+        return {
+            "video_id": video.pk,
+            "filename": video.original_file_name or "",
+            "status": "blocked",
+            "changes": [],
+            "missing": reasons,
+            "annotations_preserved": True,
+        }
 
 
 def _submit_repair_transcodes(
-    videos, request: RepairTranscodeRequest, actor, blocked_ids: set[int]
+    videos, request: RepairTranscodeRequest, actor, blocked: dict[int, str]
 ) -> dict[str, Any]:
     from lx_annotate.services.video_transcode_jobs import (
         TranscodeSubmissionError,
@@ -163,12 +174,12 @@ def _submit_repair_transcodes(
 
     items: list[dict[str, Any]] = []
     for video in videos:
-        if video.pk in blocked_ids:
+        if video.pk in blocked:
             items.append(
                 {
                     "video_id": video.pk,
                     "status": "rejected",
-                    "error_code": "active_transcode",
+                    "error_code": blocked[video.pk],
                 }
             )
             continue
@@ -284,11 +295,13 @@ class VideoStateRepairView(APIView):
             "annotations_preserved": True,
         }
         if options.transcode is not None:
-            blocked_ids = {
-                item["video_id"] for item in items if item["status"] == "blocked"
+            blocked = {
+                item["video_id"]: item["missing"][0]
+                for item in items
+                if item["status"] == "blocked"
             }
             transcodes = _submit_repair_transcodes(
-                selected, options.transcode, request.user, blocked_ids
+                selected, options.transcode, request.user, blocked
             )
             transcodes["next_after_video_id"] = selected[-1].pk if has_more else None
             response["transcodes"] = transcodes

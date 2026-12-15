@@ -75,4 +75,47 @@ describe('segment navigation', () => {
       next: undefined
     })
   })
+
+  it('preserves traversal order for overlapping points and sparse temporal boundaries', () => {
+    const points = [
+      { segmentId: 1, time: 8 },
+      { segmentId: 2, time: 2 },
+      { segmentId: 3, time: 6 },
+      { segmentId: 4, time: 2 }
+    ]
+
+    expect(
+      getAdjacentNavigationPoints({ points, selectedSegmentId: null, currentTime: 5 })
+    ).toEqual({
+      previous: points[3],
+      next: points[0]
+    })
+    expect(
+      getAdjacentNavigationPoints({ points, selectedSegmentId: null, currentTime: 9 })
+    ).toEqual({
+      previous: points[3],
+      next: undefined
+    })
+    expect(
+      getAdjacentNavigationPoints({ points, selectedSegmentId: null, currentTime: 1 })
+    ).toEqual({
+      previous: undefined,
+      next: points[0]
+    })
+  })
+
+  it('does not treat NaN timestamps or playhead times as temporal boundaries', () => {
+    const points = [
+      { segmentId: 1, time: Number.NaN },
+      { segmentId: 2, time: 2 },
+      { segmentId: 3, time: 6 }
+    ]
+
+    expect(
+      getAdjacentNavigationPoints({ points, selectedSegmentId: null, currentTime: 4 })
+    ).toEqual({ previous: points[1], next: points[2] })
+    expect(
+      getAdjacentNavigationPoints({ points, selectedSegmentId: null, currentTime: Number.NaN })
+    ).toEqual({ previous: undefined, next: undefined })
+  })
 })

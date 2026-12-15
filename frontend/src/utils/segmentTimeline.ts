@@ -1,3 +1,29 @@
+import encodedWasm from 'virtual:segment-timeline-wasm'
+import { instantiateRustWasm } from './instantiateRustWasm'
+
+interface TimelineWasm {
+  is_presentation_timestamp(value: number): number
+  is_safe_integer(value: number): number
+  validate_frame_boundary(frameNumber: number, timestamp: number): number
+  validate_segment_range(start: number, end: number, duration: number, hasDuration: number): number
+  is_following_frame(previousNumber: number, previousTime: number, frameNumber: number, time: number): number
+  frame_offset_target(frameNumber: number, offset: number): number
+}
+
+let timelineWasm: TimelineWasm | undefined
+
+function timing(): TimelineWasm {
+  if (!timelineWasm) {
+    timelineWasm = instantiateRustWasm(encodedWasm) as unknown as TimelineWasm
+  }
+  return timelineWasm
+}
+
+// The WebAssembly ABI coerces arguments. Reject other JavaScript types before calling it.
+function wasmNumber(value: unknown): number {
+  return typeof value === 'number' ? value : Number.NaN
+}
+
 export type FrameStepDirection = -1 | 1
 
 export interface VideoFrameBoundary {
@@ -28,14 +54,14 @@ export interface SegmentTimestampPayload {
 
 /** Validate a presentation timestamp without coercing absent values to zero. */
 export function requirePresentationTimestamp(value: unknown): number {
-  if (typeof value !== 'number' || !Number.isFinite(value) || value < 0) {
+  if (typeof value !== 'number' || timing().is_presentation_timestamp(value) === 0) {
     throw new RangeError('Presentation timestamp must be finite and non-negative')
   }
   return value
 }
 
-export function requireFrameOffset(offset: number): number {
-  if (!Number.isSafeInteger(offset)) {
+export function requireFrameOffset(offset: unknown): number {
+  if (typeof offset !== 'number' || timing().is_safe_integer(offset) === 0) {
     throw new RangeError('Frame offset must be a safe integer')
   }
   return offset
@@ -46,26 +72,32 @@ export function requireFrameOffset(offset: number): number {
  * The backend owns the PTS-to-frame mapping and returns canonical boundaries.
  */
 export function requireSegmentTimestampRange(
-  startTime: number,
-  endTime: number,
-  mediaDuration?: number
+  start: unknown,
+  end: unknown,
+  mediaDuration?: unknown
 ): SegmentTimestampRange {
-  if (!Number.isFinite(startTime) || !Number.isFinite(endTime)) {
-    throw new RangeError('Segment timestamps must be finite')
-  }
-  if (startTime < 0 || endTime <= startTime) {
-    throw new RangeError('Segment timestamps must define a positive range')
-  }
-  if (mediaDuration !== undefined) {
-    if (!Number.isFinite(mediaDuration) || mediaDuration <= 0) {
+  const startTime = wasmNumber(start)
+  const endTime = wasmNumber(end)
+  const result = timing().validate_segment_range(
+    startTime,
+    endTime,
+    wasmNumber(mediaDuration),
+    Number(mediaDuration !== undefined)
+  )
+  switch (result) {
+    case 0:
+      return { startTime, endTime }
+    case 1:
+      throw new RangeError('Segment timestamps must be finite')
+    case 2:
+      throw new RangeError('Segment timestamps must define a positive range')
+    case 3:
       throw new RangeError('Media duration must be finite and positive')
-    }
-    if (endTime > mediaDuration) {
+    case 4:
       throw new RangeError('Segment timestamps exceed the media duration')
-    }
+    default:
+      throw new Error('Unsupported WebAssembly segment validation result')
   }
-
-  return { startTime, endTime }
 }
 
 export function buildSegmentTimestampPayload(
@@ -80,17 +112,27 @@ export function buildSegmentTimestampPayload(
   }
 }
 
-function requireFrameBoundary(value: unknown, field: string): VideoFrameBoundary {
+function frameBoundaryLabel(field: string | number): string {
+  return typeof field === 'number' ? `Window ${String(field)}` : field
+}
+
+function requireFrameBoundary(value: unknown, field: string | number): VideoFrameBoundary {
   if (!value || typeof value !== 'object') {
-    throw new TypeError(`${field} frame boundary is missing`)
+    throw new TypeError(`${frameBoundaryLabel(field)} frame boundary is missing`)
   }
   const record = value as Record<string, unknown>
-  const frameNumber = record.frameNumber
-  const timestamp = requirePresentationTimestamp(record.timestamp)
-  if (typeof frameNumber !== 'number' || !Number.isSafeInteger(frameNumber) || frameNumber < 0) {
-    throw new TypeError(`${field} frame number is invalid`)
+  const frameNumber = wasmNumber(record.frameNumber)
+  const timestamp = wasmNumber(record.timestamp)
+  switch (timing().validate_frame_boundary(frameNumber, timestamp)) {
+    case 0:
+      return { frameNumber, timestamp }
+    case 1:
+      throw new RangeError('Presentation timestamp must be finite and non-negative')
+    case 2:
+      throw new TypeError(`${frameBoundaryLabel(field)} frame number is invalid`)
+    default:
+      throw new Error('Unsupported WebAssembly frame boundary validation result')
   }
-  return { frameNumber, timestamp }
 }
 
 function requireTimelineVersion(value: unknown): VideoFrameNeighborhood['timelineVersion'] {
@@ -111,38 +153,36 @@ function requireFrameWindow(value: unknown): VideoFrameBoundary[] {
   if (!Array.isArray(value) || value.length === 0) {
     throw new TypeError('Frame neighborhood window is missing')
   }
-  const frames = value.map((frame, index) => requireFrameBoundary(frame, `Window ${String(index)}`))
+  const window: unknown[] = value
+  const frames: VideoFrameBoundary[] = []
+  for (let index = 0; index < window.length; index += 1) {
+    frames.push(requireFrameBoundary(window[index], index))
+  }
   for (let index = 1; index < frames.length; index += 1) {
     const previous = frames[index - 1]
     const current = frames[index]
-    if (
-      current.frameNumber !== previous.frameNumber + 1 ||
-      current.timestamp <= previous.timestamp
-    ) {
+    const followsPrevious = timing().is_following_frame(
+      previous.frameNumber,
+      previous.timestamp,
+      current.frameNumber,
+      current.timestamp
+    )
+    if (followsPrevious === 0) {
       throw new TypeError('Frame neighborhood window is inconsistent')
     }
   }
   return frames
 }
 
-function requireCurrentInWindow(current: VideoFrameBoundary, frames: VideoFrameBoundary[]): void {
-  const windowCurrent = frames.find((frame) => frame.frameNumber === current.frameNumber)
-  if (!windowCurrent || windowCurrent.timestamp !== current.timestamp) {
-    throw new TypeError('Current frame is not part of the neighborhood window')
-  }
-}
-
 function requireAdjacentBoundary(
   adjacent: VideoFrameBoundary | null,
-  neighborhood: Pick<VideoFrameNeighborhood, 'current' | 'frames'>,
-  direction: FrameStepDirection
+  expected: VideoFrameBoundary | undefined,
+  label: 'Previous' | 'Next'
 ): void {
-  const expected = getFrameOffsetBoundary(neighborhood, direction)
   if (
     adjacent?.frameNumber !== expected?.frameNumber ||
     adjacent?.timestamp !== expected?.timestamp
   ) {
-    const label = direction === -1 ? 'Previous' : 'Next'
     throw new TypeError(`${label} frame boundary is inconsistent`)
   }
 }
@@ -155,7 +195,7 @@ export function parseVideoFrameNeighborhood(value: unknown): VideoFrameNeighborh
   const record = value as Record<string, unknown>
   const videoId = record.videoId
   const requestedTimestamp = requirePresentationTimestamp(record.requestedTimestamp)
-  if (typeof videoId !== 'number' || !Number.isSafeInteger(videoId) || videoId <= 0) {
+  if (typeof videoId !== 'number' || timing().is_safe_integer(videoId) === 0 || videoId <= 0) {
     throw new TypeError('Frame neighborhood video ID is invalid')
   }
   const timelineVersion = requireTimelineVersion(record.timelineVersion)
@@ -165,9 +205,12 @@ export function parseVideoFrameNeighborhood(value: unknown): VideoFrameNeighborh
     record.previous == null ? null : requireFrameBoundary(record.previous, 'Previous')
   const next = record.next == null ? null : requireFrameBoundary(record.next, 'Next')
   const frames = requireFrameWindow(record.frames)
-  requireCurrentInWindow(current, frames)
-  requireAdjacentBoundary(previous, { current, frames }, -1)
-  requireAdjacentBoundary(next, { current, frames }, 1)
+  const currentIndex = frames.findIndex((frame) => frame.frameNumber === current.frameNumber)
+  if (frames[currentIndex]?.timestamp !== current.timestamp) {
+    throw new TypeError('Current frame is not part of the neighborhood window')
+  }
+  requireAdjacentBoundary(previous, frames[currentIndex - 1], 'Previous')
+  requireAdjacentBoundary(next, frames[currentIndex + 1], 'Next')
 
   return {
     videoId,
@@ -184,11 +227,18 @@ export function parseVideoFrameNeighborhood(value: unknown): VideoFrameNeighborh
 /** Select by ordinal offset, then return the backend's unchanged timestamp. */
 export function getFrameOffsetBoundary(
   neighborhood: Pick<VideoFrameNeighborhood, 'current' | 'frames'>,
-  offset: number
+  offset: unknown
 ): VideoFrameBoundary | null {
-  const targetFrameNumber = neighborhood.current.frameNumber + requireFrameOffset(offset)
-  if (!Number.isSafeInteger(targetFrameNumber)) {
+  const targetFrameNumber = timing().frame_offset_target(
+    wasmNumber(neighborhood.current.frameNumber),
+    wasmNumber(offset)
+  )
+  if (Number.isNaN(targetFrameNumber)) {
+    requireFrameOffset(offset)
     throw new RangeError('Destination frame number exceeds the safe integer range')
+  }
+  if (targetFrameNumber < 0) {
+    return null
   }
   return neighborhood.frames.find((frame) => frame.frameNumber === targetFrameNumber) ?? null
 }

@@ -22,6 +22,7 @@ from endoreg_db.exceptions import InsufficientStorageError
 from endoreg_db.models import (
     Center,
     EndoscopyProcessor,
+    UploadJob,
 )
 from endoreg_db.services.hub.ingest import (
     process_preanonymized_watcher_file,
@@ -30,6 +31,7 @@ from endoreg_db.services.hub.ingest import (
 from endoreg_db.services.hub.watcher_handoff import (
     WatcherFileNotReadyError,
     is_in_progress_handoff_path,
+    watcher_path_reference_text,
 )
 from endoreg_db.services.runtime.environment_readiness import (
     assert_environment_readiness,
@@ -331,12 +333,26 @@ def should_ignore_file(file_path: str | Path, *, directory: bool = False) -> boo
     return False
 
 
+def _log_upload_job_outcome(job: UploadJob) -> None:
+    # A worker can finish between queueing and returning the handoff object.
+    job.refresh_from_db(fields=["status"])
+    if job.is_successful:
+        logger.info("Watcher import completed: job=%s", job.id)
+    elif job.is_complete:
+        logger.warning(
+            "Watcher import did not complete successfully: job=%s status=%s",
+            job.id,
+            job.status,
+        )
+    else:
+        logger.info("Watcher import handed off: job=%s status=%s", job.id, job.status)
+
+
 class AutoProcessingHandler(FileSystemEventHandler):
     """Handle file-system events for automatic processing of videos and reports."""
 
     def __init__(self) -> None:
         super().__init__()
-        self.processed_files: Set[str] = set()
         self.in_flight_files: Set[str] = set()
         self.files_lock = threading.Lock()
         self.video_extensions = {".mp4", ".avi", ".mov", ".mkv", ".webm", ".m4v"}
@@ -417,19 +433,14 @@ class AutoProcessingHandler(FileSystemEventHandler):
         with self.files_lock:
             self.in_flight_files.discard(file_path)
 
-    def _mark_processed(self, file_path: str) -> None:
-        with self.files_lock:
-            self.processed_files.add(file_path)
-
-    def _unmark_processed(self, file_path: str) -> None:
-        with self.files_lock:
-            self.processed_files.discard(file_path)
-
     def _submit_file(self, file_path: str) -> None:
         path_key = str(Path(file_path))
 
         if not self._ensure_processing_slot(path_key):
-            logger.debug("Skipping already queued or processing path: %s", path_key)
+            logger.debug(
+                "Skipping already queued or processing path: %s",
+                watcher_path_reference_text(Path(path_key)),
+            )
             return
 
         try:
@@ -448,7 +459,9 @@ class AutoProcessingHandler(FileSystemEventHandler):
                     self.in_flight_files.add(path_key)
 
             if should_ignore_file(path):
-                logger.debug("Skipping ignored file: %s", path)
+                logger.debug(
+                    "Skipping ignored file: %s", watcher_path_reference_text(path)
+                )
                 return
 
             if any(candidate.is_symlink() for candidate in (path, *path.parents)):
@@ -457,30 +470,42 @@ class AutoProcessingHandler(FileSystemEventHandler):
 
             file_extension = path.suffix.lower()
             parent_dir = path.parent.resolve()
-            logger.debug("Parent: %s", parent_dir)
+            logger.debug("Parent: %s", watcher_path_reference_text(parent_dir))
 
             if (
                 _is_relative_to(parent_dir, INTAKE_VIDEO_DIR)
                 and file_extension in self.video_extensions
             ):
-                logger.info("New video detected: %s", path)
+                logger.info("New video detected: %s", watcher_path_reference_text(path))
                 self._process_video(path)
             elif (
                 _is_relative_to(parent_dir, INTAKE_REPORT_DIR)
                 and file_extension in self.report_extensions
             ):
-                logger.info("New report detected: %s", path)
+                logger.info(
+                    "New report detected: %s", watcher_path_reference_text(path)
+                )
                 self._process_report(path)
             elif (
                 _is_relative_to(parent_dir, self.pseudonymized_dir)
                 and file_extension in self.pseudonymized_extensions
             ):
-                logger.info("New pseudonymized file detected: %s", path)
+                logger.info(
+                    "New pseudonymized file detected: %s",
+                    watcher_path_reference_text(path),
+                )
                 self._process_pseudonymized(path)
             else:
-                logger.debug("Ignoring file (wrong type/location): %s", path)
+                logger.debug(
+                    "Ignoring file (wrong type/location): %s",
+                    watcher_path_reference_text(path),
+                )
         except Exception as exc:
-            logger.error("Error processing file %s: %s", file_path, exc, exc_info=True)
+            logger.error(
+                "Error processing file %s: %s",
+                watcher_path_reference_text(path),
+                type(exc).__name__,
+            )
         finally:
             self._release_processing_slot(path_key)
 
@@ -490,13 +515,16 @@ class AutoProcessingHandler(FileSystemEventHandler):
         except InsufficientStorageError as storage_error:
             logger.error(
                 "Insufficient storage space for %s: %s",
-                video_path,
-                storage_error,
+                watcher_path_reference_text(video_path),
+                type(storage_error).__name__,
             )
-            self._unmark_processed(str(video_path))
             return False
         except Exception as storage_error:
-            logger.warning("Storage check failed, proceeding anyway: %s", storage_error)
+            logger.error(
+                "Storage check failed, deferring import: %s",
+                type(storage_error).__name__,
+            )
+            return False
         return True
 
     def _import_video(self, video_path: Path) -> None:
@@ -510,41 +538,13 @@ class AutoProcessingHandler(FileSystemEventHandler):
                 prediction_model_name=self.default_model,
                 source_system="watcher",
             )
-            upload_job.refresh_from_db(
-                fields=[
-                    "status",
-                    "sensitive_meta",
-                    "content_hash",
-                    "processing_provenance",
-                    "error_detail",
-                ]
-            )
-            if not upload_job.is_complete:
-                logger.info(
-                    "Watcher upload job handed off for async ingest: %s status=%s",
-                    upload_job.id,
-                    upload_job.status,
-                )
-                return None
-            if not upload_job.is_successful:
-                logger.warning(
-                    "Watcher upload job did not complete successfully for %s: "
-                    "job=%s status=%s error=%s",
-                    video_path,
-                    upload_job.id,
-                    upload_job.status,
-                    upload_job.error_detail,
-                )
-                return None
-
-            logger.info("Video imported through shared hub ingest: %s", upload_job.id)
+            _log_upload_job_outcome(upload_job)
         except WatcherFileNotReadyError as not_ready_error:
             logger.info(
                 "Video watcher source is not ready yet, deferring: %s (%s)",
-                video_path,
-                not_ready_error,
+                watcher_path_reference_text(video_path),
+                type(not_ready_error).__name__,
             )
-            self._unmark_processed(str(video_path))
         except Exception as import_error:
             error_msg = str(import_error)
             if (
@@ -553,12 +553,15 @@ class AutoProcessingHandler(FileSystemEventHandler):
             ):
                 logger.error(
                     "Storage error during import for %s: %s",
-                    video_path,
-                    import_error,
+                    watcher_path_reference_text(video_path),
+                    type(import_error).__name__,
                 )
             else:
-                logger.error("Import failed for %s: %s", video_path, import_error)
-            self._unmark_processed(str(video_path))
+                logger.error(
+                    "Import failed for %s: %s",
+                    watcher_path_reference_text(video_path),
+                    type(import_error).__name__,
+                )
         return None
 
     def _handle_video_processing_error(
@@ -567,9 +570,8 @@ class AutoProcessingHandler(FileSystemEventHandler):
         error_msg = str(processing_error)
         logger.error(
             "Error processing video %s: %s",
-            video_path,
-            error_msg,
-            exc_info=True,
+            watcher_path_reference_text(video_path),
+            type(processing_error).__name__,
         )
         if any(
             phrase in error_msg.lower()
@@ -577,16 +579,14 @@ class AutoProcessingHandler(FileSystemEventHandler):
         ):
             logger.warning(
                 "Storage error for %s, will retry when space is available",
-                video_path,
+                watcher_path_reference_text(video_path),
             )
-        else:
-            logger.warning("Removing %s from processed set due to error", video_path)
-        self._unmark_processed(str(video_path))
 
     def _process_video(self, video_path: Path) -> None:
         try:
-            logger.info("Starting video processing: %s", video_path)
-            self._mark_processed(str(video_path))
+            logger.info(
+                "Starting video processing: %s", watcher_path_reference_text(video_path)
+            )
             if not is_intake_path(video_path):
                 raise ValueError(
                     f"Video path is outside plaintext intake zone: {video_path}"
@@ -600,8 +600,10 @@ class AutoProcessingHandler(FileSystemEventHandler):
 
     def _process_report(self, report_path: Path) -> None:
         try:
-            logger.info("Starting report processing: %s", report_path)
-            self._mark_processed(str(report_path))
+            logger.info(
+                "Starting report processing: %s",
+                watcher_path_reference_text(report_path),
+            )
             if not is_intake_path(report_path):
                 raise ValueError(
                     f"Report path is outside plaintext intake zone: {report_path}"
@@ -622,65 +624,56 @@ class AutoProcessingHandler(FileSystemEventHandler):
                     center=source_center,
                     source_system="watcher",
                 )
-                if upload_job.is_complete:
-                    logger.info(
-                        "Report imported through shared hub ingest: %s",
-                        upload_job.id,
-                    )
-                else:
-                    logger.info(
-                        "Report handed to shared hub ingest: %s",
-                        upload_job.id,
-                    )
-                    self._unmark_processed(str(report_path))
+                _log_upload_job_outcome(upload_job)
             except WatcherFileNotReadyError as not_ready_error:
                 logger.info(
                     "Report watcher source is not ready yet, deferring: %s (%s)",
-                    report_path,
-                    not_ready_error,
+                    watcher_path_reference_text(report_path),
+                    type(not_ready_error).__name__,
                 )
-                self._unmark_processed(str(report_path))
             except InsufficientStorageError as storage_error:
                 logger.error(
-                    "Insufficient storage space for %s: %s", report_path, storage_error
+                    "Insufficient storage space for %s: %s",
+                    watcher_path_reference_text(report_path),
+                    type(storage_error).__name__,
                 )
-                self._unmark_processed(str(report_path))
             except Exception as import_error:
                 logger.error(
-                    "report import failed for %s: %s", report_path, import_error
+                    "report import failed for %s: %s",
+                    watcher_path_reference_text(report_path),
+                    type(import_error).__name__,
                 )
-                self._unmark_processed(str(report_path))
         except Exception as exc:
             logger.error(
-                "Error processing report %s: %s", report_path, exc, exc_info=True
+                "Error processing report %s: %s",
+                watcher_path_reference_text(report_path),
+                type(exc).__name__,
             )
-            self._unmark_processed(str(report_path))
 
     def _process_pseudonymized(self, file_path: Path) -> None:
         try:
-            logger.info("Starting pseudonymized processing: %s", file_path)
-            self._mark_processed(str(file_path))
+            logger.info(
+                "Starting pseudonymized processing: %s",
+                watcher_path_reference_text(file_path),
+            )
             if not is_intake_path(file_path):
                 raise ValueError(
                     f"Pseudonymized path is outside plaintext intake zone: {file_path}"
                 )
-            process_preanonymized_watcher_file(file_path=file_path)
-            logger.info("Pseudonymized processing completed: %s", file_path)
+            upload_job = process_preanonymized_watcher_file(file_path=file_path)
+            _log_upload_job_outcome(upload_job)
         except WatcherFileNotReadyError as not_ready_error:
             logger.info(
                 "Pseudonymized watcher source is not ready yet, deferring: %s (%s)",
-                file_path,
-                not_ready_error,
+                watcher_path_reference_text(file_path),
+                type(not_ready_error).__name__,
             )
-            self._unmark_processed(str(file_path))
         except Exception as exc:
             logger.error(
                 "Error processing pseudonymized file %s: %s",
-                file_path,
-                exc,
-                exc_info=True,
+                watcher_path_reference_text(file_path),
+                type(exc).__name__,
             )
-            self._unmark_processed(str(file_path))
 
     def shutdown(self) -> None:
         logger.info("Shutting down file processor threads...")
@@ -836,7 +829,11 @@ class FileWatcherService:
             for candidate in self._iter_unprocessed_files(directory, extensions):
                 if submitted_count == 0:
                     logger.info("Processing existing files...")
-                logger.info("Processing existing %s: %s", file_kind, candidate)
+                logger.info(
+                    "Processing existing %s: %s",
+                    file_kind,
+                    watcher_path_reference_text(candidate),
+                )
                 self.handler._submit_file(str(candidate))
                 submitted_count += 1
 

@@ -1,61 +1,25 @@
 import { isAxiosError } from 'axios'
 import axiosInstance, { r, silentRequestConfig } from '@/api/axiosInstance'
 import { endpoints, type Id } from '@/types/api/endpoints'
+import { isWorkflowNumber, isWorkflowToken } from './workflowValidation'
+import { workflowTokens, type WorkflowToken } from './mediaWorkflowTokens'
 
-// Wire tokens of endoreg_db.services.clinical_lifecycle; see
-// docs/guides/media-workflow-frontend-contract.md. Unknown tokens are rejected.
-export const PRIVACY_STAGES = [
-  'import_pending',
-  'importing',
-  'quarantined',
-  'awaiting_validation',
-  'validated',
-  'raw_purged',
-  'failed',
-  'lost',
-  'withdrawn'
-] as const
-export const ANNOTATION_STAGES = ['not_available', 'in_progress', 'validated'] as const
-export const RELEASE_STAGES = [
-  'not_released',
-  'export_ready',
-  'exported',
-  'dataset_ingested'
-] as const
-export const WORKFLOW_EVENTS = [
-  'import_started',
-  'quarantined',
-  'quarantine_released',
-  'artifact_published',
-  'correction_requested',
-  'anonymization_validated',
-  'raw_purged',
-  'processing_failed',
-  'integrity_lost',
-  'retry_requested',
-  'reconcile_retry',
-  'reconcile_fail',
-  'consent_withdrawn',
-  'annotation_completed',
-  'annotation_reopened',
-  'export_approved',
-  'export_revoked',
-  'exported',
-  'dataset_ingested'
-] as const
-const STATE_SOURCES = ['stored', 'projected'] as const
+export const PRIVACY_STAGES = workflowTokens.privacy
+export const ANNOTATION_STAGES = workflowTokens.annotation
+export const RELEASE_STAGES = workflowTokens.release
+export const WORKFLOW_EVENTS = workflowTokens.allowedEvents
 
-export type WorkflowKind = 'video' | 'report'
-export type PrivacyStage = (typeof PRIVACY_STAGES)[number]
-export type AnnotationStage = (typeof ANNOTATION_STAGES)[number]
-export type ReleaseStage = (typeof RELEASE_STAGES)[number]
-export type WorkflowEvent = (typeof WORKFLOW_EVENTS)[number]
+export type WorkflowKind = WorkflowToken<'kind'>
+export type PrivacyStage = WorkflowToken<'privacy'>
+export type AnnotationStage = WorkflowToken<'annotation'>
+export type ReleaseStage = WorkflowToken<'release'>
+export type WorkflowEvent = WorkflowToken<'allowedEvents'>
 
 export interface WorkflowItem {
   kind: WorkflowKind
   recordId: number
   version: number
-  source: (typeof STATE_SOURCES)[number]
+  source: WorkflowToken<'source'>
   privacy: PrivacyStage
   annotation: AnnotationStage
   release: ReleaseStage
@@ -76,16 +40,18 @@ function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null
 }
 
-function token<T extends string>(value: unknown, allowed: readonly T[], field: string): T {
-  const match = allowed.find((candidate) => candidate === value)
-  if (match === undefined) {
+function token<Field extends keyof typeof workflowTokens>(
+  value: unknown,
+  field: Field
+): WorkflowToken<Field> {
+  if (!isWorkflowToken(field, value)) {
     throw new WorkflowContractError(`Unknown workflow token for ${field}`)
   }
-  return match
+  return value
 }
 
 function count(value: unknown, field: string): number {
-  if (typeof value !== 'number' || !Number.isInteger(value) || value < 0) {
+  if (!isWorkflowNumber(value)) {
     throw new WorkflowContractError(`Invalid workflow number for ${field}`)
   }
   return value
@@ -96,15 +62,15 @@ export function parseWorkflowItem(data: unknown): WorkflowItem {
     throw new WorkflowContractError('Workflow item response is malformed')
   }
   return {
-    kind: token(data.kind, ['video', 'report'] as const, 'kind'),
+    kind: token(data.kind, 'kind'),
     recordId: count(data.recordId, 'recordId'),
     version: count(data.version, 'version'),
-    source: token(data.source, STATE_SOURCES, 'source'),
-    privacy: token(data.privacy, PRIVACY_STAGES, 'privacy'),
-    annotation: token(data.annotation, ANNOTATION_STAGES, 'annotation'),
-    release: token(data.release, RELEASE_STAGES, 'release'),
+    source: token(data.source, 'source'),
+    privacy: token(data.privacy, 'privacy'),
+    annotation: token(data.annotation, 'annotation'),
+    release: token(data.release, 'release'),
     allowedEvents: data.allowedEvents.map((event: unknown) =>
-      token(event, WORKFLOW_EVENTS, 'allowedEvents')
+      token(event, 'allowedEvents')
     )
   }
 }

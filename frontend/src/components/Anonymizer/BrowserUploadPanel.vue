@@ -3,12 +3,25 @@
     class="border rounded p-3 mb-3"
     @submit.prevent="submit"
   >
-    <h5>Dateien hochladen</h5>
-    <p class="small text-muted">
+    <h2 class="h5">{{ allowFolders ? 'Rohvideos zur Anonymisierung' : 'Dateien hochladen' }}</h2>
+    <p
+      v-if="allowFolders"
+      class="small text-muted"
+    >
+      Rohvideos und PDF-Berichte werden wie in der Anonymisierungsübersicht zur Verarbeitung
+      eingereiht. Sie können einzelne Dateien oder einen Ordner ablegen. Maximal 1 GiB pro Datei.
+    </p>
+    <p
+      v-else
+      class="small text-muted"
+    >
       Videos und PDF-Berichte werden auf diesem Server importiert und anonymisiert. Danach können
       Sie die Anonymisierung prüfen und Annotationen bearbeiten. Maximal 1 GiB pro Datei.
     </p>
-    <p class="small">
+    <p
+      v-if="!allowFolders"
+      class="small"
+    >
       Excel- und CSV-Dateien importieren Sie in
       <RouterLink to="/studies">Registerstudien über den Tabellenimport</RouterLink>. Dort können
       Sie auch Berichte nach Studienkriterien auswerten und Befundvorschläge bestätigen.
@@ -21,15 +34,15 @@
       required
       :disabled="busy"
     />
-    <label for="upload-files">Videos oder PDF-Berichte</label>
-    <input
-      id="upload-files"
-      class="form-control mb-2"
-      type="file"
+    <FileDropInput
+      input-id="upload-files"
+      :label="allowFolders ? 'Rohvideos oder PDF-Berichte' : 'Videos oder PDF-Berichte'"
       multiple
+      :allow-folders="allowFolders"
       accept=".pdf,.mp4,.m4v,.avi,.mov,.qt,.wmv"
       :disabled="busy"
-      @change="selectFiles"
+      :selected-files="files"
+      @selected="selectFiles"
     />
     <button
       class="btn btn-primary"
@@ -50,12 +63,19 @@
       class="mb-0"
     >
       <li
-        v-for="item in results"
-        :key="item.name"
+        v-for="(item, index) in results"
+        :key="index"
       >
         {{ item.name }}: {{ item.message }}
       </li>
     </ul>
+    <RouterLink
+      v-if="allowFolders"
+      to="/anonymisierung/uebersicht"
+      class="small"
+    >
+      Importstatus in der Anonymisierungsübersicht verfolgen
+    </RouterLink>
   </form>
 </template>
 
@@ -63,7 +83,9 @@
 import { ref } from 'vue'
 import { RouterLink } from 'vue-router'
 import { uploadFiles } from '@/api/upload'
+import FileDropInput from '@/components/FileDropInput.vue'
 
+defineProps<{ allowFolders?: boolean }>()
 const emit = defineEmits<{ accepted: [] }>()
 const centerKey = ref('')
 const files = ref<File[]>([])
@@ -71,12 +93,21 @@ const busy = ref(false)
 const error = ref('')
 const results = ref<{ name: string; message: string }[]>([])
 
-function selectFiles(event: Event) {
-  const input = event.target
-  if (!(input instanceof HTMLInputElement)) return
-  files.value = Array.from(input.files ?? [])
+function selectFiles(selection: File[]) {
+  if (busy.value) return
   results.value = []
   error.value = ''
+  if (
+    selection.some(
+      (file) => file.name.toLowerCase() === 'export_manifest.json' || /\.zip$/i.test(file.name)
+    )
+  ) {
+    files.value = []
+    error.value =
+      'Vollexporte bitte als ZIP unter „Vollexport mit Videos und Annotationen“ auf der Importseite ablegen.'
+    return
+  }
+  files.value = selection
 }
 
 async function submit() {

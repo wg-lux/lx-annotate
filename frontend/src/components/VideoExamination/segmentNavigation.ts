@@ -61,8 +61,15 @@ export const getAdjacentNavigationPoints = ({
   if (currentIndex >= 0) {
     return { previous: points[currentIndex - 1], next: points[currentIndex + 1] }
   }
-  return {
-    previous: [...points].reverse().find((point) => point.time < currentTime),
-    next: points.find((point) => point.time >= currentTime)
+
+  let previous: NavigationPoint | undefined
+  let next: NavigationPoint | undefined
+  for (const point of points) {
+    if (point.time < currentTime) {
+      previous = point
+    } else if (point.time >= currentTime && next === undefined) {
+      next = point
+    }
   }
+  return { previous, next }
 }

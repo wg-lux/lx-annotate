@@ -140,7 +140,7 @@ def test_watcher_video_import_with_ultrashort_mp4_passes_integrity_checks(
     import lx_anonymizer
     from endoreg_db.import_files.processing.video_processing import video_anonymization
     from endoreg_db.models import Center, EndoscopyProcessor, UploadJob, VideoFile
-    from endoreg_db.services.hub.ingest import _run_video_upload_import_job
+    from endoreg_db.services.hub.ingest import run_video_upload_import_job
     from endoreg_db.utils.file_operations import atomic_move_file
 
     import lx_annotate.file_watcher as file_watcher
@@ -210,7 +210,7 @@ def test_watcher_video_import_with_ultrashort_mp4_passes_integrity_checks(
 
     assert final_path.exists() is False
     assert upload_job.status == UploadJob.Status.PROCESSING
-    assert _run_video_upload_import_job(str(upload_job.id)) is True
+    assert run_video_upload_import_job(str(upload_job.id)) is True
 
     upload_job.refresh_from_db()
     video = VideoFile.objects.get(raw_video_hash=upload_job.content_hash)

@@ -409,6 +409,15 @@
         @keydown.enter.prevent="applyTimeEditorChanges"
         @keydown.esc.prevent="hideTimeEditor"
       />
+      <button
+        v-if="outsideVideoEnd !== null"
+        type="button"
+        class="time-editor-btn"
+        data-test="extend-outside-to-end"
+        @click="extendOutsideToEnd"
+      >
+        Bis zum Videoende verlängern
+      </button>
       <div
         v-if="timeEditor.error"
         class="time-editor-error"
@@ -512,6 +521,7 @@ interface SegmentRow {
 
 const props = defineProps<{
   video?: { duration?: number } | null
+  videoEnd?: number
   segments?: Segment[]
   labels?: LabelMeta[]
   currentTime?: number
@@ -565,6 +575,11 @@ const deletedSegments = ref<Array<{ label: string; start: number; end: number }>
 const suppressNextSegmentClick = ref<boolean>(false)
 let timelineResizeObserver: ResizeObserver | null = null
 let scrollSnapTimer: number | null = null
+let suppressNextSegmentClickTimer: number | null = null
+let isUnmounted = false
+let dragResizeSchedulePending = false
+let snapSchedulePending = false
+let pendingSnapSegmentId: number | null = null
 
 // Context menu
 const contextMenu = ref<ContextMenuState>({
@@ -594,6 +609,15 @@ const timeEditor = ref<TimeEditorState>({
   startInput: '',
   endInput: '',
   error: ''
+})
+
+const outsideVideoEnd = computed(() => {
+  const segment = timeEditor.value.segment
+  const end = props.videoEnd
+  if (!props.selectionMode || segment?.label !== 'outside' || typeof end !== 'number') {
+    return null
+  }
+  return Number.isFinite(end) && end > segment.end ? end : null
 })
 
 // Computed properties
@@ -913,8 +937,19 @@ const scrollRowToTop = (rowNumber: number, behavior: ScrollBehavior = 'smooth'):
 }
 
 const snapSegmentRowToTop = (segmentId: number): void => {
+  pendingSnapSegmentId = segmentId
+  if (snapSchedulePending) {
+    return
+  }
+  snapSchedulePending = true
   void nextTick(() => {
-    const rowNumber = getSegmentRowNumber(segmentId)
+    snapSchedulePending = false
+    const pendingSegmentId = pendingSnapSegmentId
+    pendingSnapSegmentId = null
+    if (isUnmounted || pendingSegmentId === null) {
+      return
+    }
+    const rowNumber = getSegmentRowNumber(pendingSegmentId)
     if (rowNumber === null) {
       return
     }
@@ -1095,7 +1130,11 @@ function useDragResize(el: HTMLElement, opt: DragResizeOptions) {
     mode = null
     el.releasePointerCapture(ev.pointerId)
     opt.onDone()
-    window.setTimeout(() => {
+    if (suppressNextSegmentClickTimer !== null) {
+      window.clearTimeout(suppressNextSegmentClickTimer)
+    }
+    suppressNextSegmentClickTimer = window.setTimeout(() => {
+      suppressNextSegmentClickTimer = null
       suppressNextSegmentClick.value = false
     }, 0)
   }
@@ -1114,6 +1153,9 @@ function useDragResize(el: HTMLElement, opt: DragResizeOptions) {
 }
 
 const initializeDragResize = () => {
+  if (isUnmounted) {
+    return
+  }
   cleanupFunctions.value.forEach((cleanup) => {
     cleanup()
   })
@@ -1124,12 +1166,11 @@ const initializeDragResize = () => {
   }
 
   const timelineElement = timeline.value
-  void nextTick(() => {
-    segmentRows.value.forEach((row) => {
-      row.segments.forEach((segment) => {
-        const segmentElement = document.querySelector<HTMLElement>(
-          `[data-id="${String(segment.id)}"]`
-        )
+  segmentRows.value.forEach((row) => {
+    row.segments.forEach((segment) => {
+      const segmentElement = timelineElement.querySelector<HTMLElement>(
+        `[data-id="${String(segment.id)}"]`
+      )
         if (!segmentElement) {
           return
         }
@@ -1171,9 +1212,21 @@ const initializeDragResize = () => {
             emit('segment-resize', numericId, localSegment.start, localSegment.end, 'end', true)
           }
         })
-        cleanupFunctions.value.push(cleanup)
-      })
+      cleanupFunctions.value.push(cleanup)
     })
+  })
+}
+
+const scheduleDragResizeInitialization = (): void => {
+  if (isUnmounted || dragResizeSchedulePending) {
+    return
+  }
+  dragResizeSchedulePending = true
+  void nextTick(() => {
+    dragResizeSchedulePending = false
+    if (!isUnmounted) {
+      initializeDragResize()
+    }
   })
 }
 
@@ -1538,12 +1591,18 @@ const parseEditorTime = (value: string): number | null => {
 type ValidEditorRange = { start: number; end: number; error: null }
 type InvalidEditorRange = { start: number; end: number; error: string }
 
+const resolveEditorTime = (value: string | number): number | null => {
+  if (typeof value === 'string') return parseEditorTime(value)
+  return Number.isFinite(value) ? value : null
+}
+
 const validateEditorRange = (
-  startInput: string,
-  endInput: string
+  startInput: string | number,
+  endInput: string | number,
+  maximumEnd = duration.value
 ): ValidEditorRange | InvalidEditorRange => {
-  const parsedStart = parseEditorTime(startInput)
-  const parsedEnd = parseEditorTime(endInput)
+  const parsedStart = resolveEditorTime(startInput)
+  const parsedEnd = resolveEditorTime(endInput)
 
   if (parsedStart === null || parsedEnd === null) {
     return { start: 0, end: 0, error: 'Ungültiges Zeitformat.' }
@@ -1558,11 +1617,11 @@ const validateEditorRange = (
       error: 'Die Endzeit muss nach der Startzeit liegen.'
     }
   }
-  if (duration.value > 0 && parsedEnd > duration.value) {
+  if (maximumEnd > 0 && parsedEnd > maximumEnd) {
     return {
       start: parsedStart,
       end: parsedEnd,
-      error: `Die Endzeit darf maximal ${formatTime(duration.value)} sein.`
+      error: `Die Endzeit darf maximal ${formatTime(maximumEnd)} sein.`
     }
   }
 
@@ -1661,24 +1720,39 @@ const openSegmentTimeEditor = (segment: CanonicalSegment, event: MouseEvent): vo
   }
   selectSegment(segment)
   void nextTick(() => {
+    if (isUnmounted) {
+      return
+    }
     timeEditorStartInput.value?.focus()
     timeEditorStartInput.value?.select()
   })
 }
 
 const applyTimeEditorChanges = (): void => {
-  const editingState = timeEditor.value
-  if (!editingState.visible || !editingState.segment) {
+  applyTimeEditorRange()
+}
+
+const extendOutsideToEnd = (): void => {
+  const end = outsideVideoEnd.value
+  if (end !== null) applyTimeEditorRange(end)
+}
+
+const applyTimeEditorRange = (videoEnd?: number): void => {
+  const { visible, segment, startInput, endInput } = timeEditor.value
+  if (!visible || !segment) {
     return
   }
 
-  const validated = validateEditorRange(editingState.startInput, editingState.endInput)
+  const start = videoEnd !== undefined && startInput === formatEditorTime(segment.start)
+    ? segment.start
+    : startInput
+  const validated = validateEditorRange(start, videoEnd ?? endInput, videoEnd)
   if (validated.error) {
     timeEditor.value.error = validated.error
     return
   }
 
-  const localSegment = displayedSegments.value.find((s) => s.id === editingState.segment?.id)
+  const localSegment = displayedSegments.value.find((s) => s.id === segment.id)
   if (localSegment) {
     localSegment.start = validated.start
     localSegment.end = validated.end
@@ -1686,7 +1760,7 @@ const applyTimeEditorChanges = (): void => {
     localSegment.endTime = validated.end
   }
 
-  const numericId = getNumericSegmentId(editingState.segment.id)
+  const numericId = getNumericSegmentId(segment.id)
   if (numericId !== null) {
     emit('segment-resize', numericId, validated.start, validated.end, 'manual', true)
   }
@@ -1858,7 +1932,9 @@ const initializeTimelineMetrics = (): void => {
 
   timelineResizeObserver?.disconnect()
   timelineResizeObserver = new ResizeObserver(() => {
-    updateTimelineWidth()
+    if (!isUnmounted) {
+      updateTimelineWidth()
+    }
   })
   timelineResizeObserver.observe(timeline.value)
 }
@@ -1878,9 +1954,11 @@ const handleClickOutside = (event: Event): void => {
 watch(
   () => props.video,
   () => {
-    if (props.showWaveform) {
+    if (props.showWaveform && !isUnmounted) {
       void nextTick(() => {
-        initializeWaveform()
+        if (!isUnmounted) {
+          initializeWaveform()
+        }
       })
     }
   }
@@ -1889,9 +1967,8 @@ watch(
 watch(
   segmentRows,
   () => {
-    void nextTick(initializeDragResize)
-  },
-  { immediate: true }
+    scheduleDragResizeInitialization()
+  }
 )
 
 watch(
@@ -1926,22 +2003,32 @@ watch(
 )
 
 onMounted(() => {
+  isUnmounted = false
   document.addEventListener('click', handleClickOutside)
   document.addEventListener('keydown', handleKeyDown)
 
   void nextTick(() => {
+    if (isUnmounted) {
+      return
+    }
     initializeTimelineMetrics()
-    initializeDragResize()
+    scheduleDragResizeInitialization()
   })
 
   if (props.showWaveform) {
     void nextTick(() => {
-      initializeWaveform()
+      if (!isUnmounted) {
+        initializeWaveform()
+      }
     })
   }
 })
 
 onUnmounted(() => {
+  isUnmounted = true
+  dragResizeSchedulePending = false
+  snapSchedulePending = false
+  pendingSnapSegmentId = null
   document.removeEventListener('click', handleClickOutside)
   document.removeEventListener('keydown', handleKeyDown)
   document.removeEventListener('mousemove', onTimelineScrubMove)
@@ -1951,6 +2038,10 @@ onUnmounted(() => {
   if (scrollSnapTimer !== null) {
     window.clearTimeout(scrollSnapTimer)
     scrollSnapTimer = null
+  }
+  if (suppressNextSegmentClickTimer !== null) {
+    window.clearTimeout(suppressNextSegmentClickTimer)
+    suppressNextSegmentClickTimer = null
   }
   cleanupFunctions.value.forEach((cleanup) => {
     cleanup()

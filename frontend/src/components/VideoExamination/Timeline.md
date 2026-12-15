@@ -13,6 +13,7 @@
 ## Props
 
 - `video?: { duration?: number } | null`
+- `videoEnd?: number` from the selected video's backend metadata
 - `segments?: Segment[]`
 - `labels?: LabelMeta[]`
 - `currentTime?: number`
@@ -42,6 +43,10 @@
 - `mm:ss`
 - `hh:mm:ss`
 - Save triggers `segment-resize` with `mode = 'manual'` and `final = true`.
+- On an editable `outside` segment, **Bis zum Videoende verlängern** stages its end
+  at the backend duration. The final frame is included because the saved end is
+  exclusive. Use **Segmentänderungen speichern** to persist the change to an
+  existing segment.
 - Validation prevents invalid ranges (negative, end <= start, end > video duration).
 - `Esc` or outside click closes the editor.
 - `Shift + Right-Click` opens the legacy context menu.

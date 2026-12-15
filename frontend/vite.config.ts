@@ -4,6 +4,7 @@ import vueJsx from '@vitejs/plugin-vue-jsx'
 import vueDevTools from 'vite-plugin-vue-devtools'
 import { fileURLToPath } from 'node:url'
 import { dirname, resolve } from 'node:path'
+import { rustWasm } from './vite.config.wasm'
 
 const __filename = fileURLToPath(import.meta.url)
 const __dirname = dirname(__filename)
@@ -13,7 +14,7 @@ export default defineConfig(({ mode }) => ({
     'import.meta.env.DEBUG': JSON.stringify(process.env.DEBUG ?? '')
   },
   base: '/static/', //needs to be here for correct nginx serving!
-  plugins: [vue(), vueJsx(), ...(mode === 'development' ? [vueDevTools()] : [])],
+  plugins: [rustWasm(), vue(), vueJsx(), ...(mode === 'development' ? [vueDevTools()] : [])],
 
   build: {
     manifest: true,
@@ -50,6 +51,10 @@ export default defineConfig(({ mode }) => ({
     port: 5173,
     hmr: { host: '127.0.0.1' },
     proxy: {
+      '/analytics/': {
+        target: 'http://localhost:8000',
+        ws: true
+      },
       '/endoreg-api': {
         target: 'http://localhost:8000',
         changeOrigin: true,

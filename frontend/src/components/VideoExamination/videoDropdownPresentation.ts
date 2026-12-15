@@ -44,23 +44,6 @@ export const getAgeFromDob = (
   return patientAge >= 0 ? patientAge : null
 }
 
-export const normalizeGenderLabel = (value: string | null | undefined): string => {
-  if (!value) {
-    return 'Unbekannt'
-  }
-  const normalized = value.toLowerCase()
-  if (normalized === 'male' || normalized === 'männlich') {
-    return 'Männlich'
-  }
-  if (normalized === 'female' || normalized === 'weiblich') {
-    return 'Weiblich'
-  }
-  if (normalized === 'diverse') {
-    return 'Divers'
-  }
-  return value
-}
-
 export const normalizeValidatedAnnotators = (annotators: readonly unknown[]): string[] =>
   [...new Set(annotators.map((annotator) => String(annotator).trim()).filter(Boolean))].sort(
     (firstAnnotator, secondAnnotator) => firstAnnotator.localeCompare(secondAnnotator)

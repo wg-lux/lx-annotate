@@ -3,15 +3,18 @@ from __future__ import annotations
 from unittest.mock import patch
 
 import pytest
-from endoreg_db.models import Center, VideoFile, VideoProcessingHistory, VideoState
+from endoreg_db.models import Center, VideoFile, VideoProcessingHistory
+from endoreg_db.services.annotations.segment_validation_workflow import (
+    resolve_segment_annotation_status,
+)
 from endoreg_db.services.jobs import video_post_validation_jobs
 from endoreg_db.services.jobs.video_post_validation_jobs import (
     dispatch_video_post_validation_rebuild,
 )
+from endoreg_db.services.media.state import update_media_state
 from endoreg_db.services.video_files.segment_blackening import blackening_history_config
-from endoreg_db.services.annotations.segment_validation_workflow import (
-    resolve_segment_annotation_status,
-)
+
+from tests.media_state_helpers import create_video_state
 
 pytestmark = pytest.mark.django_db
 
@@ -22,7 +25,7 @@ def center():
 
 
 def _make_video(center, *, raw_video_hash: str = "post-validation-video") -> VideoFile:
-    state = VideoState.objects.create(
+    state = create_video_state(
         frames_extracted=False,
         frames_initialized=False,
         frame_count=1,
@@ -47,17 +50,13 @@ def _make_history(video: VideoFile) -> VideoProcessingHistory:
 
 def test_legacy_validated_without_outside_cleanup_serializes_as_required(center):
     video = _make_video(center, raw_video_hash="legacy-premature-green")
-    state = video.get_or_create_state()
-    state.segment_annotations_created = True
-    state.segment_annotations_validated = True
-    state.outside_segments_removed = False
-    state.save(
-        update_fields=[
-            "segment_annotations_created",
-            "segment_annotations_validated",
-            "outside_segments_removed",
-            "date_modified",
-        ]
+    update_media_state(
+        video.get_or_create_state(),
+        changes=dict(
+            segment_annotations_created=True,
+            segment_annotations_validated=True,
+            outside_segments_removed=False,
+        ),
     )
 
     assert resolve_segment_annotation_status(video) == "cleanup_required"

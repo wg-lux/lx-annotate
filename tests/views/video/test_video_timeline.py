@@ -6,19 +6,20 @@ from typing import Any, cast
 
 import pytest
 from django.contrib.auth.models import User
-from endoreg_db.models import Center, Frame, LabelVideoSegment, VideoFile
+from endoreg_db.models import Center, Frame, Label, LabelVideoSegment, VideoFile
 from endoreg_db.schemas.video_storage import (
     VideoArtifactProbe,
     VideoSourceTimelineEvidence,
     VideoTimelineContract,
 )
-from endoreg_db.services.video_files import (
+from endoreg_db.services.video_files.metadata import (
     get_video_frame_neighborhood,
     video_frame_number_to_seconds,
     video_seconds_to_frame_number,
 )
-from endoreg_db.services.video_files.timeline import VideoTimelineMappingError
 from endoreg_db.services.video_storage.timelines import persist_video_source_timeline
+from endoreg_db.utils.file_operations import atomic_write_file
+from endoreg_db.utils.video.timeline import VideoTimelineMappingError
 from rest_framework.test import APIClient
 
 pytestmark = pytest.mark.django_db
@@ -156,9 +157,11 @@ def test_probed_vfr_timestamps_are_persisted_and_used_for_resolution(
         timeline=timeline,
     )
 
+    source_path = tmp_path / "source.mp4"
+    atomic_write_file(destination=source_path, content=[b"probe-stub"])
     persist_video_source_timeline(
         video,
-        tmp_path / "source.mp4",
+        source_path,
         probe_artifact=lambda _path: artifact,
         probe_frame_pts=lambda _path: [0.0, 0.04, 0.11, 0.16, 0.24],
     )
@@ -270,8 +273,36 @@ def test_frame_neighborhood_endpoint_validates_query(vfr_video: VideoFile):
     assert payload["error"] == "Invalid frame-neighborhood query."
 
 
+def test_outside_segment_extended_to_video_duration_includes_last_frame(
+    vfr_video: VideoFile,
+):
+    outside, _ = Label.objects.get_or_create(name="outside")
+    segment = LabelVideoSegment.objects.create(
+        video_file=vfr_video, label=outside, start_frame_number=1, end_frame_number=2
+    )
+    client = APIClient()
+    client.force_authenticate(User.objects.create_superuser(username="extend-outside"))
+    response = client.post(
+        f"/api/media/videos/{vfr_video.pk}/segments/bulk/",
+        {
+            "defer_annotation_sync": True,
+            "updates": [
+                {"id": segment.pk, "start_time": 0.04, "end_time": vfr_video.duration}
+            ],
+        },
+        format="json",
+    )
+    assert response.status_code == 200, response.content
+    segment.refresh_from_db()
+    assert segment.start_frame_number == 1
+    assert segment.end_frame_number == 5
+    covered_frames = segment.get_frames().values_list("frame_number", flat=True)
+    assert list(covered_frames) == [1, 2, 3, 4]
+
+
 @pytest.mark.parametrize("bulk", [False, True])
 @pytest.mark.parametrize("end_time, expected_end", [(30.0, 4), (0.29, 5), (0.16, 3)])
+@pytest.mark.usefixtures("eager_segment_expansion")
 def test_segment_validation_clamps_only_overlong_ends_to_last_pts(
     vfr_video: VideoFile, bulk: bool, end_time: float, expected_end: int
 ):
