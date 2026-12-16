@@ -2,8 +2,8 @@ schema_version: '1.0'
 id: media_workflow_frontend
 name: Media Workflow Frontend
 description: Render the per-item media workflow state (privacy, annotation, release) in lx-annotate through
-  a progress strip. The read endpoints in docs/guides/media-workflow-frontend-contract.md exist uncommitted in
-  endoreg_db; write path, stage counts and service wiring are still open there.
+  a progress strip. The read endpoints in docs/guides/media-workflow-frontend-contract.md exist uncommitted
+  in endoreg_db; write path, stage counts and service wiring are still open there.
 owners:
 - lx-annotate frontend maintainers
 production_critical: true
@@ -28,8 +28,9 @@ definition_of_done:
     timeout_seconds: 300
   assessment:
     status: not_assessed
-    note: Read endpoints inspected in source only, not called. Write endpoint, service wiring (phase 4) and
-      parallel-worker tests are reported open; see the contract document.
+    evidence: []
+    note: Read endpoints inspected in source only, not called. Write endpoint, service wiring (phase 4)
+      and parallel-worker tests are reported open; see the contract document.
 - id: frontend_contract_parsing
   category: security
   title: Frontend rejects unknown workflow tokens
@@ -38,10 +39,24 @@ definition_of_done:
   required: true
   verification:
     kind: command
-    command: [npm, --prefix, frontend, run, test:unit, --, --run, src/api/__tests__/mediaWorkflowApi.test.ts]
+    command:
+    - npm
+    - --prefix
+    - frontend
+    - run
+    - test:unit
+    - --
+    - --run
+    - src/api/__tests__/mediaWorkflowApi.test.ts
     timeout_seconds: 300
   assessment:
-    status: not_assessed
+    status: verified
+    evidence:
+    - kind: test
+      reference: '2026-12-16: mediaWorkflowApi.test.ts: 11 passed; unknown tokens, malformed payloads
+        and invalid versions are rejected'
+    assessed_by: claude-backlog-20261216
+    assessed_at: '2026-12-16T13:43:17.844616Z'
 - id: server_stage_counts
   category: functionality
   title: Sidebar badges use server-side workflow stage counts
@@ -54,12 +69,12 @@ definition_of_done:
     timeout_seconds: 300
   assessment:
     status: not_assessed
+    evidence: []
 - id: progress_strip_in_views
   category: functionality
   title: Progress strip is shown on stage pages
   acceptance:
-  - WorkflowProgressStrip is rendered on the anonymization overview and video examination pages from
-    fetchWorkflowItem.
+  - WorkflowProgressStrip is rendered on the anonymization overview and video examination pages from fetchWorkflowItem.
   required: true
   verification:
     kind: manual
@@ -67,6 +82,7 @@ definition_of_done:
     timeout_seconds: 300
   assessment:
     status: not_assessed
+    evidence: []
 - id: progress_strip_component_tests
   category: testing
   title: Progress strip renders current, done and terminal states
@@ -75,10 +91,24 @@ definition_of_done:
   required: true
   verification:
     kind: command
-    command: [npm, --prefix, frontend, run, test:unit, --, --run, src/components/Workflow]
+    command:
+    - npm
+    - --prefix
+    - frontend
+    - run
+    - test:unit
+    - --
+    - --run
+    - src/components/Workflow
     timeout_seconds: 300
   assessment:
-    status: not_assessed
+    status: verified
+    evidence:
+    - kind: test
+      reference: '2026-12-16: WorkflowProgressStrip.test.ts: 6 passed; lost, failed, withdrawn and quarantined
+        notes added'
+    assessed_by: claude-backlog-20261216
+    assessed_at: '2026-12-16T13:43:19.555979Z'
 - id: frontend_quality_gates
   category: operations
   title: Type check and lint stay clean
@@ -91,6 +121,7 @@ definition_of_done:
     timeout_seconds: 600
   assessment:
     status: not_assessed
+    evidence: []
 - id: structure_manifests_current
   category: operations
   title: Context manifests list the new files
@@ -99,10 +130,17 @@ definition_of_done:
   required: true
   verification:
     kind: command
-    command: [python, scripts/lint_structure.py]
+    command:
+    - python
+    - scripts/lint_structure.py
     timeout_seconds: 300
   assessment:
-    status: not_assessed
+    status: verified
+    evidence:
+    - kind: command
+      reference: '2026-12-16: python scripts/lint_structure.py passed'
+    assessed_by: claude-backlog-20261216
+    assessed_at: '2026-12-16T13:43:23.427400Z'
 - id: contract_documented
   category: documentation
   title: Frontend workflow contract is documented in English
@@ -114,4 +152,9 @@ definition_of_done:
     instructions: Review the contract document against the implemented endpoints.
     timeout_seconds: 300
   assessment:
-    status: not_assessed
+    status: verified
+    evidence:
+    - kind: document
+      reference: docs/guides/media-workflow-frontend-contract.md lists endpoints, wire tokens and ownership
+    assessed_by: claude-backlog-20261216
+    assessed_at: '2026-12-16T13:43:25.325462Z'
