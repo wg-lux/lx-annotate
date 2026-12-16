@@ -22,7 +22,7 @@ from uuid import uuid4
 os.environ["DJANGO_SECRET_KEY"] = "test-insecure-key-do-not-use-00000000"
 # Managed secret files take precedence over inline values; a developer shell's
 # secretspec file handles must not replace the isolated test credentials.
-for _credential_handle in (
+for _inherited_setting in (
     "DJANGO_SECRET_KEY_FILE",
     "DJANGO_SIGNING_KEYRING_FILE",
     "DJANGO_DB_PASSWORD_FILE",
@@ -36,15 +36,17 @@ for _credential_handle in (
     "LX_ANNOTATE_MASTER_KEY",
     "LX_ANNOTATE_MASTER_KEY_FILE",
     "LX_ANNOTATE_MASTER_KEYRING_FILE",
+    # Production settings probes inherit the isolated runtime root.
+    "LX_DTYPES_KB_REGISTRY",
 ):
-    os.environ.pop(_credential_handle, None)
+    os.environ.pop(_inherited_setting, None)
 os.environ["LX_RUNTIME_ROOT"] = str(
     Path(tempfile.gettempdir()) / f"lx_test_runtime_{uuid4().hex}"
 )
 
-# Import everything from base
-from . import settings_base as base
-from .settings_base import *  # noqa: F403
+# Base settings resolve paths and secrets at import time, after isolation.
+from . import settings_base as base  # noqa: E402
+from .settings_base import *  # noqa: E402, F403
 
 # Disposable per-run identity salt that satisfies the CSPRNG salt policy.
 DJANGO_SALT = secrets.token_hex(32)

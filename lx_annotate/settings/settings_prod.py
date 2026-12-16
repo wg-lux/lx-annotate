@@ -5,12 +5,11 @@ Production settings.
 from __future__ import annotations
 
 import os
-import secrets
 from importlib import import_module
 from pathlib import Path
 from typing import Any, cast
 
-from django.core.exceptions import ImproperlyConfigured
+from endoreg_db.config.env import env_bool
 from endoreg_db.config.identity_hashing import load_identity_salt
 from endoreg_db.utils.paths import get_runtime_paths
 
@@ -47,6 +46,17 @@ for _base_setting_name in dir(base_settings):
 
 
 DJANGO_SALT = load_identity_salt(required=True, allow_inline=False)
+
+# Production report imports need an immutable native source snapshot.
+REPORT_IMPORT_REQUIRE_NATIVE_SNAPSHOT = env_bool(
+    "REPORT_IMPORT_REQUIRE_NATIVE_SNAPSHOT",
+    True,
+)
+if base_settings.WATCHER_CELERY_INLINE_FALLBACK_ENABLED:
+    raise RuntimeError(
+        "WATCHER_CELERY_INLINE_FALLBACK_ENABLED must be false in production; "
+        "broker failures must not switch watcher processing inline.",
+    )
 
 LOGGING = cast(dict[str, Any], LOGGING)
 REST_FRAMEWORK = cast(dict[str, Any], REST_FRAMEWORK)

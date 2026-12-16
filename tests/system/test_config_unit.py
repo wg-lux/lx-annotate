@@ -391,3 +391,39 @@ def test_registry_override_stays_within_runtime_root(tmp_path):
     for invalid in ("site.json", str(tmp_path), str(root / "alias" / "registry.json")):
         with pytest.raises(ValueError, match="LX_DTYPES_KB_REGISTRY"):
             _registry_file(invalid, root)
+
+
+def test_development_preserves_runtime_and_postgres_credentials(monkeypatch, tmp_path):
+    import os
+    import runpy
+    import secrets
+
+    from endoreg_db.utils.file_operations import atomic_write_file
+
+    from lx_annotate.settings import settings_base
+
+    for name in ("DJANGO_SECRET_KEY_FILE", "DJANGO_DB_PASSWORD_FILE"):
+        path = atomic_write_file(
+            destination=tmp_path / name,
+            content=[secrets.token_hex(32).encode()],
+            file_mode=0o600,
+        )
+        monkeypatch.setenv(name, str(path))
+    monkeypatch.setenv("LX_RUNTIME_ROOT", str(tmp_path))
+    monkeypatch.setenv("DJANGO_DB_ENGINE", "django.db.backends.postgresql")
+    monkeypatch.setenv("DJANGO_DB_PORT", "5434")
+    monkeypatch.setenv("DJANGO_DB_SSLMODE", "disable")
+    monkeypatch.setenv("ENFORCE_AUTH", "0")
+    resolved = config.load_config()
+    monkeypatch.setattr(settings_base, "config", resolved)
+    settings = runpy.run_module("lx_annotate.settings.settings_dev")
+    assert os.environ["LX_RUNTIME_ROOT"] == str(tmp_path)
+    assert os.environ["DJANGO_SECRET_KEY_FILE"] == str(resolved.secret_key_file)
+    assert os.environ["DJANGO_DB_PASSWORD_FILE"] == str(resolved.db_password_file)
+    database = settings["DATABASES"]["default"]
+    assert database["PASSWORD"] == resolved.db_password
+    assert database["HOST"] == resolved.db_host
+    assert database["USER"] == resolved.db_user
+    assert database["NAME"] == resolved.db_name
+    assert database["PORT"] == "5434"
+    assert database["OPTIONS"] == {"sslmode": "disable"}

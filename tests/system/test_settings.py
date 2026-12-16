@@ -27,6 +27,7 @@ def test_test_settings_isolate_inherited_identity_and_media_secrets():
         "LX_ANNOTATE_MASTER_KEY": "invalid-inherited-key",
         "LX_ANNOTATE_MASTER_KEY_FILE": "/unavailable/master.key",
         "LX_ANNOTATE_MASTER_KEYRING_FILE": "/unavailable/master.yml",
+        "LX_DTYPES_KB_REGISTRY": "/unavailable/registry.json",
     }
     result = subprocess.run(
         [

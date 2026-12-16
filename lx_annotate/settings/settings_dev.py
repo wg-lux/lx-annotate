@@ -4,56 +4,11 @@ Development settings.
 
 from __future__ import annotations
 
-import atexit
 import os
-import tempfile
-from importlib import import_module
-from pathlib import Path
-from typing import Any, cast
-
-from endoreg_db.utils.paths import EndoregPathsModel
+import secrets
+from typing import Any
 
 from lx_annotate.settings.oidc import oidc_scopes_with_center_groups
-
-# The base settings fail closed when no deployment secret is configured.
-# Tests supply their explicitly isolated, non-production key before importing base.
-os.environ.setdefault("DJANGO_SECRET_KEY", "test-insecure-key-do-not-use-00000000")
-
-_TEST_SECRET_KEY = "lx-annotate-test-only-signing-key-0000000000000000"
-
-_dev_runtime_root = Path(__file__).resolve().parent.parent.parent
-os.environ["LX_RUNTIME_ROOT"] = str(_dev_runtime_root)
-
-EndoregPathsModel.from_root(_dev_runtime_root)
-_descriptor, _credential_path = tempfile.mkstemp(
-    prefix="django-secret-",
-    suffix=".key",
-    dir=_dev_runtime_root,
-)
-
-with os.fdopen(_descriptor, "w", encoding="utf-8") as _credential:
-    os.fchmod(_credential.fileno(), 0o600)
-    _credential.write(_TEST_SECRET_KEY + "\n")
-
-# Explicitly select the test credential source.
-os.environ["DJANGO_SECRET_KEY"] = ""
-os.environ["DJANGO_SECRET_KEY_FILE"] = _credential_path
-os.environ["DJANGO_SIGNING_KEYRING_FILE"] = ""
-os.environ["DJANGO_DB_PASSWORD"] = ""
-os.environ["DJANGO_DB_PASSWORD_FILE"] = ""
-# Import everything from base
-
-
-def _cleanup_test_credentials() -> None:
-    try:
-        Path(_credential_path).unlink(missing_ok=True)
-    except OSError:
-        pass
-    os.environ.pop("DJANGO_SECRET_KEY_FILE", None)
-
-
-atexit.register(_cleanup_test_credentials)
-import secrets
 
 from . import settings_base as base
 from .settings_base import *  # noqa: F403
@@ -64,44 +19,21 @@ ASGI_APPLICATION = "lx_annotate.asgi.application"
 
 DJANGO_SALT = str(secrets.token_hex(32).encode("ascii"))
 
+REST_FRAMEWORK = base.REST_FRAMEWORK.copy()
+MIDDLEWARE = base.MIDDLEWARE.copy()
 
-base_settings = import_module("lx_annotate.settings.settings_base")
-
-LOGGING = cast(dict[str, Any], LOGGING)
-REST_FRAMEWORK = cast(dict[str, Any], REST_FRAMEWORK)
-STORAGES = cast(dict[str, dict[str, str]], STORAGES)
-TEMPLATES = cast(list[dict[str, Any]], TEMPLATES)
-ROOT_URLCONF = cast(str, ROOT_URLCONF)
-STATIC_URL = cast(str, STATIC_URL)
-STATIC_ROOT = cast(str, STATIC_ROOT)
-STATICFILES_DIRS = cast(list[Path], STATICFILES_DIRS)
-STATICFILES_STORAGE = cast(str, STATICFILES_STORAGE)
-MEDIA_ROOT = cast(Path, MEDIA_ROOT)
-MEDIA_URL = cast(str, MEDIA_URL)
-DATABASES = cast(dict[str, Any], DATABASES)
-BASE_DIR = cast(Path, BASE_DIR)
-SECRET_KEY = cast(str, SECRET_KEY)
-LX_DTYPES_HOST_MODELS_MODULE = cast(str, LX_DTYPES_HOST_MODELS_MODULE)
-
-# Keep development settings usable for packaged runtime tests and local service
-# deployments.  The base settings use a checkout-relative SQLite database by
-# default; honor explicit service-provided database settings when present.
-
-DATABASES = {name: database.copy() for name, database in DATABASES.items()}
-_database_config = base_settings.config
-if "db_engine" in _database_config.model_fields_set:
-    DATABASES["default"]["ENGINE"] = _database_config.db_engine
-if "db_name" in _database_config.model_fields_set:
-    DATABASES["default"]["NAME"] = _database_config.db_name
-if DATABASES["default"]["ENGINE"] != "django.db.backends.postgresql":
-    DATABASES["default"].update(
-        USER=_database_config.db_user,
-        PASSWORD=_database_config.db_password,
-        HOST=_database_config.db_host,
-        PORT=_database_config.db_port,
-    )
-    if DATABASES["default"]["ENGINE"].startswith("django.db.backends.postgresql"):
-        DATABASES["default"]["OPTIONS"] = {"sslmode": _database_config.db_sslmode}
+DATABASES: dict[str, dict[str, Any]] = {
+    "default": {
+        "ENGINE": base.config.db_engine,
+        "NAME": base.config.db_name,
+        "USER": base.config.db_user,
+        "PASSWORD": base.config.db_password,
+        "HOST": base.config.db_host,
+        "PORT": base.config.db_port,
+    },
+}
+if base.config.db_engine.startswith("django.db.backends.postgresql"):
+    DATABASES["default"]["OPTIONS"] = {"sslmode": base.config.db_sslmode}
 
 # -----------------------------------------------------------------------------
 # 1. CORE OVERRIDES
@@ -113,7 +45,7 @@ DJANGO_VITE = {
     "default": {
         "dev_mode": False,
         "static_url_prefix": "",
-        "manifest_path": os.path.join(STATIC_ROOT, ".vite", "manifest.json"),
+        "manifest_path": os.path.join(base.STATIC_ROOT, ".vite", "manifest.json"),
     },
 }
 
@@ -126,8 +58,8 @@ CSRF_TRUSTED_ORIGINS = ["http://127.0.0.1:5173", "http://localhost:5173"]
 ENFORCE_AUTH = os.getenv("ENFORCE_AUTH", "0") == "1"
 
 # 5. TERMINOLOGY ROOT PROVISIONING
-TERMINOLOGY_AUTO_PROVISION = base_settings.TERMINOLOGY_AUTO_PROVISION
-TERMINOLOGY_ROOT = base_settings.TERMINOLOGY_ROOT
+TERMINOLOGY_AUTO_PROVISION = base.TERMINOLOGY_AUTO_PROVISION
+TERMINOLOGY_ROOT = base.TERMINOLOGY_ROOT
 
 if ENFORCE_AUTH:
     print("🔒 AUTH: ENFORCED (Keycloak Mock/Real)")
