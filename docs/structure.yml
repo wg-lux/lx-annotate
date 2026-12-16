@@ -10,6 +10,9 @@ boundaries:
   - "Feature YAML owns readiness; documentation is not production approval."
   - "Do not place secrets or clinical payloads in documentation."
 entrypoints:
+  - name: "dependency inventory"
+    file: "dependencies.md"
+    purpose: "Direct licenses, wheel evidence, storage impact and model weight boundaries"
   - name: "secret rotation"
     file: "guides/secret-rotation.md"
     purpose: "Application integration with the canonical LuxNix rotation catalog"
