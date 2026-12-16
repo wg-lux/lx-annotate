@@ -104,7 +104,7 @@ def setup_import(settings):
     PortalUserInfo.objects.create(user=user).centers.add(center)
     client = APIClient()
     client.force_authenticate(user)
-    raw = files("lx_dtypes").joinpath("data/study_metadata/research.yml").read_text()
+    raw = files("lx_dtypes").joinpath("data/studies/research.yml").read_text()
     return client, user, raw, set(AIDataSet.objects.values_list("pk", flat=True))
 
 

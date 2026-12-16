@@ -33,8 +33,25 @@ MAPPINGS = "/endoreg-api/media/studies/table-mappings/"
 COHORTS = "/endoreg-api/media/studies/cohorts/"
 
 
+@pytest.fixture(scope="module")
+def table_references(django_db_setup, django_db_blocker, packaged_registry):
+    """Share the projection across test savepoints, then roll back the module."""
+    from django.db import transaction
+    from endoreg_db.services.reference_data.clinical_projection import (
+        import_clinical_package,
+    )
+    from lx_dtypes.packages import load_registered_package
+
+    package = load_registered_package("dgvs_reporting", version="0.1.0")
+    with django_db_blocker.unblock(), transaction.atomic():
+        import_clinical_package(package)
+        with django_db_blocker.block():
+            yield
+        transaction.set_rollback(True)
+
+
 @pytest.fixture
-def table_context(packaged_registry, master_key, settings):
+def table_context(table_references, master_key, settings):
     from hashlib import sha256
 
     settings.DJANGO_SALT = sha256(b"deterministic study capture fixture").hexdigest()
@@ -52,12 +69,6 @@ def table_context(packaged_registry, master_key, settings):
             ]
         },
     )
-    from endoreg_db.services.reference_data.clinical_projection import (
-        import_clinical_package,
-    )
-    from lx_dtypes.packages import load_registered_package
-
-    import_clinical_package(load_registered_package("dgvs_reporting", version="0.1.0"))
     client = APIClient()
     client.force_authenticate(user)
     response = client.post(MAPPINGS, {"yaml": SPEC}, format="json")
