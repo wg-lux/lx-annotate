@@ -40,9 +40,10 @@ for _inherited_setting in (
     "LX_DTYPES_KB_REGISTRY",
 ):
     os.environ.pop(_inherited_setting, None)
-os.environ["LX_RUNTIME_ROOT"] = str(
-    Path(tempfile.gettempdir()) / f"lx_test_runtime_{uuid4().hex}"
-)
+_test_runtime_root = Path(tempfile.gettempdir()) / f"lx_test_runtime_{uuid4().hex}"
+# Production mode rejects a missing root, and tests may run in that mode.
+_test_runtime_root.mkdir(mode=0o700)
+os.environ["LX_RUNTIME_ROOT"] = str(_test_runtime_root)
 
 # Base settings resolve paths and secrets at import time, after isolation.
 from . import settings_base as base  # noqa: E402
