@@ -1576,8 +1576,8 @@ function scheduleRuntimeValidation(): void {
 }
 
 function handleBeforeUnload(event: BeforeUnloadEvent): void {
-  const blockedLocalEdits = !!draftSaveBlockedReason.value && dirtySinceMount.value
-  if (!flow.hasUnpersistedDraftChanges && !blockedLocalEdits) return
+  // The shell guards pending saves. Blocked local edits may have no persistable payload.
+  if (!draftSaveBlockedReason.value || !dirtySinceMount.value) return
   event.preventDefault()
   // Legacy browser support. Do not try to await a network save on beforeunload.
 }

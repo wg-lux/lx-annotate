@@ -99,6 +99,7 @@
         class="btn btn-primary"
         type="button"
         data-testid="persist-patient-examination"
+        aria-describedby="reporting-creation-hint"
         :disabled="
           patientExaminationCreationLoading ||
           !selectedPatientId ||
@@ -113,12 +114,23 @@
         ></span>
         Patientenuntersuchung anlegen
       </button>
-      <small class="text-muted">
-        {{
-          creationBlocked
-            ? 'Bitte zuerst Patient, Untersuchung und Berichtsvorlage auswählen.'
-            : 'Speichern Sie die Auswahl, um den Bericht zu beginnen.'
-        }}
+      <small
+        id="reporting-creation-hint"
+        class="text-muted"
+        role="status"
+      >
+        <template v-if="patientExaminationCreationLoading">Untersuchung wird angelegt…</template>
+        <template v-else-if="!selectedPatientId">Bitte wählen Sie einen Patienten aus.</template>
+        <template v-else-if="!selectedExaminationId"
+          >Bitte wählen Sie die Untersuchung aus.</template
+        >
+        <template v-else-if="creationBlocked"
+          >Wählen Sie die Berichtsvorlage und die passende Paketversion aus.</template
+        >
+        <template v-else
+          >Prüfen Sie die Auswahl und legen Sie die Untersuchung an, um den Bericht zu
+          beginnen.</template
+        >
       </small>
     </div>
   </div>

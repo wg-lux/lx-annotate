@@ -588,7 +588,11 @@ export function useReportingShellHarness() {
       }
       if (url === 'patient-examinations/examinations_dropdown/') {
         return Promise.resolve({
-          data: [{ id: 9, name: 'colonoscopy', nameDe: 'Koloskopie' }]
+          data: examinationRows.map((row) => ({
+            id: row.examinationId,
+            name: row.examination,
+            nameDe: row.examinationNameDe
+          }))
         })
       }
       if (url === 'cases/') {

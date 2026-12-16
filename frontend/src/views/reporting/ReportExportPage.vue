@@ -38,33 +38,44 @@
           erhalten.
         </div>
         <div
-          v-if="latestReport && !hasTextReport"
+          v-if="patientExaminationId && !loadingReport && !errorMessage && !hasTextReport"
           class="alert alert-info py-2"
         >
           Für den TXT-Export muss der Bericht zuerst im Berichtseditor gespeichert werden.
+          <RouterLink :to="`/reporting/${patientExaminationId}/report-editor`">Editor öffnen</RouterLink>
+          und „Entwurf speichern“ wählen.
         </div>
 
+        <p v-if="!hasPatientIdentity" class="small text-muted" role="status">
+          Für PDF und TXT bitte Vorname, Nachname und Geburtsdatum eingeben und mit dem Fall abgleichen.
+        </p>
         <div class="row g-3 mb-3">
           <div class="col-md-4">
-            <label class="form-label">Vorname</label>
+            <label class="form-label" for="export-first-name">Vorname</label>
             <input
+              id="export-first-name"
               v-model.trim="patient.firstName"
+              required
               class="form-control"
               autocomplete="off"
             />
           </div>
           <div class="col-md-4">
-            <label class="form-label">Nachname</label>
+            <label class="form-label" for="export-last-name">Nachname</label>
             <input
+              id="export-last-name"
               v-model.trim="patient.lastName"
+              required
               class="form-control"
               autocomplete="off"
             />
           </div>
           <div class="col-md-4">
-            <label class="form-label">Geburtsdatum</label>
+            <label class="form-label" for="export-dob">Geburtsdatum</label>
             <input
+              id="export-dob"
               v-model="patient.dob"
+              required
               class="form-control"
               type="date"
               autocomplete="off"
@@ -319,9 +330,7 @@ const canMakeReport = computed(
       (flow.reportFrameSelectionStatus !== 'loading' &&
         flow.reportFrameSelectionStatus !== 'error')) &&
     !!patientExaminationId.value &&
-    !!patient.value.firstName &&
-    !!patient.value.lastName &&
-    !!patient.value.dob
+    hasPatientIdentity.value
 )
 
 const hasPatientIdentity = computed(
@@ -441,9 +450,6 @@ async function loadLatestReport() {
       items.find((report) => report.id === flow.activeReportId) ?? items.at(0) ?? null
     if (latestReport.value !== null) {
       flow.setActiveReportId(latestReport.value.id)
-    }
-    if (!latestReport.value) {
-      successMessage.value = 'Kein Bericht für diesen Fall vorhanden.'
     }
   } catch (e: unknown) {
     if (!isCurrent()) {

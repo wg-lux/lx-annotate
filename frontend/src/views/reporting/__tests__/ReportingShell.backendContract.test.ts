@@ -666,6 +666,25 @@ describe('ReportingShell against the endoreg-db PatientExaminationSerializer con
   })
 
   describe('persisted draft integrity', () => {
+    it('warns before reloading the editor only while text is unsaved', async () => {
+      const flow = useReportingFlowStore()
+      enterFromWorklist(flow)
+      hoisted.routeRef.current.path = '/reporting/314/report-editor'
+      const wrapper = mountShell()
+      await flushPromises()
+      const canLeave = () => window.dispatchEvent(new Event('beforeunload', { cancelable: true }))
+      expect(canLeave()).toBe(true)
+      expect(savedDraftsFor(314)).toHaveLength(0)
+      flow.setRenderedReportText('Entwurf', 'manual')
+      expect(canLeave()).toBe(false)
+      await flow.flushDraftAutosave()
+      expect(savedDraftsFor(314)).toHaveLength(1)
+      expect(canLeave()).toBe(true)
+      flow.setRenderedReportText('Überarbeitet', 'manual')
+      wrapper.unmount()
+      expect(canLeave()).toBe(true)
+    })
+
     function seedCachedVerifiedDraft(flow: ReturnType<typeof useReportingFlowStore>) {
       const document = persistedDraftDocument()
       backend.drafts.set(314, {
