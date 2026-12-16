@@ -14,10 +14,11 @@
       v-model="templateName"
       class="form-select concept-input"
       data-concept-kind="report_template"
+      required
       :disabled="loading || !templates.length || disabled"
       @change="manualBundleKey = null"
     >
-      <option value="">{{ loading ? 'Vorlagen werden geladen…' : 'Bitte Vorlage wählen' }}</option>
+      <option value="">{{ templatePrompt }}</option>
       <option
         v-for="template in templates"
         :key="template.name"
@@ -39,9 +40,13 @@
       v-model="bundleKey"
       class="form-select concept-input"
       data-concept-kind="terminology"
-      :disabled="!templateName || disabled"
+      required
+      :disabled="!providers.length || disabled"
+      aria-describedby="reporting-package-hint"
     >
-      <option value="">Bitte Paket und Version wählen</option>
+      <option value="">
+        {{ templateName ? 'Bitte Paket und Version wählen' : 'Zuerst Vorlage wählen' }}
+      </option>
       <option
         v-for="bundle in providers"
         :key="key(bundle)"
@@ -53,9 +58,21 @@
         }}
       </option>
     </select>
-    <small class="form-text"
-      >Angezeigt werden veröffentlichte Vorlagen aller installierten Terminologieversionen.</small
+    <small
+      id="reporting-package-hint"
+      class="form-text"
+      role="status"
     >
+      <template v-if="templateName && !bundleKey">
+        Wählen Sie jetzt die Paketversion für diese Vorlage aus.
+      </template>
+      <template v-else-if="bundleKey"
+        >Die gewählte Version bestimmt die verfügbaren Befunde und Regeln.</template
+      >
+      <template v-else-if="templates.length"
+        >Nur veröffentlichte Vorlagen für diese Untersuchung werden angezeigt.</template
+      >
+    </small>
     <p
       v-if="error"
       class="text-danger mt-2"
@@ -154,6 +171,12 @@ const bundleKey = computed({
   }
 })
 const failedBundles = computed(() => bundles.value.filter((bundle) => bundle.error))
+const templatePrompt = computed(() => {
+  if (!props.examination) return 'Zuerst Untersuchung wählen'
+  if (loading.value) return 'Vorlagen werden geladen…'
+  if (error.value) return 'Vorlagen konnten nicht geladen werden'
+  return templates.value.length ? 'Bitte Vorlage wählen' : 'Keine Vorlage verfügbar'
+})
 
 watch([templateName, bundleKey], () => {
   const bundle = providers.value.find((entry) => key(entry) === bundleKey.value)
@@ -188,3 +211,11 @@ async function load() {
 }
 watch(() => props.examination, load, { immediate: true })
 </script>
+
+<style scoped>
+.reporting-template-picker {
+  min-width: 0;
+  width: 100%;
+  overflow-wrap: anywhere;
+}
+</style>

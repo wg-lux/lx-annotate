@@ -464,6 +464,57 @@ describe('ReportingShell single source of truth', () => {
   })
 
   describe('patient examination record', () => {
+    it.each([
+      [{ examination: 'gastroscopy' }, 'widersprechen sich'],
+      [{ examinationId: 99 }, 'Untersuchungs-ID 99'],
+      [{ examinationId: 0 }, 'Untersuchungs-ID ist ungültig'],
+      [{ examination: '' }, 'keinen Untersuchungsnamen']
+    ] as const)('blocks both catalog requests for inconsistent detail %j', async (detail, message) => {
+      overrideGet({ [DETAIL_URL]: examinationDetail(detail) })
+
+      const wrapper = mountShell()
+      await flushPromises()
+
+      expect(wrapper.text()).toContain(message)
+      expect(hoisted.knowledgeBaseGraphApi.fetchExaminationReportingContext).not.toHaveBeenCalled()
+      expect(hoisted.knowledgeBaseGraphApi.fetchKnowledgeBaseGraphSnapshot).not.toHaveBeenCalled()
+      expect(hoisted.findingsApi.getExaminationFindings).not.toHaveBeenCalled()
+    })
+
+    it('rejects an ambiguous name before requesting templates or findings', async () => {
+      overrideGet({
+        [DETAIL_URL]: examinationDetail({ examinationId: null }),
+        'patient-examinations/examinations_dropdown/': [
+          { id: 9, name: 'colonoscopy' },
+          { id: 10, name: 'Colonoscopy' }
+        ]
+      })
+
+      const wrapper = mountShell()
+      await flushPromises()
+
+      expect(wrapper.text()).toContain('nicht eindeutig')
+      expect(hoisted.knowledgeBaseGraphApi.fetchExaminationReportingContext).not.toHaveBeenCalled()
+      expect(hoisted.findingsApi.getExaminationFindings).not.toHaveBeenCalled()
+    })
+
+    it('uses the catalog spelling and ID for a unique name-only record', async () => {
+      overrideGet({
+        [DETAIL_URL]: examinationDetail({ examination: ' Colonoscopy ', examinationId: null })
+      })
+
+      const wrapper = mountShell(LifecycleContextProbe)
+      await flushPromises()
+
+      expect(wrapper.get('[data-testid="active-examination"]').text()).toBe('colonoscopy')
+      expect(hoisted.knowledgeBaseGraphApi.fetchExaminationReportingContext).toHaveBeenCalledWith(
+        PINNED_MODULE, PINNED_VERSION, 'colonoscopy'
+      )
+      expect(hoisted.findingsApi.getExaminationFindings).toHaveBeenCalledWith(9, {
+        moduleName: PINNED_MODULE, moduleVersion: PINNED_VERSION, patientExaminationId: 314
+      })
+    })
+
     it('loads the persisted examination record once per route entry', async () => {
       mountShell()
       await flushPromises()

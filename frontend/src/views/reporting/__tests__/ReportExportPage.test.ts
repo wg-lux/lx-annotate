@@ -310,6 +310,15 @@ describe('ReportExportPage', () => {
     expect(makeReport).not.toHaveBeenCalled()
   })
 
+  it('links to the current editor when no report text is available for export', async () => {
+    axiosGet.mockResolvedValueOnce({ data: [] })
+    const wrapper = mount(ReportExportPage, { global: { stubs: { RouterLink: true } } })
+    await flushPromises()
+    expect(wrapper.find('router-link-stub[to="/reporting/17/report-editor"]').exists()).toBe(true)
+    expect(wrapper.text()).toContain('„Entwurf speichern“')
+    expect(wrapper.get('[data-testid="download-text-report"]').attributes('disabled')).toBeDefined()
+  })
+
   it('downloads the persisted rendered report as a named UTF-8 text file', async () => {
     const wrapper = mount(ReportExportPage, {
       global: { stubs: { RouterLink: true } }
@@ -317,9 +326,14 @@ describe('ReportExportPage', () => {
     await flushPromises()
 
     const inputs = wrapper.findAll('input')
+    expect(wrapper.text()).toContain('mit dem Fall abgleichen')
+    expect(inputs.map(({ element }) => element.labels?.[0]?.textContent)).toEqual([
+      'Vorname', 'Nachname', 'Geburtsdatum'
+    ])
     await inputs[0].setValue('Ada')
     await inputs[1].setValue('Lovelace')
     await inputs[2].setValue('1815-12-10')
+    expect(wrapper.text()).not.toContain('mit dem Fall abgleichen')
     await wrapper.get('[data-testid="download-text-report"]').trigger('click')
 
     expect(createObjectUrl).toHaveBeenCalledOnce()

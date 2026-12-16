@@ -426,6 +426,27 @@ describe('reportingFlowStore template draft state', () => {
     expect(flow.hasUnpersistedDraftChanges).toBe(false)
   })
 
+  it('does not announce a save when an edit is undone before autosave runs', async () => {
+    const flow = useReportingFlowStore()
+    flow.setPatientExaminationContext({ patientExaminationId: PATIENT_EXAMINATION_ID })
+    flow.setRuntimeDraft({
+      draftId: 'draft_42',
+      patientExaminationId: PATIENT_EXAMINATION_ID,
+      moduleName: '',
+      templateName: null,
+      payload: { patient: 'patient_7', examiners: [], examination: 'colonoscopy', patientFindings: [] },
+      hydratedFrom: 'backend_context',
+      updatedAt: '2026-03-19T13:55:00.000Z'
+    })
+    flow.markDraftPersistenceHydrated(null)
+    flow.setRenderedReportText('Entwurf', 'manual')
+    await vi.advanceTimersByTimeAsync(1)
+    flow.setRenderedReportText('', 'generated')
+    await vi.advanceTimersByTimeAsync(AUTOSAVE_SETTLE_MS)
+    expect(hoisted.reportDraftApi.savePatientExaminationDraft).not.toHaveBeenCalled()
+    expect(flow.draftPersistenceStatus).toBe('idle')
+  })
+
   it('tracks whether the current runtime draft has unpersisted changes', async () => {
     const flow = useReportingFlowStore()
     flow.bindAuthSubject('oidc:user-1')

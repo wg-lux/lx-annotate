@@ -1067,6 +1067,8 @@ export const useReportingFlowStore = defineStore('reportingFlow', () => {
     if (draftPersistencePromise.value) {
       return draftPersistencePromise.value
     }
+    // A scheduled save can outlive hydration or an edit that has been undone.
+    if (!currentDraftPersistencePayload.value || !hasUnpersistedDraftChanges.value) return
     const generation = draftPersistenceGeneration
     draftPersistenceStatus.value = 'saving'
     draftPersistenceError.value = null

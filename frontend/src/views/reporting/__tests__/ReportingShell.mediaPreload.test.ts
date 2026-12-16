@@ -448,6 +448,8 @@ describe('ReportingShell media preload', () => {
     await flushPromises()
     const originalDraft = hoisted.flowRef.current.currentRuntimeDraft
     expect(originalDraft?.payload.examination).toBe('')
+    expect(hoisted.knowledgeBaseGraphApi.fetchKnowledgeBaseGraphSnapshot).not.toHaveBeenCalled()
+    expect(hoisted.findingsApi.getExaminationFindings).not.toHaveBeenCalled()
     expect(wrapper.find('[data-testid="resolved-patient-examination"]').exists()).toBe(false)
     await wrapper.get('#reporting-recovery-examination').setValue('9')
     await wrapper.get('[data-testid="examination-recovery"] button').trigger('click')
@@ -1898,6 +1900,7 @@ describe('ReportingShell media preload', () => {
       templateName: 'colonoscopy_template',
       verificationStatus: 'verified'
     })
+    expect(hoisted.flowRef.current.flushDraftAutosave).toHaveBeenCalledTimes(1)
   })
 
   it('keeps the template chosen at creation and fails loudly when it cannot be loaded', async () => {
@@ -1905,6 +1908,7 @@ describe('ReportingShell media preload', () => {
 
     expect(hoisted.flowRef.current.selectedTemplateName).toBe('colonoscopy_template')
     expect(hoisted.flowRef.current.runtimeDraftsByPatientExaminationId['401']).toBeUndefined()
+    expect(hoisted.flowRef.current.flushDraftAutosave).not.toHaveBeenCalled()
     expect(wrapper.text()).toContain('Bitte wählen Sie eine veröffentlichte Berichtsvorlage aus.')
   })
 
@@ -2133,7 +2137,15 @@ describe('ReportingShell media preload', () => {
         }
       }
     ])
+    const examination = {
+      id: 9,
+      name: 'star_upper_gi_endoscopy',
+      nameDe: 'Ösophagogastroduodenoskopie'
+    }
     hoisted.axiosApi.get.mockImplementation((url: string) => {
+      if (url === 'patient-examinations/examinations_dropdown/') {
+        return Promise.resolve({ data: [examination] })
+      }
       if (url === 'cases/') {
         const caseResponse: PatientCase = {
           id: 5,
@@ -2147,11 +2159,7 @@ describe('ReportingShell media preload', () => {
           patientExaminations: [
             {
               id: 314,
-              examination: {
-                id: 9,
-                name: 'star_upper_gi_endoscopy',
-                nameDe: 'Ösophagogastroduodenoskopie'
-              },
+              examination,
               patientData: { id: 42 },
               dateStart: '2026-03-10'
             }
@@ -2168,8 +2176,8 @@ describe('ReportingShell media preload', () => {
         return Promise.resolve({
           data: {
             id: 314,
-            examination: 'star_upper_gi_endoscopy',
-            examinationId: 9,
+            examination: examination.name,
+            examinationId: examination.id,
             patientData: { id: 42 },
             date_start: '2026-03-10',
             examiners: []

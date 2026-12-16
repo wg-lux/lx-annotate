@@ -18,6 +18,25 @@ function mountContext() {
 }
 
 describe('ReportingContextSelection', () => {
+  it('explains the remaining setup steps and announces creation', async () => {
+    const wrapper = mountContext()
+    const create = wrapper.get<HTMLButtonElement>('[data-testid="persist-patient-examination"]')
+    const hint = wrapper.get('[role="status"]')
+    expect(create.attributes('aria-describedby')).toBe(hint.attributes('id'))
+    expect(hint.text()).toContain('Patienten')
+    await wrapper.setProps({ selectedPatientId: 12, creationBlocked: true })
+    expect(hint.text()).toContain('Untersuchung')
+    await wrapper.setProps({ selectedExaminationId: 34 })
+    expect(hint.text()).toContain('Paketversion')
+    expect(create.element.disabled).toBe(true)
+    await wrapper.setProps({ creationBlocked: false })
+    expect(create.element.disabled).toBe(false)
+    expect(hint.text()).toContain('Bericht zu beginnen')
+    await wrapper.setProps({ patientExaminationCreationLoading: true })
+    expect(hint.text()).toContain('wird angelegt')
+    expect(create.element.disabled).toBe(true)
+  })
+
   it('emits selection values and requires both selections before creating context', async () => {
     const wrapper = mountContext()
     const create = wrapper.get<HTMLButtonElement>('[data-testid="persist-patient-examination"]')

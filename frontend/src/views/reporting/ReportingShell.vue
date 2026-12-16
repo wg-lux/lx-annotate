@@ -790,7 +790,7 @@ import {
   type ReportTemplateLifecycleChange
 } from './reportTemplateLifecycleContext'
 import { normalizeReportingIndicationSelections } from './reportingIndicationContract'
-import { resolveReportingExamination } from './reportingExaminationResolution'
+import { requireResolvedReportingExamination } from './reportingExaminationResolution'
 import { useReportingKnowledgeBase } from './useReportingKnowledgeBase'
 import { reportTemplateSelectionContextKey } from './reportTemplateSelectionContext'
 import { reportBuilderContextKey } from './reportBuilderContext'
@@ -2247,14 +2247,7 @@ function extractExaminationName(raw: Record<string, unknown>): string {
 }
 
 function extractExaminationId(raw: Record<string, unknown>): number | null {
-  const id = toPositiveInteger(raw.examinationId ?? raw.examination_id)
-  if (id) return id
-  const resolution = resolveReportingExamination({
-    catalog: examinations.value,
-    selectedExaminationId: null,
-    examinationName: extractExaminationName(raw)
-  })
-  return resolution.status === 'resolved' ? resolution.examination.id : null
+  return toPositiveInteger(raw.examinationId ?? raw.examination_id)
 }
 
 function extractDraftDate(raw: Record<string, unknown>): string | null {
@@ -2924,18 +2917,31 @@ function resetTemplateDraftPresentation(): void {
   flow.setLastTemplateValidation(null)
 }
 
+async function fetchReportingDetail(patientExaminationId: number): Promise<Record<string, unknown>> {
+  const response = await axiosInstance.get(
+    r(endpoints.examination.patientExaminationDetail(patientExaminationId))
+  )
+  const detail = readRecord(response.data)
+  const examinationName = extractExaminationName(detail)
+  const rawId = detail.examinationId ?? detail.examination_id
+  // An unassigned record stays editable through the examination recovery form.
+  if (!examinationName && rawId == null) return detail
+  const id = extractExaminationId(detail)
+  if (rawId != null && !id) throw new Error('Die gespeicherte Untersuchungs-ID ist ungültig.')
+  await initialExaminations
+  if (examinationStore.error) throw new Error(examinationStore.error)
+  const examination = requireResolvedReportingExamination({
+    catalog: examinations.value,
+    selectedExaminationId: examinationName ? id : null,
+    examinationName
+  })
+  return { ...detail, examination: examination.name, examinationId: examination.id }
+}
+
 async function readBootstrapDetail(
   evaluation: DraftBootstrapContext
 ): Promise<Record<string, unknown>> {
-  const detail =
-    evaluation.detail ??
-    readRecord(
-      (
-        await axiosInstance.get(
-          r(endpoints.examination.patientExaminationDetail(evaluation.patientExaminationId))
-        )
-      ).data
-    )
+  const detail = evaluation.detail ?? (await fetchReportingDetail(evaluation.patientExaminationId))
   assertBootstrapContextCurrent(evaluation)
   assertPatientExaminationKnowledgeBaseCompatibility(detail, evaluation)
   return detail
@@ -2959,7 +2965,7 @@ async function loadExaminationTemplates(
     : null
   const templates = projection?.reportTemplates ?? []
   const concepts = projection?.concepts ?? null
-  if (templates.length) {
+  if (!examinationName || templates.length) {
     return Object.freeze({
       templates: Object.freeze([...templates]),
       availability: Object.freeze([]),
@@ -3384,14 +3390,8 @@ async function loadPatientExaminationDraftContext(
 }
 
 async function loadScopedFindings(detail: Record<string, unknown>, context: DraftBootstrapContext) {
-  await initialExaminations
   assertBootstrapContextCurrent(context)
   const examinationId = extractExaminationId(detail)
-  if (!examinationId && extractExaminationName(detail) && context.moduleName) {
-    throw new Error(
-      'Die gespeicherte Untersuchung lässt sich dem Untersuchungskatalog nicht eindeutig zuordnen.'
-    )
-  }
   return examinationId && context.moduleName && context.moduleVersion
     ? findingsApi.getExaminationFindings(examinationId, {
         moduleName: context.moduleName,
@@ -3524,8 +3524,8 @@ async function createInitialRuntimeDraft(
     await bootstrapCreatedExaminationDraft(patientExaminationId, option, context, boundTemplateName)
   } else {
     await bootstrapRuntimeDraft(patientExaminationId, option, context)
+    flow.markDraftPersistenceHydrated(null)
   }
-  flow.markDraftPersistenceHydrated(null)
 }
 
 function creationTemplateNameFor(patientExaminationId: number): string | null {
@@ -3544,7 +3544,10 @@ async function bootstrapCreatedExaminationDraft(
     flow.setTemplateSelection({ templateName, templateIdentity: null })
   }
   await bootstrapRuntimeDraft(patientExaminationId, option, context, false)
+  assertBootstrapContextCurrent(context)
   creationTemplateBinding = null
+  // The case endpoint stores the package, but only the draft records the chosen template.
+  await flow.flushDraftAutosave()
 }
 
 async function activateRestoredDraft(
@@ -3711,10 +3714,7 @@ async function selectPersistedExaminationBundle(
   patientExaminationId: number,
   generation: number
 ): Promise<Record<string, unknown>> {
-  const response = await axiosInstance.get(
-    r(endpoints.examination.patientExaminationDetail(patientExaminationId))
-  )
-  const detail = readRecord(response.data)
+  const detail = await fetchReportingDetail(patientExaminationId)
   if (
     generation !== draftBootstrapGeneration ||
     patientExaminationId !== activePatientExaminationId.value
@@ -3886,6 +3886,7 @@ function stepStatusLabel(item: WorkflowItem) {
     return 'Fall wählen'
   }
   if (item.requiresVerifiedTemplate && !hasVerifiedTemplateContext.value) {
+    if (templateLoading.value || draftBootstrapInFlight.value) return 'Vorlage wird geprüft…'
     return 'Verifizierte Vorlage erforderlich'
   }
   if (isNavItemActive(item)) return 'Aktuell'
@@ -4002,6 +4003,21 @@ onBeforeUnmount(() => {
   mediaPreloadRequestGeneration += 1
   flow.clearMediaPreload()
 })
+
+watch(
+  () => flow.hasUnpersistedDraftChanges,
+  (dirty, _, onCleanup) => {
+    if (!dirty) return
+    const warn = (event: BeforeUnloadEvent) => {
+      event.preventDefault()
+    }
+    window.addEventListener('beforeunload', warn)
+    onCleanup(() => {
+      window.removeEventListener('beforeunload', warn)
+    })
+  },
+  { immediate: true, flush: 'sync' }
+)
 
 const draftSummaryLabel = computed(() => {
   if (
