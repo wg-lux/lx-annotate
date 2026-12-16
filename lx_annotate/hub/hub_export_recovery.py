@@ -2,6 +2,9 @@
 
 from __future__ import annotations
 
+from collections.abc import Mapping
+from typing import Literal
+
 from cryptography.exceptions import InvalidTag
 from django.contrib.auth.base_user import AbstractBaseUser
 from django.core.exceptions import ValidationError as DjangoValidationError
@@ -39,6 +42,12 @@ def _block(
     code: HubRecoveryBlockerCode, detail: str, action: Action
 ) -> HubRecoveryBlocker:
     return HubRecoveryBlocker(code=code, detail=detail, action=action)
+
+
+def _inspected_task_id(task: Mapping[str, object]) -> object:
+    # Scheduled entries wrap the task in "request"; active and reserved do not.
+    request = task.get("request")
+    return request.get("id") if isinstance(request, dict) else task.get("id")
 
 
 def retained_source_present(video: VideoFile) -> bool:
@@ -181,7 +190,9 @@ def preflight_video(
         blockers = list(assessment.blockers)
         completed = False
         payload_verified = False
-        transport_configuration = "not_checked"
+        transport_configuration: Literal["not_checked", "configured", "unavailable"] = (
+            "not_checked"
+        )
         actions: list[Action] = []
         try:
             if not blockers:
@@ -418,7 +429,7 @@ def inspect_cleanup(video: VideoFile) -> dict[str, object]:
             for q in worker_queues
         )
     observed = any(
-        (task.get("request") or task).get("id") == history.task_id
+        _inspected_task_id(task) == history.task_id
         for response in responses
         if response
         for tasks in response.values()

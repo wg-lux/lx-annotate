@@ -51,8 +51,12 @@ class Command(BaseCommand):
             yaml.safe_load(ages_path.read_text()), strict=True
         )
         manifest = build_release_candidate(
-            plan=AIDatasetSplitPlan.objects.get(pk=options["plan_id"]),
-            user=get_user_model().objects.get(pk=options["user_id"]),
+            plan=AIDatasetSplitPlan.objects.get(
+                pk=TypeAdapter(int).validate_python(options["plan_id"], strict=True)
+            ),
+            user=get_user_model().objects.get(
+                pk=TypeAdapter(int).validate_python(options["user_id"], strict=True)
+            ),
             label_codes=labels,
             ages_at_examination=ages,
             transformation_version=TypeAdapter(Code).validate_python(

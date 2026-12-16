@@ -558,20 +558,27 @@ def generate_report_from_context(
     remaining_findings = list(data.documented_findings)
     remaining_notes = list(data.section_notes)
     output: list[str] = []
-    for section in sections:
+    for outline_section in sections:
         names = {
-            item if isinstance(item, str) else item.finding for item in section.findings
+            item if isinstance(item, str) else item.finding
+            for item in outline_section.findings
         }
-        findings = [item for item in remaining_findings if item.get("finding") in names]
-        notes = [note for note in remaining_notes if note.name == section.name]
+        section_findings = [
+            item for item in remaining_findings if item.get("finding") in names
+        ]
+        notes = [note for note in remaining_notes if note.name == outline_section.name]
         remaining_findings = [
             item for item in remaining_findings if item.get("finding") not in names
         ]
         remaining_notes = [
-            note for note in remaining_notes if note.name != section.name
+            note for note in remaining_notes if note.name != outline_section.name
         ]
-        output.append(section.title_de if data.language == "de" else section.title_en)
-        for finding in findings:
+        output.append(
+            outline_section.title_de
+            if data.language == "de"
+            else outline_section.title_en
+        )
+        for finding in section_findings:
             output.extend(render_finding(finding))
         for note in notes:
             output.append(
@@ -582,7 +589,7 @@ def generate_report_from_context(
                     concept_only=True,
                 )
             )
-        if not findings and not notes:
+        if not section_findings and not notes:
             output.append(
                 "Nicht dokumentiert." if data.language == "de" else "Not documented."
             )

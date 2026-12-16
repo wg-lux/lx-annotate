@@ -68,16 +68,16 @@ def validate_study_terminology(metadata: StudyMetadata) -> None:
             )
         for rule in metadata.text_extraction:
             packages[(rule.module, rule.version)].get_finding(rule.finding)
-        for rule in metadata.classification_text_extraction:
-            package = packages[(rule.module, rule.version)]
-            finding = package.get_finding(rule.finding)
-            classification = package.get_classification(rule.classification)
-            package.get_classification_choice(rule.choice)
-            if rule.classification not in _names(finding.classifications):
+        for choice_rule in metadata.classification_text_extraction:
+            package = packages[(choice_rule.module, choice_rule.version)]
+            finding = package.get_finding(choice_rule.finding)
+            classification = package.get_classification(choice_rule.classification)
+            package.get_classification_choice(choice_rule.choice)
+            if choice_rule.classification not in _names(finding.classifications):
                 raise ValueError(
                     "Text extraction classification is not defined for its finding"
                 )
-            if rule.choice not in _names(classification.classification_choices):
+            if choice_rule.choice not in _names(classification.classification_choices):
                 raise ValueError(
                     "Text extraction choice is not defined for its classification"
                 )

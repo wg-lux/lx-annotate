@@ -22,18 +22,17 @@ DJANGO_SALT = str(secrets.token_hex(32).encode("ascii"))
 REST_FRAMEWORK = base.REST_FRAMEWORK.copy()
 MIDDLEWARE = base.MIDDLEWARE.copy()
 
-DATABASES: dict[str, dict[str, Any]] = {
-    "default": {
-        "ENGINE": base.config.db_engine,
-        "NAME": base.config.db_name,
-        "USER": base.config.db_user,
-        "PASSWORD": base.config.db_password,
-        "HOST": base.config.db_host,
-        "PORT": base.config.db_port,
-    },
+_default_database: dict[str, Any] = {
+    "ENGINE": base.config.db_engine,
+    "NAME": base.config.db_name,
+    "USER": base.config.db_user,
+    "PASSWORD": base.config.db_password,
+    "HOST": base.config.db_host,
+    "PORT": base.config.db_port,
 }
 if base.config.db_engine.startswith("django.db.backends.postgresql"):
-    DATABASES["default"]["OPTIONS"] = {"sslmode": base.config.db_sslmode}
+    _default_database["OPTIONS"] = {"sslmode": base.config.db_sslmode}
+DATABASES = {"default": _default_database}
 
 # -----------------------------------------------------------------------------
 # 1. CORE OVERRIDES
