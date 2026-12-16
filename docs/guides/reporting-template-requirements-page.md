@@ -423,13 +423,22 @@ The editor creates/updates structured report submissions linked to the case.
 
 - Route: `/reporting/<patient_examination_id>/frame-selector`
 - Main goal: Select representative frames for segments and optionally link findings.
-- Typical actions:
+From a linked video with both anonymization and segment review completed, select a
+saved segment on the timeline and choose **Segmentbild für den Bericht auswählen**.
+The selector matches the `video` and `segment` query parameters against the
+examination's eligible segments. If the requested target is unavailable, choose a
+segment explicitly. Other examination images load on demand for direct video links.
 
-1. Select a segment.
-2. Set a representative frame manually or with helper actions.
-3. Optionally attach/remove finding links.
+1. Inspect the proposed or saved image. Step by one or five frames, or enter a
+   frame number and choose **Vorschau anzeigen**. Browsing does not save a frame.
+   The preview uses the processed stream and displays the returned timestamp.
+2. Choose a saved finding and select **Bild mit Befund verknüpfen** to save the
+   verified preview with that finding. The selector checks the returned frame and
+   finding association before confirming success.
+3. To save a representative frame directly, use **Bild speichern** or
+   **Zufallsbild speichern**. **Auswahl löschen** clears the saved selection.
 
-Use this step when image/video evidence selection is needed.
+Linking evidence does not change the separate PDF image selection.
 
 ### Step 7: Finalization / Artifacts
 

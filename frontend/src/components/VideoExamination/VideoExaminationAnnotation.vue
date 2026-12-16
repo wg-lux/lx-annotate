@@ -159,6 +159,10 @@
                       {{ option.label }}
                     </button>
                   </div>
+                  <small v-if="metadataFailed" role="alert">
+                    Einige Patientendaten konnten nicht geladen werden. Zum Wiederholen Liste erneut öffnen.
+                  </small>
+                  <small v-else-if="metadataLoading" role="status">Patientendaten werden geladen…</small>
                   <button
                     v-for="video in filteredSelectableVideos"
                     :key="video.id"
@@ -505,7 +509,6 @@
                     @segment-select="handleSegmentSelect"
                     @segment-label-change="handleSegmentLabelChange"
                     @segment-resize="handleSegmentResize"
-                    @segment-move="handleSegmentMove"
                     @segment-create="handleCreateSegment"
                     @segment-delete="handleSegmentDelete"
                     @time-selection="handleTimeSelection"
@@ -954,10 +957,10 @@
                 "
                 class="btn btn-outline-primary ms-2"
                 type="button"
-                :disabled="openingReporting"
+                :disabled="openingReporting || (selectedSegmentId !== null && !reportSegment)"
                 @click="openReporting('evidence')"
               >
-                Videobilder für den Bericht auswählen
+                {{ selectedSegmentId === null ? 'Videobilder für den Bericht auswählen' : 'Segmentbild für den Bericht auswählen' }}
               </button>
             </div>
           </div>
@@ -1008,7 +1011,7 @@ import VideoProvenanceRepairPanel from './VideoProvenanceRepairPanel.vue'
 import ElectricalMeasurementLane from './ElectricalMeasurementLane.vue'
 import ElectricalActivationLane from './ElectricalActivationLane.vue'
 import { loadElectricalLaneEnabled, saveElectricalLaneEnabled } from './electricalLane'
-import { ref, computed, onMounted, onUnmounted, watch, nextTick } from 'vue'
+import { ref, shallowRef, triggerRef, computed, onMounted, onUnmounted, watch, nextTick } from 'vue'
 import { useStudyVocabularyStore } from '@/stores/studyVocabularyStore'
 import {
   useVideoStore,
@@ -1265,7 +1268,8 @@ const openingReporting = ref(false)
 function reportingHandoffTarget(
   videoId: number,
   examinationId: number | null | undefined,
-  destination: 'case' | 'evidence'
+  destination: 'case' | 'evidence',
+  segmentId?: number
 ) {
   const query = {
     fileId: String(videoId),
@@ -1278,7 +1282,7 @@ function reportingHandoffTarget(
   if (destination === 'evidence') {
     return {
       path: `/reporting/${String(examinationId)}/frame-selector`,
-      query: { video: String(videoId) }
+      query: { video: String(videoId), ...(segmentId ? { segment: String(segmentId) } : {}) }
     }
   }
   return {
@@ -1293,6 +1297,7 @@ async function openReporting(destination: 'case' | 'evidence' = 'case'): Promise
     await router.push('/reporting/case-setup')
     return
   }
+  const segmentId = reportSegment.value?.id
   openingReporting.value = true
   try {
     const { data } = await axiosInstance.get<{
@@ -1300,9 +1305,15 @@ async function openReporting(destination: 'case' | 'evidence' = 'case'): Promise
       pseudoExamination?: { linkedPatientExaminationId?: number | null } | null
     }>(r(endpoints.media.videoCaseResolution(videoId)))
     if (selectedVideoId.value !== videoId) return
+    if (destination === 'evidence' && (
+      selectedSegmentId.value !== (segmentId ?? null) ||
+      reportSegment.value?.id !== segmentId ||
+      getVideoAnonymizationStatus(videoId) !== 'validated' ||
+      !isAnnotationFinished(videoId)
+    )) return
     const examinationId =
       data.linkedPatientExaminationId ?? data.pseudoExamination?.linkedPatientExaminationId
-    await router.push(reportingHandoffTarget(videoId, examinationId, destination))
+    await router.push(reportingHandoffTarget(videoId, examinationId, destination, segmentId))
   } catch (error) {
     showErrorMessage(
       `Die Fallzuordnung konnte nicht geladen werden: ${getRequestErrorMessage(error)}`
@@ -1476,7 +1487,7 @@ const isVideoDropdownOpen = ref<boolean>(false)
 const videoDropdownSearch = ref<string>('')
 const videoDropdownFilter = ref<VideoDropdownFilter>('all')
 const vocabulary = useStudyVocabularyStore()
-const videoSensitiveMetaMap = ref<Record<number, VideoSensitiveMeta>>({})
+const videoSensitiveMetaMap = shallowRef<Record<number, VideoSensitiveMeta>>({})
 // Video Dropdown Watcher
 
 const cancelPlaybackUiUpdate = (): void => {
@@ -1738,9 +1749,6 @@ function toggleVideoDropdown(): void {
     return
   }
   isVideoDropdownOpen.value = !isVideoDropdownOpen.value
-  if (isVideoDropdownOpen.value) {
-    void loadSensitiveMetaForVideos(videos.value.map((v) => v.id))
-  }
 }
 
 function closeVideoDropdown(): void {
@@ -1796,35 +1804,6 @@ const getVideoPatientAgeLabel = (videoId: number): string => {
     videoId in videoSensitiveMetaMap.value ? videoSensitiveMetaMap.value[videoId] : undefined
   const patientAge = getAgeFromDob(meta?.patient_dob)
   return patientAge == null ? 'Unbekannt' : `${String(patientAge)} J.`
-}
-
-const loadSensitiveMetaForVideos = async (videoIds: number[]): Promise<void> => {
-  const missingIds = videoIds.filter((id) => !(id in videoSensitiveMetaMap.value))
-  if (missingIds.length === 0) {
-    return
-  }
-
-  const results = await Promise.all(
-    missingIds.map(async (id) => {
-      try {
-        const { data } = await axiosInstance.get<VideoSensitiveMeta>(
-          r(`media/videos/${String(id)}/sensitive-metadata/`)
-        )
-        return { id, data }
-      } catch {
-        return { id, data: { patient_dob: null, patient_gender_name: null } }
-      }
-    })
-  )
-
-  const nextMap = { ...videoSensitiveMetaMap.value }
-  results.forEach(({ id, data }) => {
-    nextMap[id] = {
-      patient_dob: data.patientDob ?? data.patient_dob ?? null,
-      patient_gender_name: data.patientGenderName ?? data.patient_gender_name ?? null
-    }
-  })
-  videoSensitiveMetaMap.value = nextMap
 }
 
 const selectableVideos = computed(() => videoList.value.videos)
@@ -1977,6 +1956,57 @@ const isSegmentEditingUnlocked = computed(() => route.query.editSegments === '1'
 const baseAnnotatorPrincipal = computed(() =>
   getAnnotatorPrincipalFromAuthUser(authStore.user as Record<string, unknown> | null)
 )
+
+// Age and gender are searchable across the list. Bound requests while the picker is open.
+const metadataLoading = ref(false)
+const metadataFailed = ref(false)
+const metadataConcurrency = 4
+watch([isVideoDropdownOpen, videos, baseAnnotatorPrincipal], async ([open, list, user], previous, onCleanup) => {
+  if (user !== previous[2]) videoSensitiveMetaMap.value = {}
+  metadataFailed.value = false
+  metadataLoading.value = false
+  if (!open) return
+
+  const missing = list.map(({ id }) => id).filter((id) => !(id in videoSensitiveMetaMap.value))
+  if (!missing.length) return
+  const controller = new AbortController()
+  const { signal } = controller
+  onCleanup(() => {
+    controller.abort()
+    if (metadataLoading.value) triggerRef(videoSensitiveMetaMap)
+  })
+  let completed = 0
+  const pending = missing.values()
+  async function loadNext() {
+    for (const id of pending) {
+      if (signal.aborted) return
+      try {
+        const { data } = await axiosInstance.get<VideoSensitiveMeta>(
+          r(`media/videos/${String(id)}/sensitive-metadata/`), { signal }
+        )
+        if (signal.aborted) return
+        videoSensitiveMetaMap.value[id] = {
+          patient_dob: data.patientDob ?? data.patient_dob ?? null,
+          patient_gender_name: data.patientGenderName ?? data.patient_gender_name ?? null
+        }
+      } catch {
+        if (signal.aborted) return
+        metadataFailed.value = true
+      }
+      // Show early results without recomputing the entire searchable list per response.
+      if (++completed === metadataConcurrency && completed < missing.length) {
+        triggerRef(videoSensitiveMetaMap)
+      }
+    }
+  }
+
+  metadataLoading.value = true
+  await Promise.all(Array.from({ length: Math.min(metadataConcurrency, missing.length) }, loadNext))
+  if (!signal.aborted) {
+    triggerRef(videoSensitiveMetaMap)
+    metadataLoading.value = false
+  }
+})
 
 // Optional electrosurgical lane: off by default, remembered per browser.
 const showElectricalLane = ref(loadElectricalLaneEnabled())
@@ -2263,6 +2293,11 @@ const timelineSegmentsForSelectedVideo = computed<Segment[]>(() => {
 
   return rawSegments.value.filter((s) => s.videoID === selectedVideoId.value)
 })
+
+const reportSegment = computed(() => timelineSegmentsForSelectedVideo.value.find(
+  (segment) => segment.id === selectedSegmentId.value && segment.id > 0 &&
+    !segment.isDraft && !segment.isDirty && (!segment.syncState || segment.syncState === 'clean')
+))
 
 const navigationLabels = ref<string[]>([])
 const navigationQueue = computed(() =>
@@ -2651,69 +2686,20 @@ const handleSegmentLabelChange = (...args: unknown[]): void => {
   }
 }
 
-const handleSegmentResize = (...args: unknown[]): void => {
-  if (!canMutateSelectedSegments.value) {
-    return
-  }
-
-  const [segmentId, newStart, newEnd, _mode, _final] = args as [
-    number,
-    number,
-    number,
-    string,
-    boolean?
-  ]
-
-  if (!Number.isFinite(segmentId)) {
-    return
-  }
-
+const handleSegmentResize = (
+  segmentId: number,
+  startTime: number,
+  endTime: number,
+  _mode: string,
+  final?: boolean
+): void => {
+  if (!canMutateSelectedSegments.value || !Number.isFinite(segmentId)) return
   if (segmentId < 0) {
-    if (videoStore.draftSegment?.id !== segmentId) {
-      return
-    }
-    videoStore.patchDraftSegment(segmentId, {
-      startTime: newStart,
-      endTime: newEnd
-    })
-    if (_final) {
-      void videoStore.commitDraft()
-    }
+    if (videoStore.draftSegment?.id !== segmentId) return
+    videoStore.patchDraftSegment(segmentId, { startTime, endTime })
+    if (final) void videoStore.commitDraft()
   } else {
-    // Existing segment: patch locally and mark isDirty
-    videoStore.patchSegmentLocally(segmentId, {
-      startTime: newStart,
-      endTime: newEnd
-    })
-  }
-
-  // ❌ Absolutely no backend call here, this should use the drafts because of the load on the backend.
-}
-
-const handleSegmentMove = (...args: unknown[]): void => {
-  if (!canMutateSelectedSegments.value) {
-    return
-  }
-
-  const [segmentId, newStart, newEnd, _final] = args as [number, number, number, boolean?]
-
-  if (!Number.isFinite(segmentId)) {
-    return
-  }
-
-  if (segmentId < 0) {
-    if (videoStore.draftSegment?.id !== segmentId) {
-      return
-    }
-    videoStore.patchDraftSegment(segmentId, {
-      startTime: newStart,
-      endTime: newEnd
-    })
-  } else {
-    videoStore.patchSegmentLocally(segmentId, {
-      startTime: newStart,
-      endTime: newEnd
-    })
+    videoStore.patchSegmentLocally(segmentId, { startTime, endTime })
   }
 }
 

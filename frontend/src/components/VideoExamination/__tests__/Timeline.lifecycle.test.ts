@@ -31,6 +31,7 @@ describe('Timeline lifecycle ownership', () => {
 
   const props = {
     video: { duration: 120 },
+    selectionMode: true,
     segments: [{
       id: 1,
       label: 'outside',
@@ -51,7 +52,7 @@ describe('Timeline lifecycle ownership', () => {
     expect(ResizeObserverStub.instances).toHaveLength(0)
   })
 
-  it('replaces segment pointer handlers instead of accumulating them', async () => {
+  it('retains pointer handlers through edits and removes them when the segment leaves', async () => {
     const addPointer = vi.spyOn(HTMLElement.prototype, 'addEventListener')
     const removePointer = vi.spyOn(HTMLElement.prototype, 'removeEventListener')
     const wrapper = mount(Timeline, { props })
@@ -70,8 +71,43 @@ describe('Timeline lifecycle ownership', () => {
     const adds = addPointer.mock.calls.filter(
       ([type]) => type.startsWith('pointer')
     ).length
-    expect(removes).toBe(4)
-    expect(adds).toBeGreaterThan(initialAdds)
+    expect(initialAdds).toBeGreaterThanOrEqual(4)
+    expect(removes).toBe(0)
+    expect(adds).toBe(initialAdds)
+    await wrapper.setProps({ segments: [] })
+    expect(removePointer.mock.calls.filter(([type]) => type.startsWith('pointer'))).toHaveLength(4)
+    wrapper.unmount()
+  })
+
+  it('commits only completed gestures after a same-ID update', async () => {
+    const wrapper = mount(Timeline, { props })
+    const segment = wrapper.get<HTMLElement>('.segment')
+    const el = segment.element
+    el.setPointerCapture = vi.fn()
+    el.releasePointerCapture = vi.fn()
+    Object.defineProperty(wrapper.get('.timeline').element, 'offsetWidth', { value: 120 })
+    Object.defineProperties(el, { offsetLeft: { value: 10 }, offsetWidth: { value: 20 } })
+    await wrapper.setProps({ segments: [{ ...props.segments[0], endTime: 30 }] })
+    const initial = el.style.left
+    await segment.trigger('pointerdown', { clientX: 10 })
+    await segment.trigger('pointermove', { clientX: 20 })
+    await segment.trigger('pointercancel')
+    expect(el.style.left).toBe(initial)
+    await segment.trigger('pointerdown', { clientX: 10 })
+    await segment.trigger('pointerup', { clientX: 10 })
+    expect(wrapper.emitted('segment-resize')).toBeUndefined()
+
+    await segment.trigger('pointerdown', { clientX: 10 })
+    await segment.trigger('pointerup', { clientX: 25 })
+    await segment.get('.end-handle').trigger('pointerdown', { clientX: 30 })
+    await segment.trigger('pointerup', { clientX: 45 })
+    await wrapper.setProps({ selectionMode: false })
+    await segment.trigger('pointerdown', { clientX: 10 })
+    await segment.trigger('pointerup', { clientX: 20 })
+    expect(wrapper.emitted('segment-resize')).toEqual([
+      [1, 25, 45, 'drag', true],
+      [1, 10, 45, 'end', true]
+    ])
     wrapper.unmount()
   })
 

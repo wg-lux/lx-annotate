@@ -441,7 +441,7 @@ function normalizeSegmentList(data: SegmentListResponse | null | undefined): Bac
   if (data && Array.isArray(data.results)) {
     return data.results
   }
-  return []
+  throw new TypeError('Invalid segment list response')
 }
 
 function readField(source: object, ...keys: string[]): unknown {
@@ -718,9 +718,6 @@ const videos = ref<Video[]>([])
 
 const getToastStore = () => useToastStore()
 
-// Cancel in-flight segment fetches to avoid piling up requests on rapid refreshes.
-let fetchSegmentsController: AbortController | null = null
-
 type SegmentUpdateJob = {
   videoId: number
   segmentId: number
@@ -779,7 +776,8 @@ export const useVideoStore = defineStore('video', () => {
   const activeSegmentId = ref<string | number | null>(null)
   const activeVideoId = ref<number | null>(null)
   const segmentAiDatasetId = ref<string | null>(null)
-  const _fetchToken = ref<number>(0)
+  let fetchSegmentsController: AbortController | null = null
+  let timelineSource: SegmentSourceKind = 'all'
   let labelsLoaded = false
   let labelsRequest: Promise<LabelMeta[]> | null = null
   const draftSegment = ref<DraftSegment | null>(null)
@@ -1042,6 +1040,8 @@ export const useVideoStore = defineStore('video', () => {
   }
 
   function applyCachedSegments(videoId: number, segments: Segment[]): void {
+    fetchSegmentsController?.abort()
+    timelineSource = 'all'
     clearSegments()
 
     segments.forEach((segment) => {
@@ -1074,7 +1074,8 @@ export const useVideoStore = defineStore('video', () => {
     const currentVideoId = currentVideo.value.id
     const listVideo = videoList.value.videos.find((video) => video.id === currentVideoId)
     if (listVideo) {
-      listVideo.segments = merged
+      // Only a complete timeline can satisfy the next unfiltered request.
+      listVideo.segments = timelineSource === 'all' ? merged : undefined
     }
   }
 
@@ -1168,7 +1169,7 @@ export const useVideoStore = defineStore('video', () => {
     id: number,
     forceRefresh = false,
     options: { sourceKind?: SegmentSourceKind } = {}
-  ): Promise<void> {
+  ): Promise<boolean> {
     logger.debug('segments.fetch-started')
 
     prepareVideoForSegmentFetch(id)
@@ -1176,15 +1177,16 @@ export const useVideoStore = defineStore('video', () => {
     const cachedSegments = getSegmentsForFetch(id, forceRefresh, sourceKind)
     if (cachedSegments !== null) {
       applyCachedSegments(id, cachedSegments)
-      return
+      return true
     }
 
     const segmentsApplied = await fetchVideoSegments(id, options)
     if (!segmentsApplied || currentVideo.value?.id !== id) {
-      return
+      return false
     }
 
     logger.debug('segments.fetch-completed', { count: currentVideo.value.segments.length })
+    return true
   }
 
   async function saveAnnotations(): Promise<void> {
@@ -1267,11 +1269,16 @@ export const useVideoStore = defineStore('video', () => {
     videoId: number,
     payload: RerunPredictionSegmentsPayload
   ): Promise<RerunPredictionSegmentsResponse> {
+    const selection = currentVideo.value
     const response: AxiosResponse<RerunPredictionSegmentsResponse> = await axiosInstance.post(
       r(endpoints.media.videoSegmentsRerunPredictions(videoId)),
       payload
     )
-    if (response.data.status === 'completed') {
+    if (
+      response.data.status === 'completed' &&
+      selection?.id === videoId &&
+      selection === currentVideo.value
+    ) {
       await fetchAllSegments(videoId, true, { sourceKind: 'prediction' })
     }
     return response.data
@@ -1294,8 +1301,9 @@ export const useVideoStore = defineStore('video', () => {
   function normalizeListedVideoSegments(
     video: Record<string, unknown>,
     videoId: number
-  ): Segment[] {
-    const rawSegments: unknown[] = Array.isArray(video.segments) ? video.segments : []
+  ): Segment[] | undefined {
+    if (!Array.isArray(video.segments)) return undefined
+    const rawSegments: unknown[] = video.segments
     return rawSegments
       .filter(
         (segment): segment is BackendSegment =>
@@ -1411,6 +1419,12 @@ export const useVideoStore = defineStore('video', () => {
   // ===================================================================
 
   function clearVideo(): void {
+    fetchSegmentsController?.abort()
+    clearSegments()
+    timelineSource = 'all'
+    activeSegmentId.value = null
+    hasRawVideoFile.value = null
+    videoUrl.value = ''
     cancelDraft()
     currentVideo.value = null
     videoMeta.value = null
@@ -1418,14 +1432,18 @@ export const useVideoStore = defineStore('video', () => {
     activeVideoId.value = null
   }
 
+  function beginVideoSelection(videoId: number): void {
+    if (!isCurrentVideo(videoId)) clearVideo()
+    activeVideoId.value = videoId
+  }
+
   function setVideo(video: VideoAnnotation): void {
-    cancelDraftOnVideoChange(video.id)
+    beginVideoSelection(video.id)
     currentVideo.value = video
   }
 
   function setCurrentVideo(videoId: number): VideoAnnotation | null {
-    cancelDraftOnVideoChange(videoId)
-    activeVideoId.value = videoId
+    beginVideoSelection(videoId)
     resolvedVideoFps.value = null
     const video = videoList.value.videos.find((v) => v.id === videoId) || null
     if (video) {
@@ -1692,15 +1710,14 @@ export const useVideoStore = defineStore('video', () => {
     return controller
   }
 
-  function handleSegmentFetchError(error: unknown, token: number): false {
+  function handleSegmentFetchError(error: unknown, signal: AbortSignal): false {
+    if (signal.aborted) return false
     const axiosError = error as AxiosError
     if (axiosError.code === 'ERR_CANCELED' || axiosError.name === 'CanceledError') {
       return false
     }
-    if (token === _fetchToken.value) {
-      logger.error('segments.load-failed', error)
-      errorMessage.value = 'Error loading video segments. Please try again later.'
-    }
+    logger.error('segments.load-failed', error)
+    errorMessage.value = 'Error loading video segments. Please try again later.'
     return false
   }
 
@@ -1708,7 +1725,6 @@ export const useVideoStore = defineStore('video', () => {
     videoId: number,
     options: { sourceKind?: SegmentSourceKind } = {}
   ): Promise<boolean> {
-    const token = ++_fetchToken.value
     const controller = beginSegmentFetch()
     try {
       const sourceKind = options.sourceKind ?? 'all'
@@ -1721,14 +1737,15 @@ export const useVideoStore = defineStore('video', () => {
         }
       )
 
-      if (token !== _fetchToken.value) {
+      if (controller.signal.aborted || !isCurrentVideo(videoId)) {
         return false
       }
 
+      timelineSource = sourceKind
       replaceSegmentsFromBackend(normalizeSegmentList(response.data), videoId)
       return true
     } catch (error) {
-      return handleSegmentFetchError(error, token)
+      return handleSegmentFetchError(error, controller.signal)
     } finally {
       if (fetchSegmentsController === controller) {
         fetchSegmentsController = null
@@ -1888,13 +1905,6 @@ export const useVideoStore = defineStore('video', () => {
     segmentId: number,
     updates: SegmentUpdatePayload
   ): SegmentUpdatePayload | null {
-    // Export selection does not edit the timeline or require playback metadata.
-    if (
-      Object.keys(updates).every((key) => key === 'export_segment' || key === 'exportSegment') &&
-      typeof (updates.export_segment ?? updates.exportSegment) === 'boolean'
-    ) {
-      return { export_segment: updates.export_segment ?? updates.exportSegment }
-    }
     const currentSegment = findSegmentById(segmentId)
     if (!currentSegment && updates.startTime == null && updates.start_time == null) {
       logger.warn('segment-update.timestamps-missing')
@@ -2013,23 +2023,25 @@ export const useVideoStore = defineStore('video', () => {
     }
   }
 
-  function applySegmentUpdateResponse(
-    segmentId: number,
-    updated: BackendSegment | undefined
-  ): void {
-    if (updated) {
-      applyPersistedSegment(updated)
-      return
+  function applyExportFlag(videoId: number, segmentId: number, exportSegment: boolean): void {
+    // Export acknowledgements must not replace newer local timeline edits.
+    const cached = videoList.value.videos.find((video) => video.id === videoId)
+    const segment = cached?.segments?.find((row) => row.id === segmentId)
+    if (segment) segment.exportSegment = exportSegment
+    if (isCurrentVideo(videoId)) updateSegmentInMemory(segmentId, { exportSegment })
+  }
+
+  async function submitSegmentUpdate(videoId: number, update: SegmentBulkUpdatePayload) {
+    const response = await bulkMutateSegments(videoId, {
+      defer_annotation_sync: true,
+      updates: [update]
+    })
+    const row = response.updated.find((candidate) => candidate.id === update.id)
+    const owner = row && readField(row, 'videoId', 'video_id', 'videoFile', 'video_file')
+    if (!row || (owner !== undefined && owner !== videoId)) {
+      throw new Error('Segment update was not acknowledged for this video.')
     }
-    updateSegmentInMemory(
-      segmentId,
-      {
-        isDirty: false,
-        syncState: 'clean',
-        lastSyncError: null
-      },
-      false
-    )
+    return row
   }
 
   function handleSegmentUpdateError(segmentId: number, error: unknown, silent: boolean): false {
@@ -2053,48 +2065,62 @@ export const useVideoStore = defineStore('video', () => {
     return false
   }
 
+  function exportFlagOnly(updates: SegmentUpdatePayload): boolean | undefined {
+    const flag = updates.export_segment ?? updates.exportSegment
+    if (
+      typeof flag === 'boolean' &&
+      Object.keys(updates).every((key) => key === 'export_segment' || key === 'exportSegment')
+    ) {
+      return flag
+    }
+    return undefined
+  }
+
   async function updateSegmentAPI(
     segmentId: number,
     updates: SegmentUpdatePayload,
     options: { silent?: boolean; videoId?: number } = {}
   ): Promise<boolean> {
-    try {
-      const videoId = options.videoId ?? currentVideo.value?.id
-      if (!videoId) {
-        logger.warn('segment-update.video-missing')
-        return false
-      }
+    const videoId = options.videoId ?? currentVideo.value?.id
+    if (!videoId) {
+      logger.warn('segment-update.video-missing')
+      return false
+    }
 
+    // Export selection does not edit the timeline or require playback metadata.
+    const flag = exportFlagOnly(updates)
+    if (flag !== undefined) {
+      return persistExportFlag(videoId, segmentId, flag)
+    }
+
+    try {
       const updatePayload = buildSegmentUpdatePayload(segmentId, updates)
       if (!updatePayload) {
         return false
       }
 
-      updateSegmentInMemory(
-        segmentId,
-        {
-          syncState: 'pending_update',
-          lastSyncError: null
-        },
-        false
-      )
-
-      const response = await bulkMutateSegments(videoId, {
-        defer_annotation_sync: true,
-        updates: [
-          {
-            id: segmentId,
-            ...updatePayload
-          }
-        ]
-      })
-
-      applySegmentUpdateResponse(segmentId, response.updated.at(0))
-
+      updateSegmentInMemory(segmentId, { syncState: 'pending_update', lastSyncError: null })
+      const updated = await submitSegmentUpdate(videoId, { id: segmentId, ...updatePayload })
+      if (isCurrentVideo(videoId)) applyPersistedSegment(updated)
       logger.debug('segment-update.completed')
       return true
     } catch (error) {
+      if (!isCurrentVideo(videoId)) return false
       return handleSegmentUpdateError(segmentId, error, Boolean(options.silent))
+    }
+  }
+
+  async function persistExportFlag(videoId: number, segmentId: number, flag: boolean) {
+    try {
+      const updated = await submitSegmentUpdate(videoId, { id: segmentId, export_segment: flag })
+      if ((updated.exportSegment ?? updated.export_segment) !== flag) {
+        throw new Error('Segment export flag was not acknowledged.')
+      }
+      applyExportFlag(videoId, segmentId, flag)
+      return true
+    } catch (error) {
+      logger.error('segment-export.failed', error)
+      return false
     }
   }
 
@@ -2293,10 +2319,6 @@ export const useVideoStore = defineStore('video', () => {
     draftSegment.value = null
   }
 
-  function cancelDraftOnVideoChange(videoId: number): void {
-    if (!isCurrentVideo(videoId)) cancelDraft()
-  }
-
   async function createFiveSecondSegment(
     clickTime: number,
     label: string
@@ -2472,15 +2494,7 @@ export const useVideoStore = defineStore('video', () => {
     }
   }
 
-  async function loadVideo(
-    videoId: number,
-    options: { sourceKind?: SegmentSourceKind; knownFps?: number } = {}
-  ): Promise<void> {
-    cancelDraftOnVideoChange(videoId)
-    logger.debug('video.load-started')
-    activeVideoId.value = videoId
-
-    // 1. Check Anonymization Status (Client-side pre-check)
+  async function checkVideoAnonymization(videoId: number): Promise<void> {
     const anonStore = useAnonymizationStore()
 
     if (anonStore.overview.length === 0) {
@@ -2492,6 +2506,7 @@ export const useVideoStore = defineStore('video', () => {
       }
     }
 
+    if (activeVideoId.value !== videoId) return
     const videoItem = anonStore.overview.find(
       (f: FileItem) => f.id === videoId && f.mediaType === 'video'
     )
@@ -2506,6 +2521,16 @@ export const useVideoStore = defineStore('video', () => {
           `solange die Anonymisierung nicht abgeschlossen ist. (Status: ${videoItem.anonymizationStatus})`
       )
     }
+  }
+
+  async function loadVideo(
+    videoId: number,
+    options: { sourceKind?: SegmentSourceKind; knownFps?: number } = {}
+  ): Promise<void> {
+    beginVideoSelection(videoId)
+    logger.debug('video.load-started')
+    await checkVideoAnonymization(videoId)
+    if (activeVideoId.value !== videoId) return
 
     try {
       const knownFps = normalizeFps(options.knownFps)
@@ -2532,7 +2557,9 @@ export const useVideoStore = defineStore('video', () => {
         fetchAllSegments(videoId, false, { sourceKind: options.sourceKind }) // Gets Segments
       ])
 
-      logger.info('video.load-completed', { count: currentVideo.value.segments.length })
+      if (isCurrentVideo(videoId)) {
+        logger.info('video.load-completed', { count: currentVideo.value.segments.length })
+      }
     } catch (error) {
       logger.error('video.load-failed', error)
       errorMessage.value = 'Error loading video. Please try again.'

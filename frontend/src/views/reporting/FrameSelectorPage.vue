@@ -79,7 +79,7 @@
                         {{ segmentLabel(segment) }}
                       </div>
                       <div class="small opacity-75">
-                        Bilder {{ segment.startFrameNumber }}–{{ segment.endFrameNumber - 1 }}
+                        Video {{ segment.videoId }} · Bilder {{ segment.startFrameNumber }}–{{ segment.endFrameNumber - 1 }}
                       </div>
                       <div class="small opacity-75">
                         {{ segmentFrameLabel(segment) }}
@@ -101,7 +101,7 @@
                       {{ segmentLabel(selectedSegment) }}
                     </h6>
                     <small class="text-muted">
-                      Bilder {{ selectedSegment.startFrameNumber }}-{{
+                      Video {{ selectedSegment.videoId }} · Bilder {{ selectedSegment.startFrameNumber }}-{{
                         selectedSegment.endFrameNumber - 1
                       }}
                     </small>
@@ -115,10 +115,10 @@
                     <div class="col-md-7">
                       <div class="frame-preview rounded border p-3">
                         <img
-                          v-if="framePreview.imageUrl.value"
+                          v-if="previewedFrame && framePreview.imageUrl.value"
                           :src="framePreview.imageUrl.value"
                           class="img-fluid"
-                          :alt="`Videobild ${selectedSegment.selectedFrameNumber ?? ''}`"
+                          :alt="`Videobild ${previewedFrame?.frameNumber ?? ''}`"
                         />
                         <p v-else-if="framePreview.loading.value" role="status">Bild wird geladen…</p>
                         <p v-else-if="framePreview.error.value" role="alert" class="text-danger">
@@ -126,14 +126,35 @@
                         </p>
                         <p v-else class="text-muted small">Kein abspielbares Bild in diesem Segment.</p>
                       </div>
+                      <div class="mt-2 text-center">
+                        <p v-if="previewedFrame" class="small mb-1" role="status">
+                          Vorschau · Bild {{ previewedFrame.frameNumber }} ·
+                          {{ previewedFrame.timestamp.toLocaleString('de-DE', { maximumFractionDigits: 3 }) }} s
+                        </p>
+                        <div class="d-flex flex-wrap justify-content-center gap-1" role="group" aria-label="Vorschau ohne Speichern">
+                          <button
+                            v-for="step in [-5, -1, 1, 5]"
+                            :key="step"
+                            type="button"
+                            class="btn btn-outline-secondary btn-sm"
+                            :disabled="loading || !previewedFrame || !inSegment(selectedSegment, previewedFrame.frameNumber + step)"
+                            @click="previewedFrame && previewFrame(selectedSegment, previewedFrame.frameNumber + step)"
+                          >
+                            {{ step > 0 ? '+' : '' }}{{ step }} {{ Math.abs(step) === 1 ? 'Bild' : 'Bilder' }}
+                          </button>
+                        </div>
+                        <div class="small text-muted">Blättern ändert den Bericht nicht.</div>
+                      </div>
                     </div>
 
                     <div class="col-md-5">
                       <div class="mb-3">
-                        <label class="form-label">Bild manuell setzen</label>
+                        <label class="form-label" for="report-frame-number">Bildnummer</label>
                         <div class="input-group">
                           <input
+                            id="report-frame-number"
                             v-model.number="manualFrameNumber"
+                            :disabled="loading"
                             class="form-control"
                             type="number"
                             :min="selectedSegment.startFrameNumber"
@@ -144,9 +165,17 @@
                             :disabled="loading"
                             @click="setFrameManual"
                           >
-                            Setzen
+                            Bild speichern
                           </button>
                         </div>
+                        <button
+                          type="button"
+                          class="btn btn-link btn-sm"
+                          :disabled="loading || !inSegment(selectedSegment, manualFrameNumber)"
+                          @click="previewFrame(selectedSegment, manualFrameNumber)"
+                        >
+                          Vorschau anzeigen
+                        </button>
                       </div>
 
                       <div class="mb-3">
@@ -195,21 +224,7 @@
                           :disabled="loading"
                           @click="patchSegmentAction('random')"
                         >
-                          Zufallsbild
-                        </button>
-                        <button
-                          class="btn btn-outline-secondary"
-                          :disabled="loading"
-                          @click="patchSegmentAction('step', -5)"
-                        >
-                          -5 Bilder
-                        </button>
-                        <button
-                          class="btn btn-outline-secondary"
-                          :disabled="loading"
-                          @click="patchSegmentAction('step', 5)"
-                        >
-                          +5 Bilder
+                          Zufallsbild speichern
                         </button>
                         <button
                           class="btn btn-outline-danger"
@@ -228,11 +243,21 @@
                 v-else
                 class="card border h-100"
               >
-                <div class="card-body text-muted">Keine validierten Segmente mit freigegebenem Video verfügbar.</div>
+                <div v-if="!loading" class="card-body text-muted" role="status">
+                  {{ segments.length ? 'Das angeforderte Video oder Segment ist nicht verfügbar. Bitte ein Segment auswählen.' : 'Keine validierten Segmente mit freigegebenem Video verfügbar.' }}
+                </div>
               </div>
             </div>
           </div>
-          <MediaContextPanel />
+          <button
+            v-if="hasMediaTarget && !showOtherMedia"
+            type="button"
+            class="btn btn-outline-secondary mt-3"
+            @click="showOtherMedia = true"
+          >
+            Weitere Untersuchungsbilder anzeigen
+          </button>
+          <MediaContextPanel v-else />
         </template>
       </div>
     </div>
@@ -264,9 +289,8 @@ type SegmentFrameSelectorPatch = {
   patientExaminationId: number
   reportId?: number | null
   segmentId: number
-  action?: 'set' | 'clear' | 'random' | 'step'
+  action?: 'set' | 'clear' | 'random'
   frameNumber?: number | null
-  step?: number
   patientFindingId?: number
 }
 
@@ -290,7 +314,8 @@ const previewedFrame = ref<ReportFrameSelection | null>(null)
 let operationGeneration = 0
 
 const requestedFindingId = computed(() => toPositiveInteger(route.query.finding))
-const requestedVideoId = computed(() => toPositiveInteger(route.query.video))
+const hasMediaTarget = computed(() => route.query.video !== undefined || route.query.segment !== undefined)
+const showOtherMedia = ref(false)
 const findingOptions = computed(() =>
   patientFindings.value.map((finding) => {
     const typeId = typeof finding.finding === 'number' ? finding.finding : finding.finding.id
@@ -306,6 +331,22 @@ const hasSavedFrame = computed(() =>
 const selectedSegment = computed<SegmentFrameItem | null>(
   () => segments.value.find((segment) => segment.segmentId === selectedSegmentId.value) || null
 )
+
+function selectRequestedSegment() {
+  const videoId = toPositiveInteger(route.query.video)
+  const segmentId = toPositiveInteger(route.query.segment)
+  const match = hasMediaTarget.value
+    ? segments.value.find((item) => item.videoId === videoId &&
+        (route.query.segment === undefined || item.segmentId === segmentId))
+    : segments.value.at(0)
+  selectedSegmentId.value = match?.segmentId ?? null
+}
+
+watch([() => route.query.video, () => route.query.segment], () => {
+  showOtherMedia.value = false
+  clearMessages()
+  selectRequestedSegment()
+})
 
 function segmentLabel(segment: SegmentFrameItem): string {
   if (segment.labelNameDe) return segment.labelNameDe
@@ -351,15 +392,12 @@ function applySelectorState(state: SegmentFrameSelectorResponse, examinationId: 
   if (state.patientExaminationId !== examinationId) {
     throw new Error('Die Videosegmente gehören zu einer anderen Untersuchung.')
   }
+  if (flow.activeReportId && state.reportId && state.reportId !== flow.activeReportId) {
+    throw new Error('Die Videosegmente gehören zu einem anderen Bericht.')
+  }
   frameSelectorState.value = state
   if (state.reportId) flow.setActiveReportId(state.reportId)
-  if (!segments.value.some((segment) => segment.segmentId === selectedSegmentId.value)) {
-    const requestedVideoSegment = segments.value.find(
-      (segment) => segment.videoId === requestedVideoId.value
-    )
-    selectedSegmentId.value =
-      requestedVideoSegment?.segmentId ?? segments.value.at(0)?.segmentId ?? null
-  }
+  if (!selectedSegment.value) selectRequestedSegment()
 }
 
 async function loadFrameSelectorState() {
@@ -391,7 +429,7 @@ async function loadFrameSelectorState() {
   }
 }
 
-async function patchSelection(selection: Pick<SegmentFrameSelectorPatch, 'action' | 'step' | 'frameNumber' | 'patientFindingId'>, message: string) {
+async function patchSelection(selection: Pick<SegmentFrameSelectorPatch, 'action' | 'frameNumber' | 'patientFindingId'>, message: string) {
   const examinationId = flow.patientExaminationId
   const segment = selectedSegment.value
   if (!examinationId || !segment || loading.value) return
@@ -411,6 +449,16 @@ async function patchSelection(selection: Pick<SegmentFrameSelectorPatch, 'action
     )
     if (generation !== operationGeneration) return
     applySelectorState(response.data, examinationId)
+    if (selection.patientFindingId !== undefined) {
+      const saved = response.data.results.find((item) =>
+        item.segmentId === segment.segmentId && item.videoId === segment.videoId
+      )
+      if (!saved || saved.selectedFrameNumber !== selection.frameNumber ||
+          (saved.attachedFinding?.patientFindingId !== selection.patientFindingId &&
+           !saved.attachedFindings?.some((finding) => finding.patientFindingId === selection.patientFindingId))) {
+        throw new Error('Verknüpfung nicht bestätigt. Bitte Segment und Befund erneut prüfen.')
+      }
+    }
     successMessage.value = message
   } catch (error: unknown) {
     if (generation === operationGeneration) {
@@ -421,15 +469,14 @@ async function patchSelection(selection: Pick<SegmentFrameSelectorPatch, 'action
   }
 }
 
-function patchSegmentAction(action: 'random' | 'step' | 'clear', step?: number) {
-  return patchSelection({ action, ...(step === undefined ? {} : { step }) }, 'Segment aktualisiert.')
+function patchSegmentAction(action: 'random' | 'clear') {
+  return patchSelection({ action }, 'Segment aktualisiert.')
 }
 
 function setFrameManual() {
   const segment = selectedSegment.value
   const frameNumber = manualFrameNumber.value
-  if (!segment || frameNumber === null || !Number.isInteger(frameNumber) ||
-      frameNumber < segment.startFrameNumber || frameNumber >= segment.endFrameNumber) {
+  if (!segment || !inSegment(segment, frameNumber)) {
     errorMessage.value = 'Bitte eine gültige Bildnummer innerhalb des Segments eingeben.'
     return
   }
@@ -438,6 +485,7 @@ function setFrameManual() {
 
 const canApplyFrame = computed(() =>
   !loading.value && previewedFrame.value !== null &&
+  previewedFrame.value.frameNumber === manualFrameNumber.value &&
   findingOptions.value.some((finding) => finding.id === selectedPatientFindingId.value)
 )
 
@@ -452,31 +500,61 @@ function applyFrameToFinding() {
   }
 }
 
-watch([selectedSegment, requestedFindingId, findingOptions], ([segment, requested, options]) => {
-  const preferredId = requested ?? segment?.attachedFinding?.patientFindingId ?? null
+watch([selectedSegmentId, requestedFindingId, findingOptions], ([, requested, options]) => {
+  const preferredId = requested ?? selectedSegment.value?.attachedFinding?.patientFindingId ?? null
   selectedPatientFindingId.value = options.some((finding) => finding.id === preferredId) ? preferredId : null
 })
 
-watch(selectedSegment, async (segment) => {
+function inSegment(segment: SegmentFrameItem, frame: number | null): frame is number {
+  return frame !== null && Number.isSafeInteger(frame) && frame >= 0 &&
+    frame >= segment.startFrameNumber && frame < segment.endFrameNumber
+}
+
+async function previewFrame(segment: SegmentFrameItem, frame: number | null) {
+  if (!inSegment(segment, frame)) return
+  clearMessages()
+  previewedFrame.value = null
+  manualFrameNumber.value = frame
+  const identity = await framePreview.load(segment.videoId, frame)
+  if (selectedSegment.value !== segment || !identity) return
+  if (identity.videoId !== segment.videoId || identity.frameNumber !== frame) {
+    framePreview.clear()
+    errorMessage.value = 'Die Vorschau stimmt nicht mit dem angeforderten Bild überein.'
+    return
+  }
+  previewedFrame.value = identity
+}
+
+watch(selectedSegment, (segment) => {
   previewedFrame.value = null
   framePreview.clear()
   manualFrameNumber.value = segment?.selectedFrameNumber ?? segment?.startFrameNumber ?? null
-  const frame = segment?.selectedFrame
-  if (segment && frame) {
-    const identity = await framePreview.load(segment.videoId, frame.frameNumber)
-    if (selectedSegment.value === segment) previewedFrame.value = identity
+  if (!segment?.selectedFrame) return
+  if (segment.selectedFrame.frameNumber !== segment.selectedFrameNumber ||
+      !inSegment(segment, segment.selectedFrameNumber)) {
+    errorMessage.value = 'Das angeforderte Bild gehört nicht zur Segmentauswahl.'
+    return
   }
+  void previewFrame(segment, segment.selectedFrameNumber)
 }, { flush: 'sync' })
 
-watch(() => flow.patientExaminationId, () => {
-  operationGeneration += 1
-  loading.value = false
-  clearMessages()
-  frameSelectorState.value = null
-  selectedSegmentId.value = null
-  patientFindings.value = []
-  void loadFrameSelectorState()
-}, { immediate: true, flush: 'sync' })
+watch(
+  [() => flow.patientExaminationId, () => flow.activeReportId, () => flow.authSubject],
+  ([examination, report, user], [previousExamination, , previousUser]) => {
+    // The selector can assign a report on first load. Only external changes require a reload.
+    if (examination === previousExamination && user === previousUser &&
+        report && report === frameSelectorState.value?.reportId) return
+    showOtherMedia.value = false
+    operationGeneration += 1
+    loading.value = false
+    clearMessages()
+    frameSelectorState.value = null
+    selectedSegmentId.value = null
+    patientFindings.value = []
+    void loadFrameSelectorState()
+  },
+  { immediate: true, flush: 'sync' }
+)
 
 onBeforeUnmount(() => { operationGeneration += 1 })
 </script>
