@@ -342,6 +342,26 @@ describe('VideoExaminationAnnotation dropdown status display', () => {
       path: '/reporting/314/frame-selector',
       query: { video: '10' }
     })
+
+    const store = useVideoStore()
+    const video = requireDefined(store.currentVideo ?? undefined, 'Reviewed video')
+    store.setVideo({
+      ...video,
+      segments: [{ id: 17, videoID: 10, label: 'inside', startTime: 1, endTime: 2, avgConfidence: 1, labelID: 2 }]
+    })
+    const timeline = wrapper.getComponent(Timeline)
+    timeline.vm.$emit('segment-select', -1)
+    await flushPromises()
+    expect(button.attributes('disabled')).toBeDefined()
+    timeline.vm.$emit('segment-select', 17)
+    await flushPromises()
+    apiMocks.get.mockResolvedValueOnce(apiResponse({ linkedPatientExaminationId: 314 }))
+    await button.trigger('click')
+    await flushPromises()
+    expect(routerMocks.push).toHaveBeenLastCalledWith({
+      path: '/reporting/314/frame-selector',
+      query: { video: '10', segment: '17' }
+    })
     wrapper.unmount()
   })
 
@@ -544,6 +564,54 @@ describe('VideoExaminationAnnotation dropdown status display', () => {
     wrapper.unmount()
   })
 
+  it('bounds metadata requests and discards late results after closing the picker', async () => {
+    const wrapper = mountComponent()
+    await flushPromises()
+    const get = requireDefined(apiMocks.get.getMockImplementation(), 'API fixture')
+    const pending: Array<() => void> = []
+    const signals: AbortSignal[] = []
+    apiMocks.get.mockImplementation((url: string, config: { signal: AbortSignal }) => {
+      if (!url.includes('/sensitive-metadata/')) return get(url)
+      signals.push(config.signal)
+      return new Promise((resolve) => {
+        pending.push(() => resolve(apiResponse({ patientGenderName: 'd' })))
+      })
+    })
+    await openVideoDropdown(wrapper)
+    expect(pending).toHaveLength(4)
+    pending[0]()
+    await flushPromises()
+    expect(pending).toHaveLength(5)
+    await wrapper.get('.video-dropdown-trigger').trigger('click')
+    expect(signals.every((signal) => signal.aborted)).toBe(true)
+    pending.slice(1).forEach((finish) => finish())
+    await flushPromises()
+    expect(pending).toHaveLength(5)
+
+    apiMocks.get.mockImplementation(get)
+    apiMocks.get.mockClear()
+    await openVideoDropdown(wrapper)
+    expect(apiMocks.get.mock.calls.filter(([url]) => String(url).includes('/sensitive-metadata/')))
+      .toHaveLength(baseMediaVideos().length - 1)
+    expect(getDropdownItems(wrapper).every((item) => item.text().includes('Divers'))).toBe(true)
+    wrapper.unmount()
+  })
+
+  it('reports metadata failures and retries only missing results on reopen', async () => {
+    const wrapper = mountComponent()
+    await flushPromises()
+    apiMocks.get.mockRejectedValueOnce(new Error('metadata unavailable'))
+    await openVideoDropdown(wrapper)
+    expect(wrapper.text()).toContain('Einige Patientendaten konnten nicht geladen werden')
+    await wrapper.get('.video-dropdown-trigger').trigger('click')
+    apiMocks.get.mockClear()
+    await openVideoDropdown(wrapper)
+    expect(apiMocks.get).toHaveBeenCalledTimes(1)
+    expect(wrapper.text()).not.toContain('Einige Patientendaten konnten nicht geladen werden')
+    expect(getDropdownItems(wrapper).every((item) => item.text().includes('Divers'))).toBe(true)
+    wrapper.unmount()
+  })
+
   it('refreshes indexed statuses when lists are replaced and ignores non-video overview entries', async () => {
     const wrapper = mountComponent()
     await flushPromises()
@@ -630,6 +698,22 @@ describe('VideoExaminationAnnotation dropdown status display', () => {
     await wrapper.get('input[type="checkbox"][value="empty"]').setValue(true)
     expect(next.attributes('disabled')).toBeDefined()
     expect(previous.attributes('disabled')).toBeDefined()
+    wrapper.unmount()
+  })
+
+  it('patches a moved draft once and commits only the active draft', async () => {
+    const wrapper = await compactFixture()
+    const store = useVideoStore()
+    store.startDraft('outside', 2)
+    const id = requireDefined(store.draftSegment?.id, 'Draft ID')
+    const patch = vi.spyOn(store, 'patchDraftSegment')
+    const commit = vi.spyOn(store, 'commitDraft').mockResolvedValue(null)
+    const timeline = wrapper.getComponent(Timeline)
+    timeline.vm.$emit('segment-resize', id - 1, 3, 7, 'drag', true)
+    timeline.vm.$emit('segment-resize', id, 3, 7, 'drag', true)
+    expect(patch).toHaveBeenCalledTimes(1)
+    expect(patch).toHaveBeenCalledWith(id, { startTime: 3, endTime: 7 })
+    expect(commit).toHaveBeenCalledTimes(1)
     wrapper.unmount()
   })
 

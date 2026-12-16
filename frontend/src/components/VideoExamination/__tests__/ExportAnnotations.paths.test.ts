@@ -32,10 +32,11 @@ function queuedJob(outputDir: string) {
   return { id: 'job-1', status: 'queued', outputDir, result: null, error: '' }
 }
 
-function listResponse(row: object) {
-  api.get.mockImplementation((url: string) =>
-    Promise.resolve({ data: url.endsWith('/media/videos/') ? [row] : [] })
-  )
+function listResponse(row: object, segments: unknown[] | null = []) {
+  api.get.mockImplementation((url: string) => {
+    if (url.endsWith('/segments/')) return Promise.resolve({ data: segments })
+    return Promise.resolve({ data: url.endsWith('/media/videos/') ? [row] : [] })
+  })
 }
 
 describe('per-video export path boundary', () => {
@@ -48,6 +49,54 @@ describe('per-video export path boundary', () => {
     vi.stubEnv('VITE_STORAGE_DIR', '/srv/private/storage')
   })
   afterEach(() => vi.unstubAllEnvs())
+
+  it('blocks unavailable timelines and retries without treating failure as zero segments', async () => {
+    listResponse({ ...videoRow, segments: null, timeline_error: 'unavailable' }, null)
+    const wrapper = shallowMount(ExportAnnotations)
+    await flushPromises()
+    expect(wrapper.get('[role="alert"]').text()).toContain('Segmente konnten nicht geladen werden')
+    expect(wrapper.get('button.btn-success').attributes('disabled')).toBeDefined()
+    api.get.mockResolvedValueOnce({ data: [] })
+    await wrapper.get('[role="alert"] button').trigger('click')
+    await flushPromises()
+    expect(wrapper.text()).toContain('Keine Segmente vorhanden.')
+    expect(wrapper.get('button.btn-success').attributes('disabled')).toBeUndefined()
+    wrapper.unmount()
+  })
+
+  it('keeps saved exclusions until the operator explicitly selects segments', async () => {
+    listResponse({
+      ...videoRow,
+      segments: [{ id: 11, labelName: 'outside', startTime: 1, endTime: 2, exportSegment: false }]
+    })
+    const update = vi.spyOn(useVideoStore(), 'setSegmentExportFlag').mockResolvedValue(true)
+    const wrapper = shallowMount(ExportAnnotations)
+    await flushPromises()
+    expect(update).not.toHaveBeenCalled()
+    await wrapper.get('#export-all-video').setValue(true)
+    expect(update).toHaveBeenCalledWith(11, true)
+    wrapper.unmount()
+  })
+
+  it.each(['success', 'failure'])('ignores a delayed export %s after changing videos', async (outcome) => {
+    let finish!: () => void
+    const pending = new Promise<void>((resolve) => { finish = resolve })
+    api.post.mockImplementationOnce(async () => {
+      await pending
+      if (outcome === 'failure') throw new Error('Rejected')
+      return { data: queuedJob('video_7_annotated') }
+    })
+    const wrapper = shallowMount(ExportAnnotations, { props: { videoId: 7 } })
+    await flushPromises()
+    await wrapper.get('button.btn-success').trigger('click')
+    expect(api.post).toHaveBeenCalledOnce()
+    await wrapper.setProps({ videoId: 8 })
+    finish()
+    await flushPromises()
+    expect(wrapper.find('[role="alert"]').exists()).toBe(false)
+    expect(wrapper.get('button.btn-success').attributes('disabled')).toBeUndefined()
+    wrapper.unmount()
+  })
 
   it('uses the same filename and patient context as the anonymization overview', async () => {
     usePatientStore().patients = [
