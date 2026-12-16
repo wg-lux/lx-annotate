@@ -134,6 +134,7 @@
             <div
               v-for="segment in row.segments"
               :key="segment.id"
+              v-segment-drag="segment.id"
               class="segment"
               :class="{
                 active: segment.id === activeSegmentId,
@@ -147,7 +148,6 @@
                 backgroundColor: segment.color || getColorForLabel(segment.label),
                 borderColor: segment.isDraft ? '#ff9800' : 'transparent'
               }"
-              v-segment-drag="segment.id"
               :data-id="segment.id"
               @click.stop="handleSegmentClick(segment, $event)"
               @contextmenu.prevent="openSegmentTimeEditor(segment, $event)"

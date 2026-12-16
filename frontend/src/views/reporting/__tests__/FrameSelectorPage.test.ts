@@ -15,6 +15,7 @@ const MANUAL_FRAME_NUMBER = 19
 const EXAMINATION_ID = 9
 
 const hoisted = vi.hoisted(() => {
+  const query: { finding?: string; video?: string; segment?: string } = {}
   let flowFixture: ReturnType<typeof buildFlowStore> | undefined
   return {
     flowRef: {
@@ -33,7 +34,7 @@ const hoisted = vi.hoisted(() => {
     ensureCatalogLoaded: vi.fn(),
     listPatientFindings: vi.fn(),
     loadPreview: vi.fn(),
-    query: {} as { finding?: string; video?: string; segment?: string }
+    query
   }
 })
 

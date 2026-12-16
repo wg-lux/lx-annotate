@@ -196,6 +196,7 @@ function createGetImplementation(factories: DropdownFixtureFactories) {
 }
 
 describe('VideoExaminationAnnotation dropdown status display', () => {
+  let get: ReturnType<typeof createGetImplementation>
   let mediaVideosFactory: () => MediaVideoFixture[]
   let fpsNormalizationStateFactory: (videoId: number) => Record<string, unknown>
   let videoLabelsFactory: () => Array<{ id: number; name: string; color: string }>
@@ -512,13 +513,12 @@ describe('VideoExaminationAnnotation dropdown status display', () => {
     ]
     anonymizationStore.fetchOverview = vi.fn().mockResolvedValue(undefined)
 
-    apiMocks.get.mockImplementation(
-      createGetImplementation({
-        mediaVideos: () => mediaVideosFactory(),
-        fpsNormalizationState: (videoId) => fpsNormalizationStateFactory(videoId),
-        videoLabels: () => videoLabelsFactory()
-      })
-    )
+    get = createGetImplementation({
+      mediaVideos: () => mediaVideosFactory(),
+      fpsNormalizationState: (videoId) => fpsNormalizationStateFactory(videoId),
+      videoLabels: () => videoLabelsFactory()
+    })
+    apiMocks.get.mockImplementation(get)
   })
 
   it('prioritizes both dropdown sources before optional requests without waiting for optional responses', async () => {
@@ -528,11 +528,6 @@ describe('VideoExaminationAnnotation dropdown status display', () => {
       finishOverview = () => { resolve(anonymizationStore.overview) }
     }))
     let finishVideos!: (response: AxiosResponse<unknown>) => void
-    const get = createGetImplementation({
-      mediaVideos: () => mediaVideosFactory(),
-      fpsNormalizationState: (videoId) => fpsNormalizationStateFactory(videoId),
-      videoLabels: () => videoLabelsFactory()
-    })
     apiMocks.get.mockImplementation((url: string) => {
       if (url === 'media/videos/') {
         return new Promise<AxiosResponse<unknown>>((resolve) => { finishVideos = resolve })
@@ -567,14 +562,13 @@ describe('VideoExaminationAnnotation dropdown status display', () => {
   it('bounds metadata requests and discards late results after closing the picker', async () => {
     const wrapper = mountComponent()
     await flushPromises()
-    const get = requireDefined(apiMocks.get.getMockImplementation(), 'API fixture')
     const pending: Array<() => void> = []
     const signals: AbortSignal[] = []
     apiMocks.get.mockImplementation((url: string, config: { signal: AbortSignal }) => {
       if (!url.includes('/sensitive-metadata/')) return get(url)
       signals.push(config.signal)
       return new Promise((resolve) => {
-        pending.push(() => resolve(apiResponse({ patientGenderName: 'd' })))
+        pending.push(() => { resolve(apiResponse({ patientGenderName: 'd' })) })
       })
     })
     await openVideoDropdown(wrapper)
@@ -584,7 +578,7 @@ describe('VideoExaminationAnnotation dropdown status display', () => {
     expect(pending).toHaveLength(5)
     await wrapper.get('.video-dropdown-trigger').trigger('click')
     expect(signals.every((signal) => signal.aborted)).toBe(true)
-    pending.slice(1).forEach((finish) => finish())
+    for (const finish of pending.slice(1)) finish()
     await flushPromises()
     expect(pending).toHaveLength(5)
 

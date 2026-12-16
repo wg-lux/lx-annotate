@@ -314,7 +314,7 @@ const previewedFrame = ref<ReportFrameSelection | null>(null)
 let operationGeneration = 0
 
 const requestedFindingId = computed(() => toPositiveInteger(route.query.finding))
-const hasMediaTarget = computed(() => route.query.video !== undefined || route.query.segment !== undefined)
+const hasMediaTarget = computed(() => 'video' in route.query || 'segment' in route.query)
 const showOtherMedia = ref(false)
 const findingOptions = computed(() =>
   patientFindings.value.map((finding) => {
@@ -337,7 +337,7 @@ function selectRequestedSegment() {
   const segmentId = toPositiveInteger(route.query.segment)
   const match = hasMediaTarget.value
     ? segments.value.find((item) => item.videoId === videoId &&
-        (route.query.segment === undefined || item.segmentId === segmentId))
+        (!('segment' in route.query) || item.segmentId === segmentId))
     : segments.value.at(0)
   selectedSegmentId.value = match?.segmentId ?? null
 }
@@ -429,7 +429,21 @@ async function loadFrameSelectorState() {
   }
 }
 
-async function patchSelection(selection: Pick<SegmentFrameSelectorPatch, 'action' | 'frameNumber' | 'patientFindingId'>, message: string) {
+type FrameSelection = Pick<SegmentFrameSelectorPatch, 'action' | 'frameNumber' | 'patientFindingId'>
+
+function verifyAttachment(results: SegmentFrameItem[], segment: SegmentFrameItem, selection: FrameSelection) {
+  if (selection.patientFindingId === undefined) return
+  const saved = results.find((item) =>
+    item.segmentId === segment.segmentId && item.videoId === segment.videoId
+  )
+  if (!saved || saved.selectedFrameNumber !== selection.frameNumber ||
+      (saved.attachedFinding?.patientFindingId !== selection.patientFindingId &&
+       !saved.attachedFindings?.some((finding) => finding.patientFindingId === selection.patientFindingId))) {
+    throw new Error('Verknüpfung nicht bestätigt. Bitte Segment und Befund erneut prüfen.')
+  }
+}
+
+async function patchSelection(selection: FrameSelection, message: string) {
   const examinationId = flow.patientExaminationId
   const segment = selectedSegment.value
   if (!examinationId || !segment || loading.value) return
@@ -449,16 +463,7 @@ async function patchSelection(selection: Pick<SegmentFrameSelectorPatch, 'action
     )
     if (generation !== operationGeneration) return
     applySelectorState(response.data, examinationId)
-    if (selection.patientFindingId !== undefined) {
-      const saved = response.data.results.find((item) =>
-        item.segmentId === segment.segmentId && item.videoId === segment.videoId
-      )
-      if (!saved || saved.selectedFrameNumber !== selection.frameNumber ||
-          (saved.attachedFinding?.patientFindingId !== selection.patientFindingId &&
-           !saved.attachedFindings?.some((finding) => finding.patientFindingId === selection.patientFindingId))) {
-        throw new Error('Verknüpfung nicht bestätigt. Bitte Segment und Befund erneut prüfen.')
-      }
-    }
+    verifyAttachment(response.data.results, segment, selection)
     successMessage.value = message
   } catch (error: unknown) {
     if (generation === operationGeneration) {

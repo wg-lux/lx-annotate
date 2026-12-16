@@ -1291,6 +1291,13 @@ function reportingHandoffTarget(
   }
 }
 
+function canOpenEvidence(videoId: number, segmentId?: number): boolean {
+  return selectedSegmentId.value === (segmentId ?? null) &&
+    reportSegment.value?.id === segmentId &&
+    getVideoAnonymizationStatus(videoId) === 'validated' &&
+    isAnnotationFinished(videoId)
+}
+
 async function openReporting(destination: 'case' | 'evidence' = 'case'): Promise<void> {
   const videoId = selectedVideoId.value
   if (videoId === null) {
@@ -1305,12 +1312,7 @@ async function openReporting(destination: 'case' | 'evidence' = 'case'): Promise
       pseudoExamination?: { linkedPatientExaminationId?: number | null } | null
     }>(r(endpoints.media.videoCaseResolution(videoId)))
     if (selectedVideoId.value !== videoId) return
-    if (destination === 'evidence' && (
-      selectedSegmentId.value !== (segmentId ?? null) ||
-      reportSegment.value?.id !== segmentId ||
-      getVideoAnonymizationStatus(videoId) !== 'validated' ||
-      !isAnnotationFinished(videoId)
-    )) return
+    if (destination === 'evidence' && !canOpenEvidence(videoId, segmentId)) return
     const examinationId =
       data.linkedPatientExaminationId ?? data.pseudoExamination?.linkedPatientExaminationId
     await router.push(reportingHandoffTarget(videoId, examinationId, destination, segmentId))
@@ -1977,22 +1979,26 @@ watch([isVideoDropdownOpen, videos, baseAnnotatorPrincipal], async ([open, list,
   })
   let completed = 0
   const pending = missing.values()
+  async function loadMetadata(id: number) {
+    try {
+      const { data } = await axiosInstance.get<VideoSensitiveMeta>(
+        r(`media/videos/${String(id)}/sensitive-metadata/`), { signal }
+      )
+      if (signal.aborted) return
+      videoSensitiveMetaMap.value[id] = {
+        patient_dob: data.patientDob ?? data.patient_dob ?? null,
+        patient_gender_name: data.patientGenderName ?? data.patient_gender_name ?? null
+      }
+    } catch {
+      if (!signal.aborted) metadataFailed.value = true
+    }
+  }
+  const isCancelled = () => signal.aborted
   async function loadNext() {
     for (const id of pending) {
-      if (signal.aborted) return
-      try {
-        const { data } = await axiosInstance.get<VideoSensitiveMeta>(
-          r(`media/videos/${String(id)}/sensitive-metadata/`), { signal }
-        )
-        if (signal.aborted) return
-        videoSensitiveMetaMap.value[id] = {
-          patient_dob: data.patientDob ?? data.patient_dob ?? null,
-          patient_gender_name: data.patientGenderName ?? data.patient_gender_name ?? null
-        }
-      } catch {
-        if (signal.aborted) return
-        metadataFailed.value = true
-      }
+      if (isCancelled()) return
+      await loadMetadata(id)
+      if (isCancelled()) return
       // Show early results without recomputing the entire searchable list per response.
       if (++completed === metadataConcurrency && completed < missing.length) {
         triggerRef(videoSensitiveMetaMap)
