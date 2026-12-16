@@ -1,112 +1,219 @@
 <template>
   <section
+    ref="panel"
+    tabindex="-1"
     class="card mb-3"
     aria-label="Videozustand reparieren"
     data-test="video-backfill-repair"
   >
     <div class="card-body">
-      <h5>Video {{ videoId }} reparieren</h5>
-      <p>
-        Prüfen Sie den gespeicherten Zustand oder setzen Sie das Video auf den Importanfang zurück,
-        um fehlende Metadaten und Verarbeitungsnachweise nachzuholen. Dateien, Annotationen und
-        bisherige Nachweise bleiben erhalten. Anonymisierung und Export müssen erneut geprüft
-        werden.
-      </p>
+      <div class="d-flex justify-content-between align-items-center">
+        <h5>Video {{ videoId }} reparieren</h5>
+        <button
+          type="button"
+          class="btn-close"
+          aria-label="Schließen"
+          :disabled="busy"
+          @click="emit('close')"
+        ></button>
+      </div>
       <p
-        v-if="message"
-        role="status"
+        v-if="allowImport"
+        class="small"
       >
-        {{ message }}
-      </p>
-      <p
-        v-if="error"
-        class="text-danger"
-        role="alert"
-      >
-        {{ error }}
+        Die Zustandsprüfung ergänzt belegbare Verarbeitungsschritte. Dateien und Freigaben bleiben
+        erhalten.
       </p>
       <div class="d-flex gap-2 flex-wrap">
         <button
+          v-if="allowImport"
           class="btn btn-outline-primary"
-          :disabled="busy"
-          @click="emit('repair')"
+          :disabled="disabled"
+          @click="run('state')"
         >
-          Bisherige Zustandsprüfung
+          Zustand prüfen und ergänzen
         </button>
         <button
-          class="btn btn-outline-warning"
-          :disabled="busy"
-          @click="reset(true)"
+          v-if="playback"
+          class="btn btn-outline-primary"
+          :disabled="disabled"
+          @click="run('playlist')"
+        >
+          Wiedergabe prüfen und ggf. neu erstellen
+        </button>
+        <button
+          v-if="allowImport && missing.length"
+          class="btn btn-primary"
+          :disabled="disabled"
+          @click="run('metadata')"
+        >
+          Metadaten nachladen
+        </button>
+      </div>
+      <details v-if="allowImport">
+        <summary>Auf Import zurücksetzen</summary>
+        <p class="small mt-2">
+          Bereits erteilte Freigaben für Anonymisierung, Segmentannotation und Export werden
+          aufgehoben. Dateien und Annotationen bleiben erhalten.
+        </p>
+        <button
+          class="btn btn-outline-warning me-2"
+          :disabled="disabled"
+          @click="run('preview')"
         >
           Zurücksetzen prüfen
         </button>
         <button
+          v-if="previewReady"
           class="btn btn-warning"
-          :disabled="busy || !previewReady"
-          @click="reset(false)"
+          :disabled="disabled"
+          @click="run('reset')"
         >
-          Auf Import zurücksetzen
+          Jetzt auf Import zurücksetzen
         </button>
-        <button
-          class="btn btn-outline-secondary"
-          :disabled="busy"
-          @click="emit('close')"
-        >
-          Schließen
-        </button>
-      </div>
+      </details>
+      <p
+        v-if="busy || message"
+        class="mt-2 mb-0"
+        :class="{ 'text-danger': failed }"
+        :role="failed ? 'alert' : 'status'"
+      >
+        {{ busy ? 'Auftrag wird geprüft…' : message }}
+      </p>
     </div>
   </section>
 </template>
 
 <script setup lang="ts">
-import { ref } from 'vue'
-import { useAnonymizationStore } from '@/stores/anonymizationStore'
+import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
+import { isAxiosError } from 'axios'
+import { checkProcessedPlaylist } from '@/composables/useAuthenticatedVideoStream'
+import {
+  canResumeMetadata,
+  useAnonymizationStore,
+  type VideoStateRepairResponse
+} from '@/stores/anonymizationStore'
 
-const props = defineProps<{ videoId: number }>()
-const emit = defineEmits<{ close: []; repair: [] }>()
+const props = defineProps<{
+  videoId: number
+  playback?: boolean
+  allowImport?: boolean
+  processing?: boolean
+}>()
+const emit = defineEmits<{ close: []; refresh: []; busy: [boolean] }>()
 const store = useAnonymizationStore()
+const panel = ref<HTMLElement>()
+onMounted(() => {
+  panel.value?.focus()
+})
 const busy = ref(false)
+const disabled = computed(() => busy.value || props.processing)
 const previewReady = ref(false)
+const missing = ref<string[]>([])
 const message = ref('')
-const error = ref('')
+const failed = ref(false)
+const controller = new AbortController()
+onBeforeUnmount(() => {
+  controller.abort()
+})
+
 const blockers: Record<string, string> = {
-  source_media:
-    'Die erhaltene Rohdatei fehlt. Die Originalquelle muss zuerst wiederhergestellt werden.',
-  integrity_failure: 'Ein Integritätsfehler muss zuerst durch die Administration geklärt werden.',
-  active_transcode: 'Eine Medienverarbeitung ist aktiv.',
-  active_media_operation: 'Wiedergabe oder Medienverarbeitung ist aktiv.',
+  source_media: 'Die Originalquelle fehlt. Bitte zuerst die Datei wiederherstellen lassen.',
+  integrity_failure: 'Die Administration muss die Medienintegrität prüfen.',
+  active_transcode: 'Eine Transkodierung läuft. Bitte später erneut prüfen.',
+  active_media_operation:
+    'Wiedergabe oder Medienverarbeitung ist aktiv. Bitte später erneut prüfen.',
   active_processing: 'Ein Verarbeitungsauftrag ist noch aktiv.',
-  registered_or_active_transfer:
-    'Ein aktiver oder bereits registrierter Hub-Transfer muss zuerst geklärt werden.',
-  state: 'Der Grundzustand fehlt. Führen Sie zuerst die bisherige Zustandsprüfung aus.'
+  registered_or_active_transfer: 'Bitte zuerst den registrierten Hub-Transfer klären.',
+  state: 'Der Grundzustand fehlt. Bitte zuerst den Zustand ergänzen.',
+  stored_state_drift:
+    'Die gespeicherten Zustände widersprechen sich. Bitte die Administration informieren.',
+  erased_identity:
+    'Die Identitätsdaten wurden bereits gelöscht. Bitte die Administration informieren.'
 }
 
-async function reset(dryRun: boolean): Promise<void> {
+const playbackResults = {
+  ready: 'Die Wiedergabeliste ist verfügbar.',
+  preparing: 'Die Wiedergabe wird vorbereitet. Der Fortschritt erscheint in der Übersicht.',
+  unavailable: 'Der Mediendienst ist nicht verfügbar. Bitte später erneut prüfen.'
+}
+
+async function reconcile(command: 'state' | 'preview' | 'reset') {
+  const reset = command === 'state' ? undefined : { dryRun: command === 'preview' }
+  const item = await store.repairVideoState(props.videoId, reset)
+  if (item.status === 'blocked' || item.status === 'reimport_required') {
+    explainBlock(item, !reset)
+    return
+  }
+  if (item.status === 'consistent') {
+    message.value = reset
+      ? 'Das Video steht bereits am Importanfang.'
+      : 'Der gespeicherte Zustand ist konsistent.'
+  } else if (reset) {
+    previewReady.value = reset.dryRun
+    message.value = reset.dryRun
+      ? 'Zurücksetzen ist möglich. Es wurde noch nichts geändert.'
+      : 'Auf Import zurückgesetzt. Wählen Sie „Starten“ in der Übersicht, um die Verarbeitung fortzusetzen.'
+  } else {
+    message.value = 'Videozustand ergänzt. Es wurden keine Medien neu verarbeitet.'
+  }
+}
+
+function explainBlock(item: VideoStateRepairResponse['items'][number], allowResume: boolean) {
+  if (allowResume && item.status === 'reimport_required' && canResumeMetadata(item.missing)) {
+    missing.value = item.missing
+    message.value = 'Metadaten fehlen. Sie können den Import ohne neue KI-Vorhersagen fortsetzen.'
+    return
+  }
+  failed.value = true
+  message.value =
+    item.missing.map((reason) => blockers[reason]).find(Boolean) ||
+    'Der Auftrag ist blockiert. Bitte die Administration informieren.'
+}
+
+function failureMessage(error: unknown) {
+  const status = isAxiosError(error) ? error.response?.status : undefined
+  return status === 403
+    ? 'Für diesen Auftrag fehlt die Berechtigung.'
+    : status === 404
+      ? 'Video oder Quelldatei nicht verfügbar. Bitte die Übersicht aktualisieren.'
+      : 'Auftrag nicht bestätigt. Bitte vor einem erneuten Versuch die Übersicht aktualisieren.'
+}
+
+async function checkPlayback() {
+  const result = await checkProcessedPlaylist(props.videoId, controller.signal)
+  failed.value = result === 'unavailable'
+  message.value = playbackResults[result]
+  if (!failed.value) emit('refresh')
+}
+
+async function run(command: 'state' | 'playlist' | 'metadata' | 'preview' | 'reset') {
+  if (command === 'playlist' ? !props.playback : !props.allowImport) return
+  if (disabled.value || (command === 'reset' && !previewReady.value)) return
+  const reasons = missing.value
   busy.value = true
+  emit('busy', true)
   previewReady.value = false
-  error.value = ''
-  message.value = ''
+  missing.value = []
+  failed.value = false
   try {
-    const result = await store.resetVideoForBackfill(props.videoId, dryRun)
-    const item = result.items.at(0)
-    if (result.items.length !== 1 || !item || item.videoId !== props.videoId) {
-      throw new Error('Unexpected repair response')
-    }
-    if (item.status === 'blocked') {
-      error.value = item.missing
-        .map((reason) => blockers[reason] || 'Zurücksetzen ist blockiert.')
-        .join(' ')
+    if (command === 'playlist') {
+      await checkPlayback()
       return
     }
-    previewReady.value = dryRun
-    message.value = dryRun
-      ? 'Zurücksetzen ist möglich. Bestehende Freigaben werden aufgehoben; es startet noch keine Verarbeitung.'
-      : 'Auf Import zurückgesetzt. Starten Sie die Verarbeitung anschließend über „Starten“ in der Übersicht. Der Reset allein erzeugt noch keine neuen Nachweise.'
-  } catch {
-    error.value = 'Der Zustand konnte nicht zurückgesetzt werden. Bitte erneut prüfen.'
+    if (command === 'metadata') {
+      const accepted = await store.resumeVideoMetadataImport(props.videoId, reasons)
+      failed.value = !accepted
+      message.value = accepted ? 'Metadatenimport angefordert.' : 'Metadatenimport nicht bestätigt.'
+      return
+    }
+    await reconcile(command)
+  } catch (error) {
+    failed.value = true
+    message.value = failureMessage(error)
   } finally {
     busy.value = false
+    emit('busy', false)
   }
 }
 </script>

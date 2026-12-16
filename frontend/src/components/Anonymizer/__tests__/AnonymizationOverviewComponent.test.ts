@@ -86,7 +86,8 @@ vi.mock('vue-router', () => ({
   })
 }))
 
-vi.mock('@/stores/anonymizationStore', () => ({
+vi.mock('@/stores/anonymizationStore', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/stores/anonymizationStore')>()),
   useAnonymizationStore: () => hoisted.anonymizationStoreRef.current
 }))
 
@@ -244,9 +245,20 @@ describe('AnonymizationOverviewComponent', () => {
 
   beforeEach(() => {
     useStudyVocabularyStore().$patch({
-      groups: [{ group: 'document_type', options: [
-        { value: 'report_final', de: 'Finaler Befund', en: 'Final report', aliases: [], selectable: true }
-      ] }]
+      groups: [
+        {
+          group: 'document_type',
+          options: [
+            {
+              value: 'report_final',
+              de: 'Finaler Befund',
+              en: 'Final report',
+              aliases: [],
+              selectable: true
+            }
+          ]
+        }
+      ]
     })
     hoisted.route.query = {}
     vi.clearAllMocks()
@@ -379,6 +391,28 @@ describe('AnonymizationOverviewComponent', () => {
     await flushPromises()
     expect(hoisted.anonymizationStoreRef.current.repairAllVideoStates).toHaveBeenCalledTimes(1)
     expect(wrapper.text()).toContain('Ungültiger Fortsetzungspunkt')
+  })
+
+  it('keeps a closed deep-linked repair panel closed across refreshes', async () => {
+    hoisted.route.query = { video: String(VIDEO_FILE_ID) }
+    const wrapper = mount(AnonymizationOverviewComponent)
+    await flushPromises()
+    await wrapper.get('[data-test="video-backfill-repair"] .btn-close').trigger('click')
+    hoisted.anonymizationStoreRef.current.overview = [buildVideoFile()]
+    await flushPromises()
+    expect(wrapper.find('[data-test="video-backfill-repair"]').exists()).toBe(false)
+  })
+
+  it('shows rejected retries on the affected row without a second overview error', async () => {
+    const store = hoisted.anonymizationStoreRef.current
+    store.overview = [buildVideoFile({ anonymizationStatus: 'failed' })]
+    store.reimportVideo.mockResolvedValue(false)
+    const wrapper = mount(AnonymizationOverviewComponent)
+    await flushPromises()
+    await wrapper.get('tbody .btn-outline-warning').trigger('click')
+    await flushPromises()
+    expect(wrapper.get('tbody').text()).toContain('Neuimport nicht bestätigt')
+    expect(wrapper.find('.alert-danger').exists()).toBe(false)
   })
 
   it('reports blocked repairs separately from successful repairs', async () => {

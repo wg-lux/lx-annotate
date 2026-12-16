@@ -152,6 +152,13 @@ export interface QuarantineOverviewResponse {
   files: QuarantineFileItem[]
 }
 
+export function canResumeMetadata(missing: string[]): boolean {
+  return (
+    missing.length > 0 &&
+    missing.every((reason) => reason === 'technical_metadata' || reason === 'sensitive_metadata')
+  )
+}
+
 export interface VideoStateRepairResponse {
   dryRun: boolean
   count: number
@@ -185,6 +192,7 @@ export interface AnonymizationState {
   loading: boolean
   error: string | null
   current: SensitiveMeta | null
+  validationRequest: number
   // New state for overview functionality
   overview: FileItem[]
   pollingHandles: Partial<Record<string, ReturnType<typeof setTimeout>>>
@@ -232,19 +240,6 @@ function unknownErrorMessage(error: unknown, fallback: string): string {
 
 function axiosStatus(error: AxiosError): string {
   return String(error.response?.status ?? 'unbekannt')
-}
-
-function axiosErrorField(error: AxiosError, field: string): string | null {
-  const data = error.response?.data
-  if (!isRecord(data)) {
-    return null
-  }
-  const value = data[field]
-  return typeof value === 'string' ? value : null
-}
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return value !== null && typeof value === 'object' && !Array.isArray(value)
 }
 
 interface AnonymizationStatusResponse {
@@ -354,8 +349,45 @@ const FINAL_ANONYMIZATION_PHASES: ReadonlySet<AnonymizationPhase> = new Set([
   'validated',
   'failed'
 ])
-const ACTIVE_UPLOAD_JOB_STATUSES = new Set(['pending', 'processing', 'retrying'])
-function isUploadJobActive(file: FileItem): boolean {
+const ACTIVE_UPLOAD_JOB_STATUSES = new Set([
+  'pending',
+  'processing',
+  'retrying',
+  'cancel_requested'
+])
+export const canUseImportAction = (file: FileItem, action: 'safe_reimport' | 'delete') => {
+  if (!file.uploadJob) {
+    return true
+  }
+  return file.uploadJob.allowedActions.includes(action)
+}
+
+export function canReimport(file: FileItem) {
+  return (
+    !file.importOnly &&
+    !file.quarantined &&
+    !file.importCheckpoint &&
+    canUseImportAction(file, 'safe_reimport')
+  )
+}
+
+function repairItem(data: VideoStateRepairResponse, fileId: number, reset: boolean) {
+  const item = data.items.at(0)
+  if (
+    data.items.length !== 1 ||
+    !item ||
+    item.videoId !== fileId ||
+    !Object.is(item.annotationsPreserved, true) ||
+    !Array.isArray(item.missing) ||
+    !['consistent', 'repaired', 'blocked', 'reimport_required'].includes(item.status) ||
+    (item.status !== 'blocked' && item.resetTo !== (reset ? 'import' : undefined))
+  ) {
+    throw new Error('Die Reparaturantwort passt nicht zum Auftrag.')
+  }
+  return item
+}
+
+export function isUploadJobActive(file: FileItem): boolean {
   return ACTIVE_UPLOAD_JOB_STATUSES.has((file.uploadJob?.status || '').toLowerCase())
 }
 
@@ -421,6 +453,7 @@ export const useAnonymizationStore = defineStore('anonymization', {
     loading: false,
     error: null,
     current: null,
+    validationRequest: 0,
     overview: [],
     pollingHandles: {},
     isPolling: false,
@@ -439,43 +472,14 @@ export const useAnonymizationStore = defineStore('anonymization', {
   actions: {
     /** Gets the next anonymization file + its metadata */
     async fetchNext(lastId?: number): Promise<SensitiveMeta | null | undefined> {
+      if (lastId === undefined) return this.current ? undefined : null
+      const matches = this.overview.filter((file) => file.id === lastId)
       this.loading = true
-      this.error = null
-
       try {
-        // Check if we have a specific file selected from overview
-        if (lastId) {
-          const item = this.overview.find((f) => f.id === lastId)
-          if (!item) {
-            this.error = `Datei mit ID ${String(lastId)} nicht gefunden.`
-            return null
-          }
-          await this.setCurrentForValidation(item.id, item.mediaType)
-          return this.current
-        } else {
-          if (this.current) {
-            return
-          } else {
-            runtimeLogger.warn('fetch-next-selection-missing')
-            const currentItem = this.getCurrentItem
-            if (currentItem && currentItem.id) {
-              this.current = currentItem
-              return await this.fetchNext(currentItem.id)
-            } else {
-              runtimeLogger.warn('fetch-next-current-item-missing')
-              return null
-            }
-          }
-        }
-      } catch (err: unknown) {
-        runtimeLogger.error('fetch-next-failed', err)
-        if (axios.isAxiosError<unknown>(err)) {
-          this.error = `Fehler beim Laden der Metadaten (${axiosStatus(err)}): ${err.message}`
-        } else {
-          this.error = unknownErrorMessage(err, 'Unbekannter Fehler beim Laden.')
-        }
-        this.$patch({ current: null })
-        return null
+        return await this.setCurrentForValidation(
+          lastId,
+          matches.length === 1 ? matches[0].mediaType : 'unknown'
+        )
       } finally {
         this.loading = false
       }
@@ -520,7 +524,8 @@ export const useAnonymizationStore = defineStore('anonymization', {
       try {
         runtimeLogger.debug('overview-fetch-started')
         const { data } = await axiosInstance.get<FileItem[]>(
-          r(endpoints.anonymization.itemsOverview)
+          r(endpoints.anonymization.itemsOverview),
+          silentRequestConfig()
         )
         runtimeLogger.debug('overview-fetch-completed', { count: data.length })
         assertOverviewRowsClassified(data)
@@ -600,20 +605,13 @@ export const useAnonymizationStore = defineStore('anonymization', {
       try {
         await axiosInstance.post(
           r(endpoints.anonymization.retryUploadJob(jobId)),
-          prioritize ? { prioritize: true } : {}
+          prioritize ? { prioritize: true } : {},
+          silentRequestConfig()
         )
         await this.fetchOverview()
         return true
       } catch (err: unknown) {
         runtimeLogger.error('upload-job-retry-failed', err)
-        if (axios.isAxiosError<unknown>(err)) {
-          this.error = `Fehler beim erneuten Starten des Imports (${axiosStatus(err)}): ${err.message}`
-        } else {
-          this.error = unknownErrorMessage(
-            err,
-            'Unbekannter Fehler beim erneuten Starten des Imports.'
-          )
-        }
         return false
       }
     },
@@ -709,9 +707,8 @@ export const useAnonymizationStore = defineStore('anonymization', {
       }
 
       const poll = async () => {
-        if (this.pollingHandles[pollingKey] === undefined) {
-          return
-        }
+        const handle = this.pollingHandles[pollingKey]
+        if (handle === undefined) return
 
         if (!claimStatusPollSlot(id, kindParam, nextDelayMs)) {
           this.pollingHandles[pollingKey] = setTimeout(() => void poll(), nextDelayMs + jitter())
@@ -724,15 +721,12 @@ export const useAnonymizationStore = defineStore('anonymization', {
             { params: { kind: kindParam } }
           )
 
-          if (this.pollingHandles[pollingKey] === undefined) return
+          if (this.pollingHandles[pollingKey] !== handle) return
           if (applyStatusUpdate(data)) return
           nextDelayMs = statusPollIntervalMs(id)
         } catch (err) {
+          if (this.pollingHandles[pollingKey] !== handle) return
           updateDelayAfterFailure(err)
-        }
-
-        if (this.pollingHandles[pollingKey] === undefined) {
-          return
         }
         deferStatusPollSlot(id, kindParam, nextDelayMs)
         this.pollingHandles[pollingKey] = setTimeout(() => void poll(), nextDelayMs + jitter())
@@ -772,46 +766,35 @@ export const useAnonymizationStore = defineStore('anonymization', {
      * Set current item for validation (called when clicking "Validate")
      */
     async setCurrentForValidation(id: number, mediaType: string) {
+      const request = ++this.validationRequest
+      this.current = null
+      this.error = null
       try {
-        runtimeLogger.debug('validation-selection-started')
-
-        // Find the item in overview to know if wrong parameters were passed.
-        const item = this.overview.find((f) => f.id === id)
+        const item = this.overview.find(
+          (file) =>
+            file.id === id &&
+            file.mediaType === mediaType &&
+            (file.mediaType === 'video' || file.mediaType === 'pdf') &&
+            !file.importOnly &&
+            !file.quarantined
+        )
         if (!item) {
-          throw new Error(`Item with ID ${String(id)} not found in overview`)
+          throw new Error('Datei für die Validierung nicht eindeutig verfügbar.')
         }
 
-        runtimeLogger.debug('validation-selection-found', { fileType: item.mediaType })
-
-        if (mediaType === 'video') {
-          runtimeLogger.debug('sensitive-metadata-fetch-started', { fileType: 'video' })
-          const { data: sensitiveMeta } = await axiosInstance.get<SensitiveMeta>(
-            r(endpoints.media.videoSensitiveMetadata(item.id))
-          )
-          runtimeLogger.debug('sensitive-metadata-fetch-completed', { fileType: 'video' })
-
-          this.current = sensitiveMeta
-          return this.current
-        } else if (mediaType === 'pdf') {
-          runtimeLogger.debug('validation-selection-confirmed', { fileType: 'pdf' })
-
-          const metaUrl = r(endpoints.media.pdfSensitiveMetadata(item.id))
-          runtimeLogger.debug('sensitive-metadata-fetch-started', { fileType: 'pdf' })
-          const { data: sensitiveMeta } = await axiosInstance.get<SensitiveMeta>(metaUrl)
-          runtimeLogger.debug('sensitive-metadata-fetch-completed', { fileType: 'pdf' })
-
-          if (typeof sensitiveMeta.id !== 'number') {
-            runtimeLogger.error(
-              'sensitive-metadata-contract-invalid',
-              new TypeError('Sensitive metadata response contract invalid'),
-              { fileType: 'pdf' }
-            )
-            throw new Error('Ungültige Metadaten vom Backend empfangen.')
-          }
-          this.current = sensitiveMeta
-          return sensitiveMeta
+        const endpoint =
+          item.mediaType === 'video'
+            ? endpoints.media.videoSensitiveMetadata(id)
+            : endpoints.media.pdfSensitiveMetadata(id)
+        const { data } = await axiosInstance.get<SensitiveMeta | null>(r(endpoint))
+        if (request !== this.validationRequest) return null
+        if (!data || !Number.isSafeInteger(data.id) || data.id <= 0) {
+          throw new Error('Ungültige Metadaten vom Backend empfangen.')
         }
+        this.current = data
+        return this.current
       } catch (err: unknown) {
+        if (request !== this.validationRequest) return null
         runtimeLogger.error('validation-selection-failed', err)
         if (axios.isAxiosError<unknown>(err)) {
           this.error = `Fehler beim Laden der Validierungsdaten (${axiosStatus(err)}): ${err.message}`
@@ -852,46 +835,52 @@ export const useAnonymizationStore = defineStore('anonymization', {
                   batch_size: 100
                 }
               : {})
-          }
+          },
+          silentRequestConfig()
         )
-        await this.fetchOverview()
+        if (!dryRun && !transcode) await this.fetchOverview()
         return data
       } catch (err: unknown) {
-        const detail = axios.isAxiosError<unknown>(err)
-          ? axiosErrorField(err, 'error') || err.message
-          : unknownErrorMessage(err, 'Unbekannter Fehler.')
-        this.error = `Videozustände konnten nicht repariert werden: ${detail}`
+        runtimeLogger.error('bulk-video-repair-failed', err)
         return null
       }
     },
 
-    async resetVideoForBackfill(
-      fileId: number,
-      dryRun: boolean
-    ): Promise<VideoStateRepairResponse> {
+    async repairVideoState(fileId: number, reset?: { dryRun: boolean }) {
+      const dryRun = reset?.dryRun ?? false
       const { data } = await axiosInstance.post<VideoStateRepairResponse>(
         r(endpoints.runtime.videoStateRepairOne(fileId)),
-        { dry_run: dryRun, reset_to: 'import' }
+        { dry_run: dryRun, ...(reset ? { reset_to: 'import' } : {}) },
+        silentRequestConfig()
       )
-      if (!dryRun) await this.fetchOverview()
-      return data
+      if (data.dryRun !== dryRun) throw new Error('Unerwarteter Ausführungsmodus.')
+      const item = repairItem(data, fileId, Boolean(reset))
+      if (!dryRun && item.status === 'repaired') await this.fetchOverview()
+      return item
     },
 
-    async resumeVideoMetadataImport(fileId: number, missing: string[]): Promise<boolean> {
-      if (
-        !missing.length ||
-        missing.some((reason) => reason !== 'sensitive_metadata' && reason !== 'technical_metadata')
-      ) {
-        this.error = `Video ${String(fileId)} muss neu importiert werden (${missing.join(', ')}). Annotationen wurden nicht gelöscht.`
-        return false
-      }
-      await axiosInstance.post(r(endpoints.media.videoReimport(fileId)), {
-        refresh_predictions: false
-      })
+    async requestVideoReimport(fileId: number) {
+      const file = this.overview.find((row) => row.id === fileId && row.mediaType === 'video')
+      if (!file || !canReimport(file) || isUploadJobActive(file)) return false
+      await axiosInstance.post(
+        r(endpoints.media.videoReimport(fileId)),
+        {
+          refresh_predictions: false
+        },
+        silentRequestConfig()
+      )
       this.error = null
       await this.fetchOverview()
       this.startPolling(fileId, 'video')
       return true
+    },
+
+    async resumeVideoMetadataImport(fileId: number, missing: string[]): Promise<boolean> {
+      if (!canResumeMetadata(missing)) {
+        this.error = `Video ${String(fileId)} muss neu importiert werden (${missing.join(', ')}). Annotationen wurden nicht gelöscht.`
+        return false
+      }
+      return this.requestVideoReimport(fileId)
     },
 
     /** Repair state, or resume metadata import through the existing pipeline. */
@@ -908,40 +897,19 @@ export const useAnonymizationStore = defineStore('anonymization', {
       }
 
       try {
-        if (file.anonymizationStatus === 'failed') {
-          await axiosInstance.post(r(endpoints.media.videoReimport(fileId)), {
-            refresh_predictions: false
-          })
-          this.error = null
-          await this.fetchOverview()
-          this.startPolling(fileId, 'video')
-          return true
-        }
-        const { data } = await axiosInstance.post<VideoStateRepairResponse>(
-          r(endpoints.runtime.videoStateRepairOne(fileId)),
-          { dry_run: false }
-        )
-        if (data.items.length !== 1) {
-          throw new Error('Die Reparaturantwort enthält keinen eindeutigen Videozustand.')
-        }
-        const item = data.items[0]
+        if (!canReimport(file)) return false
+        if (file.anonymizationStatus === 'failed') return await this.requestVideoReimport(fileId)
+        const item = await this.repairVideoState(fileId)
         if (item.status === 'blocked') {
-          this.error = `Video ${String(fileId)} kann derzeit nicht repariert werden: Eine Medienoperation ist aktiv.`
+          this.error = `Video ${String(fileId)} kann derzeit nicht repariert werden. Bitte die Zustandsprüfung öffnen.`
           return false
         }
         if (item.status === 'reimport_required') {
           return await this.resumeVideoMetadataImport(fileId, item.missing)
         }
-        await this.fetchOverview()
         return true
       } catch (err: unknown) {
         runtimeLogger.error('video-state-repair-failed', err)
-        if (axios.isAxiosError<unknown>(err)) {
-          const errorMessage = axiosErrorField(err, 'error') || err.message
-          this.error = `Fehler beim Reparieren (${axiosStatus(err)}): ${errorMessage}`
-        } else {
-          this.error = unknownErrorMessage(err, 'Unbekannter Fehler beim Reparieren.')
-        }
         return false
       }
     },
@@ -957,17 +925,16 @@ export const useAnonymizationStore = defineStore('anonymization', {
         return false
       }
 
-      if (file.mediaType !== 'pdf') {
-        this.error = `Datei mit ID ${String(fileId)} ist kein PDF.`
-        return false
-      }
+      if (!canReimport(file)) return false
 
       try {
         runtimeLogger.debug('media-reimport-started', { fileType: 'pdf' })
 
         // Trigger re-import via backend using media framework endpoint
         const response = await axiosInstance.post<PdfReimportResponse>(
-          r(endpoints.media.pdfReimport(fileId))
+          r(endpoints.media.pdfReimport(fileId)),
+          undefined,
+          silentRequestConfig()
         )
         runtimeLogger.info('media-reimport-accepted', { fileType: 'pdf' })
 
@@ -984,13 +951,6 @@ export const useAnonymizationStore = defineStore('anonymization', {
         return true
       } catch (err: unknown) {
         runtimeLogger.error('media-reimport-failed', err, { fileType: 'pdf' })
-
-        if (axios.isAxiosError<unknown>(err)) {
-          const errorMessage = axiosErrorField(err, 'error') || err.message
-          this.error = `Fehler beim erneuten Importieren (${axiosStatus(err)}): ${errorMessage}`
-        } else {
-          this.error = unknownErrorMessage(err, 'Unbekannter Fehler beim erneuten Importieren.')
-        }
         return false
       }
     }
