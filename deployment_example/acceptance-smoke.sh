@@ -1,37 +1,14 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-APP_DIR="${APP_DIR:-/home/lx-annotate/lx-annotate-wheel}"
-STATE_DIR="${STATE_DIR:-/var/lib/lx-annotate}"
-ENV_FILE="${ENV_FILE:-$STATE_DIR/.env.systemd}"
-VENV_DIR="${VENV_DIR:-$APP_DIR/.venv}"
-DJANGO_SETTINGS_MODULE="${DJANGO_SETTINGS_MODULE:-lx_annotate.settings.settings_prod}"
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+# shellcheck source=runtime-env.sh
+source "$SCRIPT_DIR/runtime-env.sh"
+
 SMOKE_HOST="${SMOKE_HOST:-}"
-
-if [[ -f "$ENV_FILE" ]]; then
-  set -a
-  # shellcheck disable=SC1090
-  source "$ENV_FILE"
-  set +a
-fi
-
-export DJANGO_SETTINGS_MODULE
-export LX_RUNTIME_ROOT="${LX_RUNTIME_ROOT:-/var/lib/lx-annotate/data}"
-export XDG_DATA_HOME="${XDG_DATA_HOME:-$STATE_DIR}"
-export DJANGO_STATIC_ROOT="${DJANGO_STATIC_ROOT:-/var/lib/lx-annotate/staticfiles}"
-export WORKING_DIR="${WORKING_DIR:-$APP_DIR}"
-export HOME_DIR="${HOME_DIR:-$APP_DIR}"
-
-storage_dir="$LX_RUNTIME_ROOT/storage"
-streamable_video_root="$storage_dir/streamable_videos"
-
-mkdir -p \
-  "$storage_dir" \
-  "$streamable_video_root" \
-  "$streamable_video_root/raw" \
-  "$streamable_video_root/processed"
-
+cd "$APP_DIR"
 if [[ -z "$SMOKE_HOST" ]]; then
+  : "${BASE_URL:?Set BASE_URL or SMOKE_HOST}"
   SMOKE_HOST="${BASE_URL#*://}"
   SMOKE_HOST="${SMOKE_HOST%%/*}"
   SMOKE_HOST="${SMOKE_HOST%%:*}"
@@ -42,11 +19,12 @@ if [[ -z "$SMOKE_HOST" ]]; then
   exit 1
 fi
 
-"$VENV_DIR/bin/python" -m django check --settings="$DJANGO_SETTINGS_MODULE" --fail-level CRITICAL
+"$VENV_DIR/bin/python" -m django check --settings="$DJANGO_SETTINGS_MODULE" --fail-level ERROR
 "$VENV_DIR/bin/python" -m django verify_encrypted_storage --settings="$DJANGO_SETTINGS_MODULE"
 "$VENV_DIR/bin/python" -m django run_filewatcher --settings="$DJANGO_SETTINGS_MODULE" --dry-run
-curl --fail --silent --show-error --insecure \
+"$VENV_DIR/bin/lx-annotate-check-static" --root "$DJANGO_STATIC_ROOT"
+curl --fail --silent --show-error --noproxy "$SMOKE_HOST" \
   --resolve "${SMOKE_HOST}:443:127.0.0.1" \
-  "https://${SMOKE_HOST}/static/.vite/manifest.json" >/dev/null
+  "https://${SMOKE_HOST}/static/.vite/manifest.json" | cmp - "$DJANGO_STATIC_ROOT/.vite/manifest.json"
 
 echo "lx-annotate acceptance smoke passed."

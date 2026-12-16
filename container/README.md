@@ -5,9 +5,32 @@ The supported image build is the flake's `image` output, implemented in
 package. No Dockerfile, base distribution image, package installation at
 startup, or development checkout is required at runtime.
 
+## Choose the task
+
+- Building a candidate on a headless Linux machine? Start with the preflight below.
+- Already have the reviewed bundle? [Verify and load it](#verify-a-received-archive).
+- Configuring a supervisor? Follow the [runtime contract](#runtime-contract)
+  and the [headless startup order](../docs/guides/deployment-strategy.md#headless-startup).
+- Installing directly on a systemd host? Use the [wheel guide](../docs/guides/wheel-deployment.md).
+
 ## One release workflow
 
-From a clean, reviewed Git checkout on x86_64 Linux:
+From the reviewed checkout on x86_64 Linux, run these checks as the
+unprivileged account that will build and test the image.
+
+```bash
+git status --porcelain --untracked-files=normal
+git rev-parse HEAD
+sha256sum flake.lock uv.lock
+podman info --format '{{.Host.Security.Rootless}} {{.Store.GraphRoot}}'
+df -h /nix/store "$HOME"
+df -i /nix/store "$HOME"
+```
+
+Stop on any Git status output or if Podman does not report `true`. Check
+capacity on the reported graph root and release filesystem too. Record the
+source path, revision, lock hashes, profile and intended target. Use a new
+durable directory for each attempt. For a CPU build run
 
 ```bash
 nix run .#image-release -- /home/admin/release-artifacts/lx-annotate/new-release
@@ -61,6 +84,49 @@ runtime has no Nix daemon and does not require a NixOS container host.
 Torchaudio includes its FFmpeg 6 plugin and matching libraries; its alternative
 FFmpeg 4/5 plugins are omitted. The application's FFmpeg CLI remains separate.
 
+## Verify a received archive
+
+On a headless host, use the same rootless Podman account for load and
+verification. The builder's archive and checker are Nix out-links. Transfer
+the actual archive bytes with the evidence, and keep the original roots on
+the builder. A copied symlink may be dangling on another host.
+
+Run this Bash block in the bundle directory with Python 3.12. Authenticate
+`release.json` against the independently reviewed release record first.
+The checksum alone cannot establish who supplied the bundle.
+
+```bash
+set -euo pipefail
+IMAGE_ID=$(python3 - <<'PY'
+import hashlib, json
+from pathlib import Path
+
+record = json.loads(Path("release.json").read_text())
+if record["status"] != "tested-candidate":
+    raise SystemExit("Missing image acceptance")
+with open("image.tar.gz", "rb") as archive:
+    if hashlib.file_digest(archive, "sha256").hexdigest() != record["archive"]["sha256"]:
+        raise SystemExit("Archive digest mismatch")
+print(record["image"]["id"])
+PY
+)
+podman load --input image.tar.gz
+podman image inspect "$IMAGE_ID" | python3 -c '
+import json, sys
+loaded = json.load(sys.stdin)[0]["Id"].removeprefix("sha256:")
+if loaded != sys.argv[1].removeprefix("sha256:"):
+    raise SystemExit("Loaded image ID mismatch")
+' "$IMAGE_ID"
+podman run --rm --pull=never --network=none --read-only --cap-drop=ALL \
+  --security-opt=no-new-privileges "$IMAGE_ID" lx-annotate-check-static --installed
+```
+
+The last command checks the packaged frontend without starting Django.
+Repeat the [profile-specific acceptance checks](#acceptance-and-repeat-checks)
+on a matching builder. Docker can import the archive with
+`docker load --input image.tar.gz`. The project's acceptance runner uses
+rootless Podman and provides no Docker runtime certification.
+
 ## Runtime contract
 
 The default command is `lx-annotate-web`, running production settings as UID/GID
@@ -78,9 +144,17 @@ secret and media encryption key. Prefer the supported file handles
 `LX_ANNOTATE_MASTER_KEY_FILE`. The image contains no credentials and generates
 none during ordinary startup. Missing required configuration must fail.
 
-Mount the host-managed encrypted runtime root and set `LX_RUNTIME_ROOT` (or the
-existing compatible `LX_ANNOTATE_ENCRYPTED_DATA_DIR` contract) to that mount.
-Supply ownership and permissions for UID 10001 and separate the secret mounts.
+Mount the host-managed encrypted runtime root and set `LX_RUNTIME_ROOT` to
+its absolute **container** path. If `LX_ANNOTATE_ENCRYPTED_DATA_DIR` is
+present, keep it equal to that path. The alias alone cannot select the root.
+Check permissions as the mapped container user. Rootless Podman can use
+`--userns=keep-id:uid=10001,gid=10001` for a dedicated service account.
+Mount private credential files read-only, separately from writable data.
+Use regular files with no group or world permissions. Keep temporary space
+and the application home writable when using a read-only root filesystem.
+Use endpoints reachable from the container network. Loopback refers to
+the container itself unless it shares the host network. Exposing port 8117
+in image metadata does not publish it. Restrict access to the trusted proxy.
 The writable home `/var/lib/lx-annotate` alone is not a protected-data mount.
 Keep TLS ingress, mTLS machine transfer, database/broker protection, backup and
 restore under the existing deployment contracts.
