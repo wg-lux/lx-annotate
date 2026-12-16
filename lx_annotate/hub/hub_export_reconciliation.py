@@ -29,6 +29,7 @@ from .hub_export_status import (
     validate_envelope_receipt,
 )
 from .hub_export_worker import (
+    TRANSIENT_LOCAL_ERRORS,
     RemoteTransferAuthorizationError,
     RemoteTransferConfigurationError,
     _prepare_media_envelope,
@@ -287,6 +288,18 @@ def _reconcile_outbound_transfer_job(
         if prepared is not None:
             prepared.cleanup()
         return outbound_job
+    except TRANSIENT_LOCAL_ERRORS as exc:
+        if outbound_job.local_status == outbound_job.LocalStatus.COMPLETED:
+            raise
+        # The hub outcome is known but cannot be verified locally yet. Keep the
+        # in-flight state so the next sweep checks the same transfer again.
+        emit_hub_export_audit_event(
+            "hub_export.reconciliation_deferred",
+            outbound_job=outbound_job,
+            source_node_key=source_node_key,
+            error=str(exc),
+        )
+        return outbound_job
     except (InvalidTag, OSError, ValueError) as exc:
         if outbound_job.local_status == outbound_job.LocalStatus.COMPLETED:
             raise
@@ -309,6 +322,64 @@ def _reconcile_outbound_transfer_job(
     return outbound_job
 
 
+def _recover_stale_outbound_job(
+    job: OutboundHubTransferJob,
+    *,
+    summary: HubExportReconciliationSummary,
+    source_node_key: str,
+    source_secret: str | None,
+    request_timeout_s: int,
+) -> None:
+    if not _is_stale(job):
+        summary["skipped"] += 1
+        return
+    summary["scanned"] += 1
+    previous_status = job.local_status
+    if previous_status == OutboundHubTransferJob.LocalStatus.QUEUED:
+        if int(job.retry_count or 0) >= hub_export_max_retries():
+            summary["failed"] += 1
+            return
+        if _redispatch_outbound_job(job, source_node_key=source_node_key):
+            summary["recovered"] += 1
+            summary["redispatched"] += 1
+        else:
+            summary["skipped"] += 1
+        return
+    if previous_status == OutboundHubTransferJob.LocalStatus.FAILED:
+        if not is_retryable_outbound_failure(job):
+            summary["skipped"] += 1
+            return
+        if _redispatch_outbound_job(job, source_node_key=source_node_key):
+            summary["recovered"] += 1
+            summary["redispatched"] += 1
+        else:
+            summary["skipped"] += 1
+        return
+    reconciled = reconcile_outbound_transfer_job(
+        outbound_job_id=str(job.pk),
+        source_node_key=source_node_key,
+        source_secret=source_secret,
+        request_timeout_s=request_timeout_s,
+    )
+    if reconciled.local_status == OutboundHubTransferJob.LocalStatus.FAILED:
+        if is_retryable_outbound_failure(reconciled):
+            if _redispatch_outbound_job(
+                reconciled,
+                source_node_key=source_node_key,
+                require_stale=False,
+            ):
+                summary["recovered"] += 1
+                summary["redispatched"] += 1
+            else:
+                summary["skipped"] += 1
+        else:
+            summary["failed"] += 1
+    elif reconciled.local_status != previous_status:
+        summary["recovered"] += 1
+    else:
+        summary["skipped"] += 1
+
+
 def recover_stale_outbound_transfer_jobs(
     *,
     source_node_key: str,
@@ -325,53 +396,30 @@ def recover_stale_outbound_transfer_jobs(
     queryset = OutboundHubTransferJob.objects.filter(
         local_status__in=_IN_FLIGHT_STATUSES | _REDISPATCH_STATUSES,
     )
+    first_error: Exception | None = None
+    error_count = 0
     for job in queryset:
-        if not _is_stale(job):
-            summary["skipped"] += 1
-            continue
-        summary["scanned"] += 1
-        previous_status = job.local_status
-        if previous_status == OutboundHubTransferJob.LocalStatus.QUEUED:
-            if int(job.retry_count or 0) >= hub_export_max_retries():
-                summary["failed"] += 1
-                continue
-            if _redispatch_outbound_job(job, source_node_key=source_node_key):
-                summary["recovered"] += 1
-                summary["redispatched"] += 1
-            else:
-                summary["skipped"] += 1
-            continue
-        if previous_status == OutboundHubTransferJob.LocalStatus.FAILED:
-            if not is_retryable_outbound_failure(job):
-                summary["skipped"] += 1
-                continue
-            if _redispatch_outbound_job(job, source_node_key=source_node_key):
-                summary["recovered"] += 1
-                summary["redispatched"] += 1
-            else:
-                summary["skipped"] += 1
-            continue
-        reconciled = reconcile_outbound_transfer_job(
-            outbound_job_id=str(job.pk),
-            source_node_key=source_node_key,
-            source_secret=source_secret,
-            request_timeout_s=request_timeout_s,
-        )
-        if reconciled.local_status == OutboundHubTransferJob.LocalStatus.FAILED:
-            if is_retryable_outbound_failure(reconciled):
-                if _redispatch_outbound_job(
-                    reconciled,
-                    source_node_key=source_node_key,
-                    require_stale=False,
-                ):
-                    summary["recovered"] += 1
-                    summary["redispatched"] += 1
-                else:
-                    summary["skipped"] += 1
-            else:
-                summary["failed"] += 1
-        elif reconciled.local_status != previous_status:
-            summary["recovered"] += 1
-        else:
-            summary["skipped"] += 1
+        try:
+            _recover_stale_outbound_job(
+                job,
+                summary=summary,
+                source_node_key=source_node_key,
+                source_secret=source_secret,
+                request_timeout_s=request_timeout_s,
+            )
+        except Exception as exc:
+            # One unrecoverable job must not stop the remaining transfers.
+            first_error = first_error or exc
+            error_count += 1
+            summary["failed"] += 1
+            emit_hub_export_audit_event(
+                "hub_export.recovery_job_error",
+                outbound_job=job,
+                source_node_key=source_node_key,
+                error_type=type(exc).__name__,
+            )
+    if first_error is not None:
+        raise RuntimeError(
+            f"Hub export recovery could not process {error_count} job(s)."
+        ) from first_error
     return summary
