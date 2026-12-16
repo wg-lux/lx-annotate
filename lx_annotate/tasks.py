@@ -49,6 +49,7 @@ def dispatch_video_timeline_backfills_task() -> int:
 
 @shared_task(
     name="lx_annotate.backfill_video_timeline",
+    priority=3,  # Shared media queue: interactive playback repair runs at 0.
     acks_late=True,
     reject_on_worker_lost=True,
     track_started=True,
@@ -68,6 +69,7 @@ def backfill_video_timeline_task(video_id: int) -> dict[str, object]:
 
 @shared_task(
     name="lx_annotate.full_export_import",
+    priority=3,  # Shared media queue: interactive playback repair runs at 0.
     acks_late=True,
     reject_on_worker_lost=True,
     track_started=True,
@@ -667,6 +669,7 @@ def dispatch_pending_storage_publications_task(_task) -> int:
 
 @shared_task(
     name="lx_annotate.run_video_transcode_job",
+    priority=3,  # Shared media queue: interactive playback repair runs at 0.
     bind=True,
     acks_late=True,
     reject_on_worker_lost=True,
