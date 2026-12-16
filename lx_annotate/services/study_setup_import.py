@@ -112,7 +112,7 @@ def import_study_setup(
                     "Study definition identity/version already contains different content"
                 )
             receipt = existing.validated_receipt()
-            resolved = {
+            resolved: dict[str, int | None] = {
                 key: current_dataset_id(pk) for key, pk in receipt.datasets.items()
             }
             for identifier in resolved.values():
