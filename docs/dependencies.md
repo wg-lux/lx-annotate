@@ -160,7 +160,7 @@ Vite emits the asset manifest. Removing django-webpack-loader and the unused pyl
 
 The frontend declares both npm-run-all and npm-run-all2 for overlapping commands, plus rollup-plugin-webpack-stats without a Vite registration. Changing this graph requires validating the [Nix npm hash](../frontend/default.nix) and build.
 
-The [container checks](../container/tests/test_image.py) require torchaudio and numba independently of EndoReg. Direct requirements preserve their existing locked versions. The [Nix CPU pins](../nix/cpu-wheels.nix) select torchaudio 2.5.1 while uv locks 2.11.0. The installed 2.11.0 distribution lacks the torio.utils.ffmpeg_utils module exercised by the image check. Validate the CPU and CUDA images separately before treating those environments as equivalent. ONNX Runtime GPU comes through lx-anonymizer’s GPU extra.
+The [container checks](../container/tests/test_image.py) require torchaudio and numba independently of EndoReg. Direct requirements preserve their existing locked versions. The torchaudio requirement is exact because 2.11.1 fails to load with torch 2.11.0. The [Nix CPU pins](../nix/cpu-wheels.nix) select torchaudio 2.5.1 while uv locks 2.11.0. The installed 2.11.0 distribution lacks the torio.utils.ffmpeg_utils module exercised by the image check. Validate the CPU and CUDA images separately before treating those environments as equivalent. ONNX Runtime GPU comes through lx-anonymizer’s GPU extra.
 
 ## Model weights
 

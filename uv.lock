@@ -1760,7 +1760,7 @@ requires-dist = [
     { name = "sphinx-copybutton", marker = "extra == 'docs'", specifier = ">=0.5.2" },
     { name = "streamlit", specifier = ">=1.67.0" },
     { name = "torch", specifier = ">=2.0.0" },
-    { name = "torchaudio", specifier = ">=2.0.0" },
+    { name = "torchaudio", specifier = "==2.11.0" },
     { name = "torchvision", specifier = ">=0.15.0" },
     { name = "transformers", specifier = "==4.45.0" },
     { name = "twine", marker = "extra == 'dev'", specifier = ">=6.2.0" },

@@ -42,7 +42,8 @@ dependencies = [
     "watchdog>=3.0.0",
     "torch>=2.0.0",
     "torchvision>=0.15.0",
-    "torchaudio>=2.0.0",
+    # Must match the torch release pinned by endoreg-db; a newer build fails to load.
+    "torchaudio==2.11.0",
     "numba>=0.65.1",
     "transformers==4.45.0",
     "pillow>=9.0.0",
