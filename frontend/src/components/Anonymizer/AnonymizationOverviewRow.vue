@@ -96,6 +96,12 @@
           Einzelbilder werden extrahiert...
         </button>
       </div>
+      <small
+        v-if="feedback"
+        class="d-block mt-1"
+        role="status"
+        >{{ feedback }}</small
+      >
     </td>
     <td class="validation-action-column">
       <div class="d-flex flex-column gap-1">
@@ -130,7 +136,14 @@
         </template>
 
         <!-- State 3: Processing Failed -->
-        <template v-else-if="file.anonymizationStatus === 'failed' && !file.importCheckpoint">
+        <template
+          v-else-if="
+            file.anonymizationStatus === 'failed' &&
+            !file.importCheckpoint &&
+            !file.importOnly &&
+            !file.quarantined
+          "
+        >
           <button
             class="btn btn-outline-danger btn-sm"
             title="Zur Korrektur öffnen"
@@ -389,6 +402,7 @@ import {
 const props = defineProps<{
   file: FileItem
   patientContext?: string
+  feedback?: string
   processing: boolean
   retryProcessing: boolean
   readyForValidation: boolean

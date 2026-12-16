@@ -30,9 +30,14 @@ describe('WorkflowProgressStrip', () => {
     expect(wrapper.findAll('.workflow-step-done')).toHaveLength(5)
   })
 
-  it('shows a terminal note for lost items', () => {
-    const wrapper = mount(WorkflowProgressStrip, { props: { item: { ...base, privacy: 'lost' } } })
-    expect(wrapper.find('[role="status"]').text()).toContain('Integritätsfehler')
+  it.each([
+    ['lost', 'Integritätsfehler'],
+    ['failed', 'Verarbeitung fehlgeschlagen'],
+    ['withdrawn', 'Einwilligung widerrufen'],
+    ['quarantined', 'In Quarantäne']
+  ] as const)('shows a terminal note and no current step for %s items', (privacy, note) => {
+    const wrapper = mount(WorkflowProgressStrip, { props: { item: { ...base, privacy } } })
+    expect(wrapper.find('[role="status"]').text()).toContain(note)
     expect(wrapper.findAll('.workflow-step-current')).toHaveLength(0)
   })
 })

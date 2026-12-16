@@ -27,11 +27,83 @@ describe('typed anonymization polling and retry', () => {
   beforeEach(() => {
     setActivePinia(createPinia())
     vi.useFakeTimers()
-    sessionStorage.clear()
+    localStorage.clear()
   })
   afterEach(() => {
     useAnonymizationStore().stopAllPolling()
     vi.useRealTimers()
+  })
+
+  it('rejects ambiguous or absent validation targets before requesting metadata', async () => {
+    const store = useAnonymizationStore()
+    store.overview = [row('video'), row('pdf')]
+    expect(await store.fetchNext(15)).toBeNull()
+    store.overview = [row('pdf')]
+    expect(await store.setCurrentForValidation(15, 'video')).toBeNull()
+    store.overview = [{ ...row('pdf'), quarantined: true }, { ...row('video'), importOnly: true }]
+    expect(await store.setCurrentForValidation(15, 'pdf')).toBeNull()
+    expect(await store.setCurrentForValidation(15, 'video')).toBeNull()
+    expect(get).not.toHaveBeenCalled()
+    expect(store.current).toBeNull()
+  })
+
+  it('loads a unique video by file ID and preserves its distinct metadata ID', async () => {
+    const store = useAnonymizationStore()
+    store.overview = [row('video')]
+    get.mockResolvedValueOnce({ data: { id: 21 } })
+    expect(await store.fetchNext(15)).toEqual({ id: 21 })
+    expect(get).toHaveBeenCalledWith('/api/media/videos/15/sensitive-metadata/')
+    expect(store.current?.id).toBe(21)
+  })
+
+  it.each(['success', 'failure'])(
+    'ignores a late validation %s after changing media',
+    async (outcome) => {
+      const store = useAnonymizationStore()
+      store.overview = [row('video'), row('pdf')]
+      get
+        .mockImplementationOnce(async () => {
+          await new Promise((resolve) => setTimeout(resolve, 10))
+          if (outcome === 'failure') throw new Error('Request failed')
+          return { data: { id: 21 } }
+        })
+        .mockResolvedValueOnce({ data: { id: 22 } })
+      const first = store.setCurrentForValidation(15, 'video')
+      await store.setCurrentForValidation(15, 'pdf')
+      expect(get).toHaveBeenLastCalledWith('/api/media/pdfs/15/sensitive-metadata/')
+      await vi.advanceTimersByTimeAsync(10)
+      expect(await first).toBeNull()
+      expect(store.current?.id).toBe(22)
+      expect(store.error).toBeNull()
+    }
+  )
+
+  it('clears prior metadata when the next video response is malformed', async () => {
+    const store = useAnonymizationStore()
+    store.overview = [row('pdf'), row('video')]
+    get.mockResolvedValueOnce({ data: { id: 21 } }).mockResolvedValueOnce({ data: {} })
+    await store.setCurrentForValidation(15, 'pdf')
+    expect(store.current?.id).toBe(21)
+    expect(await store.setCurrentForValidation(15, 'video')).toBeNull()
+    expect(store.current).toBeNull()
+    expect(store.error).toBeTruthy()
+  })
+
+  it('keeps a restarted poll active when a previous run returns a terminal status', async () => {
+    const store = useAnonymizationStore()
+    store.overview = [row('video')]
+    get.mockImplementationOnce(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 10000))
+      return { data: withServerPhase({ anonymizationStatus: 'validated' } as const) }
+    })
+    store.startPolling(15, 'video')
+    await vi.advanceTimersByTimeAsync(21000)
+    expect(get).toHaveBeenCalledOnce()
+    store.stopPolling(15, 'video')
+    store.startPolling(15, 'video')
+    await vi.advanceTimersByTimeAsync(10000)
+    expect(store.overview[0].anonymizationPhase).toBe('in_progress')
+    expect(store.isPolling).toBe(true)
   })
 
   it('polls colliding identifiers independently and updates only the requested type', async () => {
@@ -104,9 +176,13 @@ describe('typed anonymization polling and retry', () => {
       })
     )
     expect(await store.reimportVideo(15)).toBe(true)
-    expect(post).toHaveBeenCalledWith('/api/media/videos/15/reimport/', {
-      refresh_predictions: false
-    })
+    expect(post).toHaveBeenCalledWith(
+      '/api/media/videos/15/reimport/',
+      {
+        refresh_predictions: false
+      },
+      { suppressErrorToast: true }
+    )
     expect(Object.keys(store.pollingHandles)).toEqual(['video:15'])
   })
 
@@ -121,7 +197,7 @@ describe('typed anonymization polling and retry', () => {
       expect(await store.reimportVideo(15)).toBe(false)
       expect(store.overview[0].anonymizationStatus).toBe('failed')
       expect(store.overview[0].annotationStatus).toBe('validated')
-      expect(store.error).toContain(detail)
+      expect(store.error).toBeNull()
       expect(store.pollingHandles).toEqual({})
       expect(get).not.toHaveBeenCalled()
     }
