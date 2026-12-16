@@ -1,6 +1,8 @@
 from __future__ import annotations
 
 import json
+import os
+import subprocess
 import sys
 import tomllib
 from collections.abc import Sequence
@@ -206,3 +208,39 @@ def test_manage_exposes_command_to_app_startup_and_restores_argv(
     assert cli.manage(["recover_runtime_data", "--help"]) == 0
     assert observed == [["lx-annotate-manage", "recover_runtime_data", "--help"]]
     assert sys.argv == original_argv
+
+
+def test_standalone_environment_is_shell_compatible_and_fails_closed(tmp_path):
+    from endoreg_db.utils.file_operations import atomic_write_file
+
+    directory = REPO_ROOT / "deployment_example"
+    template = (directory / ".env.systemd.example").read_text()
+    env_file = tmp_path / ".env.systemd"
+
+    def load(values: str) -> subprocess.CompletedProcess[str]:
+        atomic_write_file(
+            destination=env_file, content=[values.encode()], file_mode=0o600
+        )
+        return subprocess.run(
+            [
+                "bash",
+                "-euc",
+                'source ./runtime-env.sh; test "$CENTER_NAME" = "Local Center"; '
+                'test "$LX_DTYPES_KB_REGISTRY" = "$LX_RUNTIME_ROOT/terminology/registry.json"',
+            ],
+            cwd=directory,
+            env={"PATH": os.environ["PATH"], "ENV_FILE": str(env_file)},
+            capture_output=True,
+            text=True,
+        )
+
+    local = template.replace("/var/lib/lx-annotate/data", str(tmp_path))
+    load(local).check_returncode()
+    for override in (
+        "LX_RUNTIME_ROOT=relative",
+        f"LX_RUNTIME_ROOT={tmp_path / 'missing'}",
+        "ENFORCE_AUTH=0",
+        "ENFORCE_AUTH=",
+        "DJANGO_SETTINGS_MODULE=lx_annotate.settings.settings_dev",
+    ):
+        assert load(f"{local}\n{override}\n").returncode != 0

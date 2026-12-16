@@ -85,4 +85,5 @@ files:
   - container/tests/test_image.py
   - container/tests/test_release.py
   - deployment_example/deploy.sh
+  - deployment_example/runtime-env.sh
   - static/silent-check-sso.html

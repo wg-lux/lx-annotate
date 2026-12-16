@@ -8,8 +8,53 @@ different deployment assets in this repository fit together.
 The application image workflow is built and tested with Nix. Run
 `nix run .#image-release -- /absolute/durable/new-release` from a clean reviewed
 checkout. It produces an immutable archive and a candidate pin only after image
-acceptance passes. See [the canonical image workflow](../../container/README.md)
+acceptance passes. See [the canonical image workflow](https://github.com/wg-lux/lx-annotate/blob/main/container/README.md)
 for its prerequisites, evidence and host-migration gates.
+
+## Headless startup
+
+Choose the artifact before preparing the server. No desktop session or
+frontend compiler is required on a runtime host.
+
+| Runtime | Installation and ownership |
+| --- | --- |
+| Standalone Linux with systemd | Follow the [wheel installation steps](wheel-deployment.md#deployment). The example units use loopback port 8000. |
+| Packaged Nix service | Build `nix build .#lx-annotate --no-update-lock-file` from the reviewed checkout. Use `./result/bin/lx-annotate-check-static --installed` to check the package. Pin the closure in the host configuration before activation. |
+| Container supervisor | Follow the [image workflow](https://github.com/wg-lux/lx-annotate/blob/main/container/README.md) for a tested candidate. The image defaults to port 8117. LuxNix owns host and Kubernetes integration. |
+| Existing LuxNix host | Follow the selected host's deployment guide and unit ordering. Keep the approved wheel pin until a replacement has passed host acceptance. |
+
+### Startup order for supervisors
+
+Use the installed commands in the service environment. In a container,
+run each one-shot command as a separate job with the same image ID,
+mounts, network and credentials as the web service. On managed hosts,
+let the configured units run these steps once.
+
+1. Mount and verify the encrypted volume before starting any application
+   process. Supply the absolute `LX_RUNTIME_ROOT`, provisioned credentials,
+   PostgreSQL, broker, OIDC, allowed hosts and HTTPS origins from the
+   [runtime contract](wheel-deployment.md#runtime-contract). Confirm that
+   the service account can read private files without printing their contents.
+2. Run `lx-annotate-check-static --installed` and
+   `lx-dtypes-kb-registry bootstrap --registry "$LX_DTYPES_KB_REGISTRY"`.
+   Use an absolute registry path below the protected root.
+3. Run `lx-annotate-manage check_migration_compatibility`. For legacy
+   installations review the [history plan](#canonical-migration-history-safety)
+   before making changes. With a verified backup and an approved plan, run
+   `lx-annotate-migrate` once. Confirm `lx-annotate-manage migrate --check`
+   exits zero. Schedule `lx-annotate-load-base-data` separately when
+   provisioning catalogue 2.0.0. Review any conflicts before continuing.
+4. For a writable static volume, follow the [asset guide](asset-deployment.md#disposable-web-pod-preparation).
+   Keep the default Nix static tree immutable. Run `lx-annotate-manage check`
+   and `lx-annotate-acceptance` before admitting traffic.
+5. Start `lx-annotate-web` behind the TLS proxy. Supervise
+   `lx-annotate-worker` with the site's queue selection separately.
+   If intake is enabled, verify `lx-annotate-watch --dry-run` before starting
+   `lx-annotate-watch`. The [one-shot scan](watcher-scans.md) processes files.
+6. Verify HTTPS, static assets, login, authorization and protected media
+   from a client. Record the runtime versions, artifact digest and results.
+   Stop on any failure and retain diagnostics. A locally passing command
+   cannot establish fleet readiness.
 
 ## Existing Production Hosts
 
@@ -24,7 +69,7 @@ Runtime layout:
 - data directory: `/var/lib/lx-annotate/data`
 - staticfiles directory: `/var/lib/lx-annotate/staticfiles`
 - runtime environment file: `/var/lib/lx-annotate/.env.systemd`
-- virtual environment: `/var/lib/lx-annotate/.venv` for the standalone deploy
+- virtual environment: `/home/lx-annotate/lx-annotate-wheel/.venv` for the standalone deploy
   scripts, or under the service user home in LuxNix wheel mode
 
 ### Deployment Source Hygiene
@@ -62,7 +107,7 @@ Runtime services:
 - optional file watcher as a separate `systemd` unit
 - optional SAP IS-H import path and conversion units in LuxNix deployments
 - one-shot data recovery/migration unit during legacy-to-runtime data moves
-- Nginx serving static and media paths directly
+- Nginx serving static assets and enforcing internal protected-media routes
 
 ## Build Strategy
 
@@ -111,17 +156,9 @@ The wheel is only a Python artifact. It does not bundle host binaries such as:
 
 Those are provisioned on the host by `deployment_example/bootstrap-host.sh`.
 
-The runtime deployment flow is:
-
-1. Provision host packages.
-2. Copy the wheel artifact to the server.
-3. Install or reinstall the wheel into the runtime virtualenv.
-4. Write or update `/var/lib/lx-annotate/.env.systemd`.
-5. Run `lx-dtypes-kb-registry bootstrap` against the governed registry.
-6. Run migrations.
-7. Restart the ASGI service.
-
-That flow is implemented by `deployment_example/deploy.sh`.
+The [standalone installer](wheel-deployment.md#deployment) consumes a
+pre-provisioned environment and protected mount. Configure the proxy and
+service units before running it.
 
 The runtime split is deliberate:
 
@@ -171,31 +208,14 @@ secrets/KMS system.
 
 ## Storage Recommendations
 
-Use filesystem-level encryption as the default for large media assets,
-especially videos. For `lx-annotate`, the preferred production pattern is an
-encrypted-at-rest filesystem or block device such as LUKS/dm-crypt, with Django
-responsible for authentication and authorization only. After access is
-approved, hand the file off to Nginx via `X-Accel-Redirect` so Nginx can serve
-the asset directly with native byte-range support and efficient kernel-backed
-I/O.
+Mount encrypted storage before startup and keep managed files behind the
+[encrypted storage backend](encrypted-storage-process.md). A filesystem
+mount protects the volume while Django storage authenticates and decrypts
+managed artifacts, including video. Keep the master key local to the node.
 
-Application-level encrypted storage should be reserved for smaller,
-higher-sensitivity artifacts where per-file cryptographic control is worth the
-runtime cost. Examples include reports, exports, metadata bundles, and other
-low-bandwidth payloads. Do not treat application-level encryption as the
-preferred path for video streaming workloads, because it forces userspace
-decryption and proxying through Django, which disables the normal Nginx fast
-path and materially increases CPU, latency, and memory pressure under
-concurrent range requests.
-
-Operational guidance:
-
-- use LUKS/dm-crypt or equivalent filesystem or block-device encryption for
-  video and media roots
-- keep Django as the policy gate for protected media access
-- prefer `X-Accel-Redirect` for authorized video delivery through Nginx
-- use application-layer encrypted storage only where fine-grained crypto
-  controls are required and throughput is not the primary constraint
+Authorize access in Django. Only hand off an authorized, directly servable
+representation to an internal Nginx route. Never serve a managed ciphertext
+path as plaintext or expose the protected root as a public media directory.
 
 ## Service Topology
 
@@ -319,7 +339,7 @@ enter the existing preanonymized watcher ingest path.
 The current LuxNix NixOS service is close to the runtime contract enforced by
 the new readiness checks:
 
-- host-generated `.env.systemd` writes `LX_ANNOTATE_ENCRYPTED_DATA_DIR` and
+- host-generated `.env.systemd` writes `LX_RUNTIME_ROOT` and
   other host values only
 - lx-annotate derives `STORAGE_DIR`, `PROTECTED_MEDIA_ROOT`, and streamable
   video root variables from the protected runtime root
@@ -509,7 +529,7 @@ Daphne should not serve large static bundles in production. The reverse proxy is
 responsible for:
 
 - serving `/static/` from `/var/lib/lx-annotate/staticfiles/`
-- serving `/media/` from `/var/lib/lx-annotate/data/`
+- serving only explicitly public files at `/media/` from `/var/lib/lx-annotate/data/public_media/`
 - handling `/protected_media/` as an internal location
 - proxying dynamic requests to Daphne
 
@@ -568,34 +588,15 @@ Wheel mode uses encrypted Django storage during boot-time repair and runtime
 storage initialization. That means the application service user must be able to
 read the configured master key file.
 
-In the current LuxNix deployment model:
-
-- the service user is `endoreg-service-user`
-- the service user is a member of the sensitive secrets group
-- `/etc/secrets/vault` is group-readable/traversable for that sensitive group
-
-Because of that, the lx-annotate application master key must not be provisioned
-as `root:root 0400`. That mode causes wheel-mode repair commands such as
-`repair_managed_payloads` to fail with `PermissionError` when Django tries to
-initialize `EncryptedStorage`.
-
-The required LuxNix ownership model for the application master key is:
-
-- owner: `root`
-- group: sensitive secrets group, for example `sensitiveServices`
-- mode: `0640`
-
-This applies to both:
-
-- auto-generated local master keys
-- Vault-managed lx-annotate application master keys
-
-The LUKS unlock key and LUKS UUID are different. Those are still intended for
-the root-managed encrypted-data mount service and can remain root-only.
+Follow the [private key file contract](encrypted-storage-process.md#key-loading).
+Provide the established key or keyring as a regular file owned by root or the
+service account with no group or world permissions. Verify readability as
+the actual service identity. Use host credential delivery when root-only
+source files need to be presented to a non-root service. Group readability
+alone fails the private-file check. Keep volume unlock material separate.
 
 ## Current Limits
 
-- Some Keycloak integration still depends on repo-aware settings paths.
 - Host-level package drift must be managed explicitly because those binaries are
   no longer pinned by Nix in production.
 - Database rollback on failed migrations is still an operator procedure, not an

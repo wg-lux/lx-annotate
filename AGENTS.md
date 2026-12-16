@@ -1,4 +1,9 @@
 # LX-Annotate Agents
+
+Use the [guiding principle](README.md#guiding-principle) to prioritize work.
+Favor changes that reduce time or repeated effort from media review to a
+completed report while preserving clinician control, privacy, and traceability.
+
 You are working in an existing codebase. Do not guess architecture from filenames alone.
 
 Before editing:
@@ -13,6 +18,14 @@ During implementation:
 - Do not suppress errors just to make the app run.
 - Keep the change minimal and directly tied to the request.
 - If a requirement is ambiguous, stop and ask instead of inventing behavior.
+
+Use the read-only wg-lux MCP call `get_related_tests(repo, path)` when
+available to select focused tests. Check live feature tracker locks and
+messages, then agree on one owner for overlapping suites. Avoid competing
+with LuxNix builds or virtual machine tests on the same host.
+Check swap pressure before and during tests with `vmstat 1 5` on Linux.
+If later samples show sustained `si` or `so` activity, reduce workers or
+stagger heavy runs. Report deferred checks and resume them when pressure eases.
 
 After implementation:
 1. Run the narrowest relevant verification.

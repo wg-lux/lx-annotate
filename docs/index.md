@@ -6,6 +6,10 @@ These guides cover clinical workflows, development, and operations.
 Start with the [documentation guide](guides/general-documentation.md).
 Choose a reading path or explore the [contribution roadmap](guides/general-documentation.md#roadmap).
 
+For installation, choose [local development](SETUP_GUIDE.md),
+[headless services](guides/deployment-strategy.md#headless-startup) or the
+[container image workflow](https://github.com/wg-lux/lx-annotate/blob/main/container/README.md).
+
 ## Contents
 
 ```{toctree}
@@ -13,6 +17,7 @@ Choose a reading path or explore the [contribution roadmap](guides/general-docum
 :caption: Guides
 
 guides/general-documentation
+SETUP_GUIDE
 agent_context
 guides/deployment-strategy
 guides/runtime-environment-contract-test
