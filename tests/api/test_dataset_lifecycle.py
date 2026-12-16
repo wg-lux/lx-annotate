@@ -8,6 +8,7 @@ from endoreg_db.models.other.study_collection_entry import StudyCollectionEntry
 from endoreg_db.models.other.study_table_import import StudyTableImport
 
 from tests.api.test_study_table_import import table_context as table_context
+from tests.api.test_study_table_import import table_references as table_references
 from tests.api.test_study_table_import import upload
 
 pytestmark = pytest.mark.django_db

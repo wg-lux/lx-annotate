@@ -557,39 +557,6 @@ class PDFAnonyTextTests(APIIntegrationTestCase):
         )
 
 
-class VideoStreamingFixedTests(APIIntegrationTestCase):
-    """Verbesserte Tests für Video-Streaming ohne Index-Fehler"""
-
-    def setUp(self):
-        super().setUp()
-
-        self.video = VideoFile.objects.create(
-            original_file_name="stream_test.mp4",
-            center=self.center,
-            raw_video_hash="stream_hash_789",
-        )
-
-    def test_video_stream_view_with_proper_error_handling(self):
-        """Test: VideoStreamView mit korrekter Fehlerbehandlung"""
-        url = f"/api/media/videos/{self.video.pk}/stream/"
-
-        try:
-            response = self.client.get(url)
-            # Je nach Implementation kann verschiedene Status Codes zurückgeben
-            self.assertIn(
-                response.status_code,
-                [
-                    status.HTTP_200_OK,
-                    status.HTTP_409_CONFLICT,
-                    status.HTTP_404_NOT_FOUND,
-                    status.HTTP_500_INTERNAL_SERVER_ERROR,
-                ],
-            )
-        except (IndexError, Exception) as e:
-            # Falls der ViewSet Renderer-Probleme hat, überspringen wir den Test
-            self.skipTest(f"Video streaming endpoint hat Implementierungsprobleme: {e}")
-
-
 class PatientAPIFixedTests(APIIntegrationTestCase):
     """Korrigierte Tests für Patient-API"""
 
@@ -647,15 +614,17 @@ class VideoFileFixedTests(APIIntegrationTestCase):
             else:
                 raise
 
-    def test_video_streaming_endpoint_for_redirect(self):
-        """Test: Video-Streaming Endpunkt auf erfolgreichen redirect"""
-        url = f"/endoreg-api/media/videos/{self.video.pk}/stream/"
-
-        response = self.client.get(url)
-
-        # self.assertEqual(response.status_code, 302)
-        self.assertIn(
-            f"/endoreg-api/media/videos/{self.video.pk}/hls/playlist.m3u8?type=processed",
-            response["Location"],
+    def _assert_processed_stream_redirect(self, prefix):
+        response = self.client.get(f"/{prefix}/media/videos/{self.video.pk}/stream/")
+        playlist = f"/endoreg-api/media/videos/{self.video.pk}/hls/playlist.m3u8?type=processed"
+        self.assertRedirects(
+            response,
+            response.wsgi_request.build_absolute_uri(playlist),
+            fetch_redirect_response=False,
         )
-        self.assertNotIn("/stream/", response["Location"])
+
+    def test_video_streaming_endpoint_for_redirect(self):
+        self._assert_processed_stream_redirect("endoreg-api")
+
+    def test_legacy_video_stream_redirect(self):
+        self._assert_processed_stream_redirect("api")
