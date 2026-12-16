@@ -662,7 +662,7 @@ import ReportReadinessSummary from '@/components/Reporting/ReportReadinessSummar
 import { useDebug } from '@/composables/useDebug'
 import { useReportTemplates } from '@/composables/reporting/useReportTemplates'
 import { useExaminationStore } from '@/stores/examinationStore'
-import { useReportingFlowStore } from '@/stores/reportingFlowStore'
+import { isVerifiedRuntimeDraftForBundle, useReportingFlowStore } from '@/stores/reportingFlowStore'
 import { useTerminologyStore } from '@/stores/terminologyStore'
 import { endpoints } from '@/types/api/endpoints'
 import type {
@@ -696,6 +696,7 @@ import { isInterventionList } from './reportingRuntimeContract'
 import { useReportingKnowledgeBase } from './useReportingKnowledgeBase'
 
 type PatientExaminationReportListItem = {
+  patientExaminationId: number
   patientInterventions?: string[]
   id: number
   status: string
@@ -732,7 +733,10 @@ const documentationCompleted = ref(false)
 const saveWarnings = ref<string[]>([])
 const lastSaveStatus = ref<ReportSubmissionStatus | null>(null)
 const pendingSaveStatus = ref<ReportSubmissionStatus | null>(null)
-const currentReportVersion = ref<number | null>(null)
+const reportRevision = ref<{ id: number; version: number } | null>(null)
+const currentReportVersion = computed(() =>
+  reportRevision.value?.id === flow.activeReportId ? reportRevision.value.version : null
+)
 const selectedSourceDocuments = ref<number[]>([])
 const sourceDocumentsChanged = ref(false)
 const sourceDocumentOptions = ref<number[] | null>(null)
@@ -775,7 +779,6 @@ async function loadSourceDocuments() {
   }
 }
 const persistedArtifacts = ref<SaveReportSubmissionResponse['persistedArtifacts']>(null)
-const historyContext = ref<Record<string, unknown> | null>(null)
 const historicalReadOnlyReport = ref<PatientExaminationReportListItem | null>(null)
 const historicalReportIdentityLabel = computed(() => {
   const report = historicalReadOnlyReport.value
@@ -817,7 +820,6 @@ const {
   loading: templateLoading,
   errorMessage: templateErrorMessage,
   applyTemplateOptions,
-  selectTemplateByName,
   setModuleName,
   setRequestContext
 } = useReportTemplates({
@@ -1034,48 +1036,38 @@ const findingsByName = computed(
   () => new Map(findingCatalog.value.map((finding) => [finding.name, finding]))
 )
 
-function draftHasMatchingTemplate(): boolean {
-  const draft = currentRuntimeDraft.value
-  const template = selectedTemplate.value
-  return Boolean(draft && template && draft.templateName === template.name)
-}
-
-function draftHasVerifiedBundle(): boolean {
-  const draft = currentRuntimeDraft.value
-  const activeBundle = terminology.activeBundle
-  if (!draft || !activeBundle || draft.verificationStatus === 'unverified') {
-    return false
-  }
-  const draftKnowledgeBaseVersion =
-    draft.templateIdentity?.knowledgeBaseVersion || draft.payload.knowledgeBaseVersion || null
-  return (
-    draft.moduleName === selectedKbModule.value &&
-    draft.moduleName === activeBundle.moduleName &&
-    draftKnowledgeBaseVersion === activeBundle.version
+function draftMatchesTemplateRevision(template: ReportTemplatePayload): boolean {
+  const identity = template.identity
+  const draft = currentRuntimeDraft.value?.templateIdentity
+  return Boolean(
+    draft &&
+    identity.moduleName === selectedKbModule.value &&
+    identity.moduleName === draft.moduleName &&
+    identity.knowledgeBaseVersion === draft.knowledgeBaseVersion &&
+    identity.templateVersion &&
+    identity.templateVersion === draft.templateVersion &&
+    identity.templateHash === draft.templateHash
   )
 }
 
-function draftHasCurrentTemplateIdentity(): boolean {
-  const draftIdentity = currentRuntimeDraft.value?.templateIdentity
-  const templateIdentity = selectedTemplate.value?.identity
-  if (!templateIdentity) {
-    return false
-  }
-  const hashMatches =
-    !templateIdentity.templateHash || draftIdentity?.templateHash === templateIdentity.templateHash
-  const versionMatches =
-    !templateIdentity.templateVersion ||
-    draftIdentity?.templateVersion === templateIdentity.templateVersion
-  return hashMatches && versionMatches
-}
-
 const draftMatchesSelectedTemplate = computed(() => {
-  return draftHasMatchingTemplate() && draftHasVerifiedBundle() && draftHasCurrentTemplateIdentity()
+  const draft = currentRuntimeDraft.value
+  const template = selectedTemplate.value
+  return Boolean(
+    draft && template &&
+    isVerifiedRuntimeDraftForBundle(draft, terminology.activeBundle, flow.patientExaminationId) &&
+    draft.persistencePolicy !== 'blocked_until_verified' &&
+    draft.moduleName === selectedKbModule.value &&
+    draft.templateName === template.name &&
+    draft.templateName === flow.selectedTemplateName &&
+    draftMatchesTemplateRevision(template)
+  )
 })
 const canSave = computed(
   () =>
     !!flow.patientExaminationId &&
     !!selectedTemplateName.value &&
+    (flow.activeReportId === null || currentReportVersion.value !== null) &&
     draftMatchesSelectedTemplate.value &&
     flow.draftPersistenceStatus !== 'conflict'
 )
@@ -1422,11 +1414,12 @@ function readListPayload(value: unknown): unknown[] {
   throw new TypeError('Reporting list response must contain an array.')
 }
 
-function requireReportListItem(value: unknown): PatientExaminationReportListItem {
+function requireReportListItem(value: unknown, patientExaminationId: number): PatientExaminationReportListItem {
   const reportRecord = readRecord(value)
   const reportId = reportRecord.id
   const version = reportRecord.version
   if (
+    reportRecord.patientExaminationId !== patientExaminationId ||
     !isPositiveReportInteger(reportId) ||
     !isPositiveReportInteger(version) ||
     (reportRecord.status !== 'draft' && reportRecord.status !== 'final')
@@ -1434,6 +1427,7 @@ function requireReportListItem(value: unknown): PatientExaminationReportListItem
     throw new Error('Die Berichtsliste enthält einen ungültigen Eintrag.')
   }
   const report: PatientExaminationReportListItem = {
+    patientExaminationId,
     id: reportId,
     version,
     status: reportRecord.status,
@@ -1486,18 +1480,22 @@ function historicalReportMatchesTemplate(
   )
 }
 
-async function loadReportRenderedText(reportId: number): Promise<string | undefined> {
+async function loadReportRenderedText(report: PatientExaminationReportListItem): Promise<string> {
   const response = await axiosInstance.get<unknown>(
-    r(endpoints.report.patientExaminationReportById(reportId))
+    r(endpoints.report.patientExaminationReportById(report.id))
   )
-  const report = readRecord(response.data)
-  if (report.renderedText === undefined) {
-    return undefined
+  const detail = requireReportListItem(response.data, report.patientExaminationId)
+  const identityFields = [
+    'id', 'version', 'status', 'templateName', 'knowledgeBaseModule',
+    'knowledgeBaseVersion', 'templateVersion', 'templateHash'
+  ] as const
+  if (
+    typeof detail.renderedText !== 'string' ||
+    identityFields.some((field) => detail[field] !== report[field])
+  ) {
+    throw new Error('Die Berichtsdetails stimmen nicht mit der Berichtsliste überein. Bitte neu laden.')
   }
-  if (typeof report.renderedText !== 'string') {
-    throw new TypeError('Der Bericht enthält keinen gültigen Berichtstext.')
-  }
-  return report.renderedText
+  return detail.renderedText
 }
 
 async function appendIndicationPayload(
@@ -1612,6 +1610,15 @@ function clearMessages() {
   errorMessage.value = null
   successMessage.value = null
   documentationCompleted.value = false
+}
+
+function clearReportPresentation() {
+  clearMessages()
+  historicalReadOnlyReport.value = null
+  reportRevision.value = null
+  lastSaveStatus.value = null
+  saveWarnings.value = []
+  persistedArtifacts.value = null
 }
 
 function confirmDiscardConflictedDraft() {
@@ -2263,11 +2270,9 @@ function buildGeneratedReportText(): string {
 }
 
 function clearActiveReportForEmptyHistory() {
-  historicalReadOnlyReport.value = null
   selectedSourceDocuments.value = []
   sourceDocumentsChanged.value = false
   flow.setActiveReportId(null)
-  currentReportVersion.value = null
   successMessage.value =
     'Kein bestehender Bericht gefunden. Das nächste Speichern erstellt einen neuen Bericht.'
 }
@@ -2283,18 +2288,12 @@ function resolveHistoricalTemplate(report: PatientExaminationReportListItem) {
   )
 }
 
-async function selectHistoricalTemplate(
-  report: PatientExaminationReportListItem,
-  context?: EditorContext
-) {
-  if (!report.templateName) {
-    return
-  }
+function requireHistoricalTemplate(report: PatientExaminationReportListItem) {
   const historicalTemplate = resolveHistoricalTemplate(report)
-  if (!historicalTemplate) {
+  if (!report.templateName || !historicalTemplate) {
     historicalReadOnlyReport.value = report
     throw new Error(
-      `Die im historischen Bericht referenzierte Vorlage "${report.templateName}" ist in der aktiven Terminologieversion nicht verfügbar. Der Bericht wurde nicht aktiviert.`
+      `Die im historischen Bericht referenzierte Vorlage "${report.templateName || 'unbekannt'}" ist in der aktiven Terminologieversion nicht verfügbar. Der Bericht wurde nicht aktiviert.`
     )
   }
   if (!historicalReportMatchesTemplate(report, historicalTemplate)) {
@@ -2309,21 +2308,20 @@ async function selectHistoricalTemplate(
       `Der gespeicherte Bericht verwendet die Vorlage "${report.templateName}". Bitte diese Vorlage oben wählen, um ihn zu bearbeiten.`
     )
   }
-  await selectTemplateByName(report.templateName)
-  if (!isEditorContextCurrent(context)) {
-    return
+  if (!draftMatchesSelectedTemplate.value) {
+    historicalReadOnlyReport.value = report
+    throw new Error('Der Bericht passt nicht zum aktiven Entwurf und wurde nicht aktiviert.')
   }
 }
 
 function applyLoadedReport(report: PatientExaminationReportListItem, renderedText?: string) {
-  historicalReadOnlyReport.value = null
   if (report.patientInterventions && currentPayload.value?.patientInterventions === undefined) {
     flow.setPatientInterventions(report.patientInterventions)
   }
   selectedSourceDocuments.value = report.sourceDocumentIds
   sourceDocumentsChanged.value = false
   flow.setActiveReportId(report.id)
-  currentReportVersion.value = report.version
+  reportRevision.value = { id: report.id, version: report.version }
   if (typeof renderedText === 'string') {
     flow.setRenderedReportText(renderedText, 'manual')
   }
@@ -2334,51 +2332,49 @@ function applyLoadedReport(report: PatientExaminationReportListItem, renderedTex
 
 async function applyLatestReportResponse(
   responseData: unknown,
-  context: EditorContext | undefined,
+  context: EditorContext,
+  restoredId: number | null,
   canReplaceText: () => boolean
 ): Promise<void> {
   if (!isEditorContextCurrent(context)) {
     return
   }
-  const items = readListPayload(responseData).map(requireReportListItem)
-  if (!items.length) {
+  const items = readListPayload(responseData).map((row) =>
+    requireReportListItem(row, context.patientExaminationId)
+  )
+  const report = restoredId === null ? items[0] : items.find((item) => item.id === restoredId)
+  if (!report && flow.activeReportId !== null) {
+    throw new Error('Der verknüpfte Bericht wurde nicht gefunden. Bitte die Berichtsliste prüfen.')
+  }
+  if (!report) {
     clearActiveReportForEmptyHistory()
     return
   }
-  const latest = items[0]
-  await selectHistoricalTemplate(latest, context)
-  if (!isEditorContextCurrent(context)) {
-    return
-  }
-  const renderedText =
-    typeof latest.renderedText === 'string'
-      ? latest.renderedText
-      : await loadReportRenderedText(latest.id)
-  if (isEditorContextCurrent(context)) {
-    applyLoadedReport(latest, canReplaceText() ? renderedText : undefined)
-  }
+  const renderedText = report.renderedText ?? (await loadReportRenderedText(report))
+  if (!isEditorContextCurrent(context)) return
+  requireHistoricalTemplate({ ...report, renderedText })
+  applyLoadedReport(report, canReplaceText() ? renderedText : undefined)
 }
 
-async function loadLatestReportMeta(context?: EditorContext, initial = false) {
+async function loadLatestReportMeta(context: EditorContext, initial = false) {
+  const restoredId = initial ? flow.activeReportId : null
   const priorText = flow.renderedReportText
   const priorModel = flow.reportAiModel
+  const priorMode = flow.reportTextMode
   const canReplaceText = () =>
-    !(initial && priorModel) &&
+    !(initial && priorMode === 'manual') &&
+    priorMode === flow.reportTextMode &&
     priorText === flow.renderedReportText &&
     priorModel === flow.reportAiModel
-  const patientExaminationId = context?.patientExaminationId ?? flow.patientExaminationId
-  if (!patientExaminationId) {
-    errorMessage.value = 'Keine Patientenuntersuchung ausgewählt.'
-    return
-  }
+  const { patientExaminationId } = context
   loading.value = true
-  clearMessages()
+  clearReportPresentation()
   try {
     const response = await axiosInstance.get<unknown>(
       r(endpoints.report.patientExaminationReportsByPatientExamination(patientExaminationId)),
       { params: { only_mine: true } }
     )
-    await applyLatestReportResponse(response.data, context, canReplaceText)
+    await applyLatestReportResponse(response.data, context, restoredId, canReplaceText)
   } catch (e: unknown) {
     if (!isEditorContextCurrent(context)) {
       return
@@ -2448,11 +2444,10 @@ function buildSaveSubmissionPayload(
 
 function applySaveResponse(data: SaveReportSubmissionResponse) {
   flow.setActiveReportId(data.report.id)
-  currentReportVersion.value = data.report.version
+  reportRevision.value = { id: data.report.id, version: data.report.version }
   sourceDocumentsChanged.value = false
   lastSaveStatus.value = requireReportSubmissionStatus(data.report.status)
   saveWarnings.value = data.warnings
-  historyContext.value = data.historyContext || null
   persistedArtifacts.value = data.persistedArtifacts || null
   documentationCompleted.value = data.report.status === 'final'
   successMessage.value = documentationCompleted.value
@@ -2630,7 +2625,7 @@ watch(
     flow.setSavingFinalReport(false)
     loading.value = false
     pendingSaveStatus.value = null
-    historicalReadOnlyReport.value = null
+    clearReportPresentation()
     patientExaminationDetail.value = null
     initializedContextKey = null
     setRequestContext(

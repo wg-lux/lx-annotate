@@ -8,6 +8,7 @@ import requests
 from django.core.files.base import ContentFile
 from django.test import TestCase, override_settings
 from django.utils import timezone
+from endoreg_db.exceptions import MediaOperationDeferred
 from endoreg_db.models import Center, NetworkNode, RawPdfFile
 
 from lx_annotate.hub.hub_export_reconciliation import (
@@ -332,3 +333,73 @@ class HubExportReconciliationTests(TestCase):
             exhausted.local_status, OutboundHubTransferJob.LocalStatus.FAILED
         )
         delay_mock.assert_called_once_with(str(retryable.pk), self.site_node.node_key)
+
+    @patch(
+        "lx_annotate.hub.hub_export_reconciliation.resolve_hub_export_envelope_config"
+    )
+    @patch("lx_annotate.hub.hub_export_reconciliation._prepare_media_envelope")
+    @patch("lx_annotate.hub.hub_export_reconciliation.fetch_remote_transfer_status")
+    def test_locked_media_defers_applied_receipt_without_state_change(
+        self, status_mock: MagicMock, prepare_mock: MagicMock, _config: MagicMock
+    ) -> None:
+        status_mock.return_value = {"transfer_status": "applied"}
+        prepare_mock.side_effect = MediaOperationDeferred("Exclusive writer is active")
+        job = OutboundHubTransferJob.objects.create(
+            resource_kind=OutboundHubTransferJob.ResourceKind.REPORT,
+            raw_pdf_file=self.report,
+            source_center=self.center,
+            target_node=self.hub_node,
+            transfer_key="site-node__report__report-hash-1__processed_v1",
+            local_status=OutboundHubTransferJob.LocalStatus.UPLOADING,
+        )
+
+        reconcile_outbound_transfer_job(
+            outbound_job_id=str(job.pk),
+            source_node_key=self.site_node.node_key,
+            source_secret="super-secret",
+        )
+
+        job.refresh_from_db()
+        self.assertEqual(job.local_status, OutboundHubTransferJob.LocalStatus.UPLOADING)
+        self.assertEqual(job.failure_class, "")
+        self.assertEqual(job.retry_count, 0)
+
+    @override_settings(LX_ANNOTATE_HUB_EXPORT_STALE_AFTER_SECONDS=60)
+    @patch("lx_annotate.hub.hub_export_reconciliation._redispatch_outbound_job")
+    def test_recovery_continues_after_one_job_errors_and_reports_it(
+        self, redispatch_mock: MagicMock
+    ) -> None:
+        for suffix in ("first", "second"):
+            report = RawPdfFile.objects.create(
+                center=self.center,
+                state=create_report_state(
+                    anonymized=True,
+                    sensitive_meta_processed=True,
+                    processing_started=True,
+                    anonymization_validated=True,
+                ),
+                pdf_hash=f"report-hash-{suffix}",
+                file=ContentFile(hub_report_pdf_bytes(suffix), name=f"{suffix}.pdf"),
+                processed_file=ContentFile(
+                    hub_report_pdf_bytes(f"{suffix}-processed"),
+                    name=f"{suffix}-processed.pdf",
+                ),
+            )
+            OutboundHubTransferJob.objects.create(
+                resource_kind=OutboundHubTransferJob.ResourceKind.REPORT,
+                raw_pdf_file=report,
+                source_center=self.center,
+                target_node=self.hub_node,
+                transfer_key=f"site-node__report__{suffix}__processed_v1",
+                local_status=OutboundHubTransferJob.LocalStatus.QUEUED,
+                queued_at=timezone.now() - timedelta(minutes=5),
+            )
+        redispatch_mock.side_effect = [RuntimeError("broken job"), True]
+
+        with self.assertRaisesRegex(RuntimeError, r"could not process 1 job\(s\)"):
+            recover_stale_outbound_transfer_jobs(
+                source_node_key=self.site_node.node_key,
+                source_secret="super-secret",
+            )
+
+        self.assertEqual(redispatch_mock.call_count, 2)

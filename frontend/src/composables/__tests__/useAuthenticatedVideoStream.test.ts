@@ -2,7 +2,10 @@ import { enableAutoUnmount, flushPromises as flushVuePromises, mount } from '@vu
 import { defineComponent, ref } from 'vue'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
-import { useAuthenticatedVideoStream } from '@/composables/useAuthenticatedVideoStream'
+import {
+  checkProcessedPlaylist,
+  useAuthenticatedVideoStream
+} from '@/composables/useAuthenticatedVideoStream'
 import { buildVideoPlaybackUrls } from '@/utils/mediaUrls'
 
 const VIDEO_ID = 42
@@ -224,12 +227,19 @@ describe('useAuthenticatedVideoStream', () => {
   it.each(['unmount', 'switch'] as const)(
     'ignores a stale player import after %s',
     async (action) => {
-      let finish: ((module: { default: typeof hlsMock.MockHls; LoadStats: typeof hlsMock.MockLoadStats }) => void) | undefined
+      let finish:
+        | ((module: {
+            default: typeof hlsMock.MockHls
+            LoadStats: typeof hlsMock.MockLoadStats
+          }) => void)
+        | undefined
       const loadPlayer = vi.fn(
         () =>
-          new Promise<{ default: typeof hlsMock.MockHls; LoadStats: typeof hlsMock.MockLoadStats }>((resolve) => {
-            finish = resolve
-          })
+          new Promise<{ default: typeof hlsMock.MockHls; LoadStats: typeof hlsMock.MockLoadStats }>(
+            (resolve) => {
+              finish = resolve
+            }
+          )
       )
       vi.doMock('hls.js', loadPlayer)
       const fatalError = vi.fn()
@@ -252,9 +262,7 @@ describe('useAuthenticatedVideoStream', () => {
         await flushPromises()
         const instance = await hlsInstance()
         expect(hlsMock.instances).toHaveLength(1)
-        expect(instance.loadSource).toHaveBeenCalledWith(
-          buildVideoPlaybackUrls(43).hlsPlaylistUrl
-        )
+        expect(instance.loadSource).toHaveBeenCalledWith(buildVideoPlaybackUrls(43).hlsPlaylistUrl)
         wrapper.unmount()
       }
       expect(fatalError).not.toHaveBeenCalled()
@@ -278,6 +286,28 @@ describe('useAuthenticatedVideoStream', () => {
     wrapper.unmount()
   })
 
+  it.each([
+    [200, 'ready'],
+    [202, 'preparing'],
+    [503, 'unavailable']
+  ] as const)(
+    'checks processed playback once without mounting a player (%s)',
+    async (status, result) => {
+      axiosMock.get.mockResolvedValueOnce({
+        status,
+        data: '#EXTM3U',
+        headers: { 'content-type': 'application/vnd.apple.mpegurl' }
+      })
+      const signal = new AbortController().signal
+      expect(await checkProcessedPlaylist(VIDEO_ID, signal)).toBe(result)
+      expect(axiosMock.get).toHaveBeenCalledExactlyOnceWith(
+        buildVideoPlaybackUrls(VIDEO_ID, 'processed').hlsPlaylistUrl,
+        expect.objectContaining({ signal, suppressErrorToast: true, withCredentials: true })
+      )
+      expect(hlsMock.instances).toHaveLength(0)
+    }
+  )
+
   it('waits for HTTP 202 Retry-After before configuring playback', async () => {
     vi.useFakeTimers()
     axiosMock.get.mockResolvedValueOnce({
@@ -292,9 +322,43 @@ describe('useAuthenticatedVideoStream', () => {
     await vi.advanceTimersByTimeAsync(2999)
     expect(hlsMock.instances).toHaveLength(0)
     await vi.advanceTimersByTimeAsync(1)
+    await vi.waitFor(() => {
+      expect(requireHostVm(wrapper).playbackMode).toBe('hls')
+    })
+    wrapper.unmount()
+  })
+
+  it.each([
+    { status: 503, data: '{}', headers: { 'retry-after': '2' } },
+    { status: 200, data: '', headers: { 'content-type': 'application/vnd.apple.mpegurl' } }
+  ])('recovers after a transient playlist response ($status)', async (response) => {
+    vi.useFakeTimers()
+    axiosMock.get.mockResolvedValueOnce(response)
+    const wrapper = mountHost()
+    await flushPromises()
+    expect(requireHostVm(wrapper).playbackMode).toBe('preparing')
+    expect(hlsMock.instances).toHaveLength(0)
+    await vi.advanceTimersByTimeAsync(2000)
     await flushPromises()
     expect(requireHostVm(wrapper).playbackMode).toBe('hls')
-    wrapper.unmount()
+  })
+
+  it('stops after one retry of a broken playlist without playing it', async () => {
+    vi.useFakeTimers()
+    axiosMock.get.mockResolvedValue({
+      status: 200,
+      data: '#EXTM3U-broken',
+      headers: { 'content-type': 'application/vnd.apple.mpegurl' }
+    })
+    const fatal = vi.fn()
+    mountHost(fatal)
+    await flushPromises()
+    await vi.advanceTimersByTimeAsync(5000)
+    expect(axiosMock.get).toHaveBeenCalledTimes(2)
+    expect(fatal).toHaveBeenCalledWith(
+      expect.objectContaining({ reason: 'hls_playlist_invalid_response' })
+    )
+    expect(hlsMock.instances).toHaveLength(0)
   })
 
   it('cancels preparation waiting when the target changes or unmounts', async () => {

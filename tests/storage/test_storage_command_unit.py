@@ -28,22 +28,14 @@ class _ProbeStorage:
     def open(self, _name, _mode):
         return io.BytesIO(self.decrypted)
 
-    def path(self, _name):
-        return "/unused/probe"
+    def open_encrypted(self, _name):
+        return io.BytesIO(self.raw)
+
+    def exists(self, name):
+        return name == self.saved_name and name not in self.deleted
 
     def delete(self, name):
         self.deleted.append(name)
-
-
-class _RawPath:
-    def __init__(self, raw: bytes) -> None:
-        self.raw = raw
-
-    def read_bytes(self) -> bytes:
-        return self.raw
-
-    def __str__(self) -> str:
-        return "/unused/probe"
 
 
 def _run_probe(monkeypatch, *, storage: _ProbeStorage, prefix: str = "health"):
@@ -53,11 +45,6 @@ def _run_probe(monkeypatch, *, storage: _ProbeStorage, prefix: str = "health"):
         verify_encrypted_storage,
         "uuid4",
         lambda: SimpleNamespace(hex="fixed"),
-    )
-    monkeypatch.setattr(
-        verify_encrypted_storage,
-        "Path",
-        lambda _path: _RawPath(storage.raw),
     )
     verify_encrypted_storage.Command().handle(path_prefix=prefix, keep=False)
     return storage
@@ -206,3 +193,82 @@ def test_repair_scan_skips_symlinks_and_honors_dry_run(
     command.handle(path_prefix="", dry_run=True)
 
     assert expected in output.getvalue()
+
+
+def test_media_cleanup_enforces_policy_and_threshold(monkeypatch):
+    from django.core.management import call_command
+
+    from lx_annotate.management.commands import reclaim_media_storage as cleanup
+
+    monkeypatch.setattr(
+        cleanup, "upload_job_source_reaper_apply_enabled", lambda: False
+    )
+    with pytest.raises(CommandError, match="disabled"):
+        call_command("reclaim_media_storage", "--apply")
+    monkeypatch.setattr(
+        cleanup, "disk_usage", lambda _: SimpleNamespace(total=100, free=20)
+    )
+    output = io.StringIO()
+    call_command("reclaim_media_storage", "--below-free-percent", "20", stdout=output)
+    assert "capacity_ok" in output.getvalue()
+
+
+@pytest.mark.django_db
+@pytest.mark.parametrize("apply", [False, True])
+def test_pressure_sweep_checks_full_queue_and_retains_unknown_files(
+    tmp_path, monkeypatch, apply
+):
+    import json
+    import os
+    from uuid import uuid4
+
+    from endoreg_db.models import UploadJob
+    from endoreg_db.services.hub import upload_staging_orphans
+    from endoreg_db.services.runtime import transient_artifact_cleanup
+    from endoreg_db.utils.file_operations import atomic_write_file
+
+    from lx_annotate.management.commands import reclaim_media_storage as cleanup
+
+    paths = SimpleNamespace(
+        storage=tmp_path,
+        manifest_dir=tmp_path,
+        transcoding=tmp_path / "temp",
+        upload_api=tmp_path / "api",
+        upload_watcher=tmp_path / "watcher",
+        upload_preanonymized=tmp_path / "preanonymized",
+    )
+    loose = paths.transcoding / "private.mp4"
+    atomic_write_file(destination=loose, content=[b"test"])
+    for module in (cleanup, upload_staging_orphans, transient_artifact_cleanup):
+        monkeypatch.setattr(module, "get_runtime_paths", lambda: paths)
+    monkeypatch.setattr(
+        cleanup, "disk_usage", lambda _: SimpleNamespace(total=100, free=19)
+    )
+    monkeypatch.setattr(cleanup, "upload_job_source_reaper_apply_enabled", lambda: True)
+
+    job_id = str(uuid4())
+    orphan = paths.upload_api / job_id[:2] / job_id
+    artifact = orphan / "source"
+    atomic_write_file(destination=artifact, content=[b"test"])
+    for entry in (artifact, orphan):
+        os.utime(entry, (1, 1))
+
+    UploadJob.objects.bulk_create(
+        [
+            UploadJob(
+                status=UploadJob.Status.ERROR,
+                error_code="processing_failed",
+                retention_policy=UploadJob.RetentionPolicy.DELETE_AFTER_SUCCESS,
+            )
+            for _ in range(26)
+        ]
+    )
+    output = io.StringIO()
+    cleanup.Command(stdout=output).handle(apply=apply, below_free_percent=20)
+    report = json.loads(output.getvalue())
+    assert report["source_blockers"] == {"successful_replacement_missing": 26}
+    assert report["apply"] == apply
+    assert sum(report["transient"]["bytes_by_decision"].values()) == 4
+    assert loose.exists() and loose.name not in output.getvalue()
+    assert orphan.exists() is not apply
+    assert report["upload_staging"]["freed_bytes"] == (4 if apply else 0)

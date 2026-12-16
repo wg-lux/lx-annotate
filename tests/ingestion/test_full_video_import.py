@@ -6,6 +6,7 @@ import logging
 import os
 import shutil
 import subprocess
+import time
 import uuid
 from pathlib import Path
 from types import SimpleNamespace
@@ -73,7 +74,10 @@ def _generate_ultrashort_mp4(path: Path) -> None:
 def _configure_isolated_runtime(monkeypatch, settings, tmp_path: Path):
     from endoreg_db.utils.paths import clear_runtime_paths_cache, get_runtime_paths
 
-    monkeypatch.setenv("LX_RUNTIME_ROOT", str(tmp_path / "runtime"))
+    # Production mode rejects a missing runtime root.
+    runtime_root = tmp_path / "runtime"
+    runtime_root.mkdir()
+    monkeypatch.setenv("LX_RUNTIME_ROOT", str(runtime_root))
     clear_runtime_paths_cache()
     paths = get_runtime_paths()
     paths.ensure_directories()
@@ -120,11 +124,44 @@ class CopyThroughFrameCleaner:
         **_kwargs: object,
     ) -> tuple[Path, dict[str, object]]:
         from endoreg_db.utils.file_operations import atomic_copy_file
-
-        return (
-            atomic_copy_file(source=Path(video_path), destination=Path(output_path)),
-            {},
+        from lx_anonymizer.processing_contracts import (
+            MetadataAnalysisCoverage,
+            ModelExecutionSummary,
         )
+        from lx_anonymizer.video_processing.analysis_budget import (
+            DEFAULT_MAX_ANALYSIS_SECONDS,
+        )
+
+        started = time.monotonic()
+        frames = subprocess.check_output(
+            [
+                "ffprobe",
+                "-v",
+                "error",
+                "-select_streams",
+                "v:0",
+                "-show_entries",
+                "frame=pts",
+                "-of",
+                "csv=p=0",
+                str(video_path),
+            ],
+            timeout=DEFAULT_MAX_ANALYSIS_SECONDS,
+        ).splitlines()
+        assert len(frames) == 5
+        coverage = MetadataAnalysisCoverage(
+            total_frames=len(frames),
+            inspected_frame_numbers=list(range(len(frames))),
+            complete=True,
+            mode="exhaustive",
+            cap_reason=None,
+            elapsed_seconds=time.monotonic() - started,
+            maximum_seconds=DEFAULT_MAX_ANALYSIS_SECONDS,
+        )
+        return atomic_copy_file(source=video_path, destination=output_path), {
+            "metadata_analysis": coverage.model_dump(),
+            "model_execution": ModelExecutionSummary().model_dump(),
+        }
 
 
 def test_watcher_video_import_with_ultrashort_mp4_passes_integrity_checks(

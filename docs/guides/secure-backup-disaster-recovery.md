@@ -39,6 +39,54 @@ do **not** establish complete LX-Annotate recovery:
 Treat the current state as **database-only recovery available, full disaster
 recovery blocked**.
 
+A source review and a read-only check of `gc-02` on 2026-12-16 added these facts:
+
+- The daily PostgreSQL dump on `gc-02` is stored on the same physical drive as
+  the database and application data. It does not protect against drive or host
+  loss. Check this separately on every other host.
+- LuxNix provides `credential-backup`, which includes the application master
+  key. See its `docs/credential-backup.md`. No real-host archive or recovery
+  exercise is recorded here yet.
+- The coupled database and media backup is enabled in inventory only for
+  `gs-02`. Its snapshots stay inside the source data root, so they do not cover
+  loss of that volume.
+
+The demonstrated off-node archive covers `gc-10` at one point in time. Do not
+assume that another host, or later `gc-10` data, can be recovered from it.
+
+## Routine Backup Through Hub Transfer
+
+Hub transfer to `gs-02` is the preferred backup route for site nodes. Additional
+storage can be attached to `gs-02` later. The route covers anonymized processed
+media and the annotations in the export payload. It does not cover raw media,
+the full database, or encryption keys, so it cannot replace a full recovery.
+
+Prepare each sender before relying on it:
+
+1. Set `LX_ANNOTATE_HUB_EXPORT_LOCAL_CLEANUP_POLICY` to
+   `retain_processed_media`. In LuxNix, use `runtime.extraEnvironment`. The
+   default deletes transferred local videos after a fresh hub check, which
+   leaves the hub with the only copy.
+2. Review the cleanup policy of existing jobs. Changing the setting does not
+   update them.
+3. Confirm that the sender has an active site node and exactly one active hub.
+   Videos are then staged after final export validation. Mark reports for
+   upload manually.
+
+Check the result regularly:
+
+1. Run `python manage.py check_hub_export_health` in the service environment.
+   A nonzero exit means that transfers need attention.
+2. Compare validated videos and reports with `completed` jobs. The health check
+   does not report resources that were never marked.
+3. Repair rejected jobs through the
+   [recoverable operator workflow](hub-export-workflow.md#recoverable-operator-workflow).
+   Never bypass identity, provenance or integrity checks.
+
+Before adding storage to `gs-02`, confirm that it is encrypted at rest. The hub's
+own snapshots currently stay on its data volume. Keep a second copy on
+independent storage before allowing senders to delete local media.
+
 ## Security Invariants
 
 Every backup and recovery action must preserve these rules:

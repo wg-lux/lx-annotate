@@ -615,14 +615,15 @@ def test_settings_prod_import_reads_luxnix_style_service_environment(
     assert module.DEBUG is False
 
 
-def test_asgi_module_import_initializes_wrapped_apps(monkeypatch, tmp_path):
-    import django.core.asgi as django_asgi
+def test_asgi_module_import_initializes_wrapped_apps():
+    from django.core.handlers.asgi import ASGIHandler
 
-    monkeypatch.setenv("DJANGO_STATIC_ROOT", str(tmp_path / "static-root"))
-    monkeypatch.setenv("DJANGO_SETTINGS_MODULE", "lx_annotate.settings.settings_test")
-    monkeypatch.setattr(django_asgi, "get_asgi_application", lambda: "asgi-app")
+    from lx_annotate import asgi
 
-    module = _fresh_import("lx_annotate.asgi")
-
-    assert module.application == "asgi-app"
+    assert isinstance(asgi.django_app, ASGIHandler)
+    assert asgi.application.default is asgi.django_app
+    assert any(
+        route.path == "/analytics" and route.app is asgi.analytics
+        for route in asgi.application.routes
+    )
     assert os.environ["DJANGO_SETTINGS_MODULE"] == "lx_annotate.settings.settings_test"

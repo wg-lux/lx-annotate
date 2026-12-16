@@ -16,7 +16,7 @@
       <select
         v-model.number="selectedVideoId"
         class="form-select"
-        :disabled="!hasVideos || isExternalSelection"
+        :disabled="!hasVideos || isExternalSelection || isBulkUpdating || updatingSegments.size > 0"
         @change="onVideoChange"
       >
         <option :value="null">
@@ -75,7 +75,7 @@
               class="form-check-input"
               type="checkbox"
               :checked="allSegmentsSelected"
-              :disabled="isBulkUpdating || sortedSegments.length === 0"
+              :disabled="isBulkUpdating || updatingSegments.size > 0 || sortedSegments.length === 0"
               @change="onToggleAllSegments"
             />
           </div>
@@ -87,7 +87,27 @@
           </div>
 
           <div
-            v-if="sortedSegments.length === 0"
+            v-if="timelineState === 'failed'"
+            role="alert"
+            class="text-danger"
+          >
+            Segmente konnten nicht geladen werden.
+            <button
+              type="button"
+              class="btn btn-link"
+              @click="loadSelectedVideo"
+            >
+              Erneut versuchen
+            </button>
+          </div>
+          <div
+            v-else-if="timelineState === 'loading'"
+            role="status"
+          >
+            Segmente werden geladen …
+          </div>
+          <div
+            v-else-if="sortedSegments.length === 0"
             class="text-muted mt-2"
           >
             Keine Segmente vorhanden.
@@ -111,7 +131,7 @@
                 class="form-check-input"
                 type="checkbox"
                 :checked="segment.exportSegment === true"
-                :disabled="isSegmentUpdating(segment.id)"
+                :disabled="isBulkUpdating || isSegmentUpdating(segment.id)"
                 @change="(event) => onToggleSegmentExport(segment.id, event)"
               />
             </div>
@@ -288,7 +308,7 @@
         <button
           type="button"
           class="btn btn-success w-100"
-          :disabled="isExporting || isExportJobActive || isSaving"
+          :disabled="exportBusy || timelineState !== 'ready'"
           @click="startExport"
         >
           {{ exportButtonLabel }}
@@ -407,6 +427,8 @@ const updatingSegments = ref<Set<number>>(new Set())
 const isBulkUpdating = ref(false)
 
 const selectedVideoId = ref<number | null>(props.videoId)
+const timelineState = ref<'ready' | 'loading' | 'failed'>('ready')
+let selectionVersion = 0
 const isExternalSelection = computed(() => props.videoId !== null)
 
 watch(
@@ -435,7 +457,7 @@ const effectiveSegments = computed<Segment[]>(() => {
   if (props.videoId !== null) {
     return props.segments
   }
-  if (!selectedVideoId.value) {
+  if (!selectedVideoId.value || timelineState.value !== 'ready') {
     return []
   }
   return videoStore.allSegments
@@ -489,6 +511,7 @@ const onToggleSegmentExport = async (segmentId: number, event: Event) => {
 }
 
 const selectAllSegments = async (flag: boolean): Promise<boolean> => {
+  const selection = selectionVersion
   if (sortedSegments.value.length === 0) {
     return false
   }
@@ -496,6 +519,7 @@ const selectAllSegments = async (flag: boolean): Promise<boolean> => {
   let okAll = true
   try {
     for (const segment of sortedSegments.value) {
+      if (selection !== selectionVersion) return false
       if (segment.exportSegment === flag) {
         continue
       }
@@ -541,14 +565,14 @@ const loadSelectedVideo = async () => {
     videoStore.clearVideo()
     return
   }
+  const selection = selectionVersion
+  timelineState.value = 'loading'
   try {
-    await videoStore.fetchAllSegments(selectedVideoId.value)
-    // Occam's razor: export should "just work". Default to selecting all segments after load
-    // so the user doesn't have to manually toggle dozens of segment switches.
-    await selectAllSegments(true)
+    const loaded = await videoStore.fetchAllSegments(selectedVideoId.value)
+    if (selection === selectionVersion) timelineState.value = loaded ? 'ready' : 'failed'
   } catch (error) {
     log.error('segments.load-failed', error)
-    toast.error({ text: 'Segmente konnten nicht geladen werden.' })
+    if (selection === selectionVersion) timelineState.value = 'failed'
   }
 }
 
@@ -608,11 +632,18 @@ const directoryPicker = getDirectoryPicker()
 
 const EXPORT_JOB_POLL_INTERVAL_MS = 2000
 
-// A finished run belongs to the video it was started for.
-watch(selectedVideoId, () => {
-  exportJob.value = null
-  saveProgress.value = null
-})
+// Invalidate outstanding requests even when returning to the same video.
+watch(
+  selectedVideoId,
+  () => {
+    selectionVersion++
+    timelineState.value = 'ready'
+    exportJob.value = null
+    exportMessage.value = null
+    saveProgress.value = null
+  },
+  { flush: 'sync' }
+)
 
 const isRecord = (value: unknown): value is Record<string, unknown> =>
   value !== null && typeof value === 'object'
@@ -663,6 +694,14 @@ const getExportGuardError = (): string | null => {
 
 const isExportJobActive = computed(
   () => exportJob.value !== null && ACTIVE_EXPORT_JOB_STATUSES.includes(exportJob.value.status)
+)
+const exportBusy = computed(
+  () =>
+    isExporting.value ||
+    isExportJobActive.value ||
+    isSaving.value ||
+    isBulkUpdating.value ||
+    updatingSegments.value.size > 0
 )
 
 const exportButtonLabel = computed(() =>
@@ -743,6 +782,7 @@ const getSaveErrorMessage = async (error: unknown): Promise<string> => {
 }
 
 const backfillAnnotations = async () => {
+  const selection = selectionVersion
   exportMessage.value = null
   if (!selectedVideoId.value) {
     exportMessage.value = { type: 'error', text: 'Bitte zuerst ein Video auswählen.' }
@@ -756,6 +796,7 @@ const backfillAnnotations = async () => {
       { only_validated: true }
     )
 
+    if (selection !== selectionVersion) return
     const { annotationsCreated } = parseAnnotationBackfillResponse(resp.data)
     exportMessage.value = {
       type: 'success',
@@ -763,6 +804,7 @@ const backfillAnnotations = async () => {
     }
   } catch (error: unknown) {
     log.error('annotation-backfill.failed', error)
+    if (selection !== selectionVersion) return
     exportMessage.value = {
       type: 'error',
       text: getRequestErrorMessage(error, 'Backfill fehlgeschlagen')
@@ -773,6 +815,7 @@ const backfillAnnotations = async () => {
 }
 
 const startExport = async () => {
+  const selection = selectionVersion
   exportMessage.value = null
   const guardError = getExportGuardError()
   if (guardError) {
@@ -803,13 +846,16 @@ const startExport = async () => {
   exportJob.value = null
   saveProgress.value = null
   try {
-    exportJob.value = await startFrameAnnotationExport(payload)
+    const job = await startFrameAnnotationExport(payload)
+    if (selection !== selectionVersion) return
+    exportJob.value = job
     exportMessage.value = {
       type: 'success',
       text: `Export ${exportJob.value.outputDir} wurde gestartet. Der Status aktualisiert sich automatisch.`
     }
   } catch (error: unknown) {
     log.error('annotation-export.failed', error)
+    if (selection !== selectionVersion) return
     exportMessage.value = {
       type: 'error',
       text: getRequestErrorMessage(error, 'Export fehlgeschlagen')
@@ -855,8 +901,11 @@ usePolling({
     if (!job || !ACTIVE_EXPORT_JOB_STATUSES.includes(job.status)) {
       return
     }
-    const next = await fetchFrameAnnotationExportJob(job.id)
-    if (exportJob.value?.id !== next.id) {
+    const next = await fetchFrameAnnotationExportJob(job.id).catch((error: unknown) => {
+      if (exportJob.value === job) throw error
+      return null
+    })
+    if (!next || exportJob.value !== job || job.id !== next.id) {
       return
     }
     exportJob.value = next
@@ -887,10 +936,10 @@ const saveExport = async () => {
         jobId: job.id,
         picker: directoryPicker,
         onProgress: (progress) => {
-          saveProgress.value = progress
+          if (exportJob.value === job) saveProgress.value = progress
         }
       })
-      if (result) {
+      if (result && exportJob.value === job) {
         exportMessage.value = {
           type: 'success',
           text: `Ordner „${result.outputDir}“ gespeichert: ${String(result.fileCount)} Dateien, ${formatBytes(result.totalBytes)}.`
@@ -898,6 +947,7 @@ const saveExport = async () => {
       }
     } else {
       const outputDir = await downloadExportRunArchive(job.id)
+      if (exportJob.value !== job) return
       exportMessage.value = {
         type: 'success',
         text: `Download von ${outputDir}.zip wurde gestartet. Den Speicherort wählt der Browser-Download-Dialog.`
@@ -905,7 +955,8 @@ const saveExport = async () => {
     }
   } catch (error: unknown) {
     log.error('annotation-export.save-failed', error)
-    exportMessage.value = { type: 'error', text: await getSaveErrorMessage(error) }
+    const text = await getSaveErrorMessage(error)
+    if (exportJob.value === job) exportMessage.value = { type: 'error', text }
   } finally {
     isSaving.value = false
   }

@@ -18,7 +18,7 @@ The workflow guides explain when each step is complete.
 
 ### Development
 
-1. Follow the [local setup](https://github.com/wg-lux/lx-annotate/blob/main/README.md#quick-start-development).
+1. Follow the [local setup](../SETUP_GUIDE.md).
 2. Read the [architecture and API contract](core-concept-contract.md).
 3. Use [structure.yml](../../structure.yml) to find the module you want to change.
 4. Check the [API reference](../api/index.md) and the module's tests.
@@ -34,8 +34,10 @@ For more detail, see the [findings migration plan](dtypes-findings-migration.md)
 
 ### Operations
 
-Start with the [deployment strategy](deployment-strategy.md).
-Then follow the [wheel deployment guide](wheel-deployment.md) and
+Choose a [headless startup path](deployment-strategy.md#headless-startup).
+For a container archive, follow the
+[image workflow](https://github.com/wg-lux/lx-annotate/blob/main/container/README.md).
+For systemd hosts, follow the [wheel deployment guide](wheel-deployment.md) and
 [frontend asset guide](asset-deployment.md).
 For transfers, see [hub export](hub-export-workflow.md) and
 [hub storage management](hub-storage-load-balancing.md).

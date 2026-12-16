@@ -15,6 +15,7 @@ const MANUAL_FRAME_NUMBER = 19
 const EXAMINATION_ID = 9
 
 const hoisted = vi.hoisted(() => {
+  const query: { finding?: string; video?: string; segment?: string } = {}
   let flowFixture: ReturnType<typeof buildFlowStore> | undefined
   return {
     flowRef: {
@@ -33,7 +34,7 @@ const hoisted = vi.hoisted(() => {
     ensureCatalogLoaded: vi.fn(),
     listPatientFindings: vi.fn(),
     loadPreview: vi.fn(),
-    query: { finding: '', video: '' }
+    query
   }
 })
 
@@ -150,7 +151,7 @@ describe('FrameSelectorPage', () => {
     vi.clearAllMocks()
     hoisted.flowRef.current = buildFlowStore()
     hoisted.ensureCatalogLoaded.mockResolvedValue(undefined)
-    hoisted.query = { finding: '', video: '' }
+    hoisted.query = {}
     hoisted.listPatientFindings.mockResolvedValue([
       { id: 501, finding: 11, patientExamination: PATIENT_EXAMINATION_ID, isActive: true },
       { id: 502, finding: 11, patientExamination: PATIENT_EXAMINATION_ID, isActive: true }
@@ -269,7 +270,7 @@ describe('FrameSelectorPage', () => {
     )
 
     await wrapper.get('input[type="number"]').setValue('19')
-    await getButtonByText(wrapper, 'Setzen').trigger('click')
+    await getButtonByText(wrapper, 'Bild speichern').trigger('click')
     await flushPromises()
 
     expect(hoisted.patch).toHaveBeenNthCalledWith(
@@ -284,6 +285,103 @@ describe('FrameSelectorPage', () => {
       }
     )
     expect(wrapper.text()).toContain('Bild manuell gesetzt.')
+  })
+
+  async function mountSelector(state = buildFrameSelectorState()) {
+    hoisted.get.mockResolvedValue({ data: state })
+    const wrapper = mount(FrameSelectorPage, {
+      global: { stubs: { LookupStatusPanel: true, RouterLink: RouterLinkStub } }
+    })
+    await flushPromises()
+    return wrapper
+  }
+
+  it('opens only the requested reviewed segment within the requested video', async () => {
+    hoisted.query = { video: '5', segment: '7', finding: '' }
+    const state = buildFrameSelectorState()
+    state.results.unshift({ ...state.results[0], segmentId: 6, labelName: 'Fundus' })
+    const wrapper = await mountSelector(state)
+    expect(wrapper.get('.segment-list .active').text()).toContain('Antrum')
+    wrapper.unmount()
+
+    hoisted.loadPreview.mockClear()
+    hoisted.query.video = '4'
+    const missing = await mountSelector(state)
+    expect(missing.find('.segment-list .active').exists()).toBe(false)
+    expect(missing.text()).toContain('Bitte ein Segment auswählen')
+    expect(hoisted.loadPreview).not.toHaveBeenCalled()
+    expect(hoisted.patch).not.toHaveBeenCalled()
+    await getButtonByText(missing, 'Weitere Untersuchungsbilder anzeigen').trigger('click')
+    expect(hoisted.loadPreview).toHaveBeenCalledWith(VIDEO_ID, 22)
+    missing.unmount()
+  })
+
+  it('browses verified frames without saving and links only the displayed frame', async () => {
+    hoisted.loadPreview.mockImplementation((videoId: number, frameNumber: number) =>
+      Promise.resolve({ videoId, frameNumber, timestamp: 2.125 })
+    )
+    const wrapper = await mountSelector()
+    await wrapper.get('#segment-patient-finding').setValue('502')
+    await getButtonByText(wrapper, '-5 Bilder').trigger('click')
+    await flushPromises()
+    expect(getButtonByText(wrapper, '-1 Bild').attributes('disabled')).toBeDefined()
+    await getButtonByText(wrapper, '+1 Bild').trigger('click')
+    await flushPromises()
+    expect(hoisted.loadPreview).toHaveBeenLastCalledWith(VIDEO_ID, 11)
+    expect(wrapper.text()).toContain('Bild 11 · 2,125 s')
+    await wrapper.get('#report-frame-number').setValue('29')
+    const link = getButtonByText(wrapper, 'Bild mit Befund verknüpfen')
+    expect(link.attributes('disabled')).toBeDefined()
+    await getButtonByText(wrapper, 'Vorschau anzeigen').trigger('click')
+    await flushPromises()
+    expect(getButtonByText(wrapper, '+1 Bild').attributes('disabled')).toBeDefined()
+    expect(hoisted.patch).not.toHaveBeenCalled()
+    hoisted.patch.mockResolvedValueOnce({ data: buildFrameSelectorState() })
+    await link.trigger('click')
+    await flushPromises()
+    expect(hoisted.patch).toHaveBeenCalledTimes(1)
+    expect(wrapper.text()).toContain('Verknüpfung nicht bestätigt')
+    expect(hoisted.patch.mock.calls[0][1]).toMatchObject({
+      segmentId: SEGMENT_ID, frameNumber: 29, patientFindingId: 502
+    })
+    wrapper.unmount()
+  })
+
+  it('blocks linking mismatched previews and rejects a different report', async () => {
+    hoisted.query.video = '5'
+    hoisted.loadPreview.mockResolvedValueOnce({ videoId: 6, frameNumber: 15, timestamp: 1.5 })
+    const wrapper = await mountSelector()
+    expect(getButtonByText(wrapper, 'Bild mit Befund verknüpfen').attributes('disabled')).toBeDefined()
+    wrapper.unmount()
+
+    hoisted.flowRef.current.activeReportId = 99
+    hoisted.loadPreview.mockClear()
+    const mismatch = await mountSelector()
+    expect(hoisted.loadPreview).not.toHaveBeenCalled()
+    expect(hoisted.flowRef.current.activeReportId).toBe(99)
+    mismatch.unmount()
+  })
+
+  it('discards a late save when switching reports for the same examination', async () => {
+    hoisted.query.video = '5'
+    const wrapper = await mountSelector()
+    let finish!: (value: { data: ReturnType<typeof buildFrameSelectorState> }) => void
+    hoisted.patch.mockImplementationOnce(() => new Promise((resolve) => { finish = resolve }))
+    await getButtonByText(wrapper, 'Bild mit Befund verknüpfen').trigger('click')
+    const next = buildFrameSelectorState()
+    next.reportId = 99
+    next.results[0].labelName = 'Fundus'
+    hoisted.get.mockResolvedValueOnce({ data: next })
+    hoisted.flowRef.current.activeReportId = 99
+    await flushPromises()
+    finish({ data: buildFrameSelectorState() })
+    await flushPromises()
+    expect(hoisted.get).toHaveBeenCalledTimes(2)
+    expect(wrapper.text()).toContain('Fundus')
+    expect(wrapper.text()).not.toContain('Antrum')
+    expect(wrapper.text()).not.toContain('mit dem Befund verknüpft')
+    expect(hoisted.flowRef.current.activeReportId).toBe(99)
+    wrapper.unmount()
   })
 
   it('links an authenticated proposal to the exact finding selected in the report', async () => {
@@ -323,6 +421,7 @@ describe('FrameSelectorPage', () => {
       patientFindingId: 502
     })
     expect(wrapper.text()).toContain('Gespeichert: 15')
+    expect(wrapper.text()).toContain('mit dem Befund verknüpft')
     expect(wrapper.getComponent(RouterLinkStub).props('to')).toContain('#patient-finding-502')
     expect(hoisted.flowRef.current.setPreferredReportFrame).not.toHaveBeenCalled()
     await getButtonByText(wrapper, 'Gespeicherte Segmentbilder für den PDF-Export verwenden')

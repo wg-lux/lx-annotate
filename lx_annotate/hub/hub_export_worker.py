@@ -14,7 +14,7 @@ from cryptography.exceptions import InvalidTag
 from django.conf import settings
 from django.db import transaction
 from django.utils import timezone
-from endoreg_db.exceptions import MediaOperationDeferred
+from endoreg_db.exceptions import InsufficientStorageError, MediaOperationDeferred
 from endoreg_db.models import NetworkNode
 from endoreg_db.services.hub.outbound_transfer_state import (
     TRANSITION_FIELDS,
@@ -67,6 +67,14 @@ _MAX_ENVELOPE_HEADER_BYTES = 4 * 1024
 
 
 HubTransportConfig = TransferTransportConfig
+
+# Local conditions that clear without operator repair. They say nothing about the
+# media, identity or configuration, so they must never become a terminal rejection.
+TRANSIENT_LOCAL_ERRORS = (
+    MediaOperationDeferred,
+    InsufficientStorageError,
+    TimeoutError,
+)
 
 
 class RemoteTransferAuthorizationError(requests.RequestException):
@@ -534,8 +542,8 @@ def _run_outbound_transfer_job(
             raise ValueError("Hub transfer requires committed sensitive metadata")
         clear_sensitive_meta_direct_identifiers(resource.sensitive_meta)
         registration_url = hub_transfer_url(outbound_job.target_node)
-    except (MediaOperationDeferred, VideoStorageNormalizationError) as exc:
-        retryable = isinstance(exc, MediaOperationDeferred) or isinstance(
+    except (*TRANSIENT_LOCAL_ERRORS, VideoStorageNormalizationError) as exc:
+        retryable = isinstance(exc, TRANSIENT_LOCAL_ERRORS) or isinstance(
             exc.__cause__, TimeoutExpired
         )
         return mark_outbound_job_failure(
@@ -683,7 +691,18 @@ def _run_outbound_transfer_job(
             source_node_key=source_node.node_key,
             failure_class=HubExportFailureClass.TRANSIENT_RETRY,
         )
-
+    except TRANSIENT_LOCAL_ERRORS as exc:
+        if outbound_job.local_status in {
+            outbound_job.LocalStatus.FAILED,
+            outbound_job.LocalStatus.COMPLETED,
+        }:
+            raise  # Cleanup failure must not erase the recorded transfer outcome.
+        return mark_outbound_job_failure(
+            outbound_job,
+            error_message=f"Hub transfer media preparation failed: {exc}",
+            source_node_key=source_node.node_key,
+            failure_class=HubExportFailureClass.TRANSIENT_RETRY,
+        )
     except (InvalidTag, OSError, ValueError) as exc:
         if outbound_job.local_status in {
             outbound_job.LocalStatus.FAILED,
@@ -807,6 +826,16 @@ def _run_outbound_transfer_job(
         return mark_outbound_job_failure(
             outbound_job,
             error_message=f"Hub transfer media upload failed: {exc}",
+            source_node_key=source_node.node_key,
+            failure_class=HubExportFailureClass.TRANSIENT_RETRY,
+        )
+    except TRANSIENT_LOCAL_ERRORS as exc:
+        if outbound_job.local_status == outbound_job.LocalStatus.COMPLETED:
+            raise
+        # Keep any persisted ciphertext: the retry replays the same envelope.
+        return mark_outbound_job_failure(
+            outbound_job,
+            error_message=f"Hub transfer media preparation failed: {exc}",
             source_node_key=source_node.node_key,
             failure_class=HubExportFailureClass.TRANSIENT_RETRY,
         )

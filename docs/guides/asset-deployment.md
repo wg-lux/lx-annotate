@@ -31,7 +31,7 @@ Vite manifest must exist at:
 `staticfiles/.vite/manifest.json`
 
 3. Django Vite config:
-- Dev: `lx_annotate/settings/settings_dev.py` reads `BASE_DIR/staticfiles/.vite/manifest.json`
+- Dev: `lx_annotate/settings/settings_dev.py` reads `STATIC_ROOT/.vite/manifest.json` (normally `staticfiles/.vite/manifest.json`)
 - Prod: `lx_annotate/settings/settings_prod.py` reads `STATIC_ROOT/.vite/manifest.json`
 
 4. Shared release and acceptance guard:
@@ -49,7 +49,7 @@ Use the installed command:
 ```bash
 lx-annotate-check-static --installed
 lx-annotate-check-static --root /var/lib/lx-annotate/staticfiles
-lx-annotate-check-static --wheel dist/lx_annotate-<version>-py3-none-any.whl
+lx-annotate-check-static --wheel "${WHEEL:?Set the reviewed wheel path}"
 ```
 
 `--installed` discovers assets from wheel distribution metadata and prints only
@@ -61,18 +61,11 @@ application dependencies.
 
 ## Deployment Flow
 
-1. Build frontend:
-`devenv shell -- vue-build`
-
-2. Verify manifest contract:
-`make verify-vite-manifest`
-
-3. Build distributable artifacts:
-`make package`
-
-`make package` forces a frontend rebuild, checks that committed frontend artifacts
-did not drift, and publishes Sphinx HTML into `static/docs` and `staticfiles/docs`.
-Make, CI, the Nix package build, and `runtime_acceptance` share the same validator.
+For a wheel release, run `make package` from the reviewed source tree.
+It rebuilds the frontend and validates the Vite manifest. Run
+`make docs-publish` before packaging when including the Sphinx site.
+The [image workflow](https://github.com/wg-lux/lx-annotate/blob/main/container/README.md)
+builds its own frontend. Both paths use the same asset validator.
 
 The [Hatch build hook](https://hatch.pypa.io/dev/plugins/build-hook/custom/)
 also validates the source static tree before wheel/sdist builds and checks the
@@ -112,7 +105,7 @@ use the corresponding LuxNix web-pod startup command.
 Run the dependency-free checker and packaging tests, as CI does:
 
 ```bash
-uv run --no-sync --no-project --with pytest --with 'hatchling>=1.29.0' --with editables \
+PYTEST_DISABLE_PLUGIN_AUTOLOAD=1 uv run --no-project --with pytest --with 'hatchling>=1.29.0' --with editables \
   python -m pytest -q -c /dev/null --noconftest -p no:cacheprovider \
   tests/system/test_static_assets_contract.py
 ```
@@ -134,22 +127,11 @@ deleting output owned by the other build stages.
 
 ## Smoke Tests
 
-Run these checks after deployment changes:
-
-1. Manifest exists:
-`ls -l staticfiles/.vite/manifest.json`
-
-2. Legacy folder is gone:
-`test ! -d staticfiles/dist`
-
-3. Entry mapping is valid:
-`python - <<'PY'
-import json
-from pathlib import Path
-m = json.loads(Path('staticfiles/.vite/manifest.json').read_text())
-entry = m['src/main.ts']['file']
-print(entry, (Path('staticfiles') / entry).exists())
-PY`
+Run `lx-annotate-check-static --installed` as the service user. For a
+separate served tree run `lx-annotate-check-static --root "$DJANGO_STATIC_ROOT"`
+as well. The standalone acceptance script compares the manifest returned
+by the local HTTPS proxy with the one in that tree. Verify the browser
+also receives the referenced JavaScript and CSS with the correct MIME types.
 
 ## Frame Annotation Integration Note
 

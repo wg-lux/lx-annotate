@@ -180,42 +180,70 @@ function preparationDelay(response: AxiosResponse<string>, deadline: number, url
     throw new AuthenticatedVideoStreamError(
       'hls_preparation_timeout',
       'Video preparation timed out. Please reopen the video to retry.',
-      { status: 202, url }
+      { status: response.status, url }
     )
   }
   return delay
 }
 
-async function handlePreparingPlaylist(params: {
-  response: AxiosResponse<string>
-  deadline: number
-  url: string
-  signal: AbortSignal
-  onPreparing: () => void
-}): Promise<boolean> {
-  if (params.response.status !== 202) return false
-  params.onPreparing()
-  await waitForPreparation(
-    preparationDelay(params.response, params.deadline, params.url),
-    params.signal
-  )
-  return true
-}
-
-function assertValidHlsPlaylist(response: AxiosResponse<string>, url: string): void {
+function playlistNeedsRetry(
+  response: AxiosResponse<string>,
+  url: string,
+  retriedBody: boolean
+): boolean {
+  if (response.status === 202) return true
+  if (response.status === 503) {
+    if (response.headers['retry-after']) return true
+    throw new AuthenticatedVideoStreamError(
+      'hls_playlist_request_failed',
+      'The video preparation service is unavailable.',
+      { status: response.status, url }
+    )
+  }
   const contentType = String(response.headers['content-type'] || '')
     .split(';', 1)[0]
     .trim()
     .toLowerCase()
-  const valid =
-    HLS_PLAYLIST_CONTENT_TYPES.has(contentType) && response.data.trimStart().startsWith('#EXTM3U')
-  if (!valid) {
+  if (!HLS_PLAYLIST_CONTENT_TYPES.has(contentType)) {
     throw new AuthenticatedVideoStreamError(
       'hls_playlist_invalid_response',
-      'The encrypted HLS playlist response is invalid.',
-      { url }
+      contentType === 'text/html'
+        ? 'The video request returned a web page. Check your sign-in and reopen the video.'
+        : 'The server returned an unexpected video playlist format.',
+      { status: response.status, url }
     )
   }
+  if (/^#EXTM3U(?:\r?\n|$)/.test(response.data)) return false
+  if (!retriedBody) return true
+  throw new AuthenticatedVideoStreamError(
+    'hls_playlist_invalid_response',
+    'The encrypted playlist is still incomplete after retrying. Please report this video for repair.',
+    { status: response.status, url }
+  )
+}
+
+function requestPlaylist(url: string, signal: AbortSignal, timeout: number) {
+  return axiosInstance.get<string>(
+    url,
+    silentRequestConfig({
+      headers: { Accept: HLS_PLAYLIST_ACCEPT },
+      responseType: 'text',
+      validateStatus: (status: number) => status === 200 || status === 202 || status === 503,
+      timeout,
+      signal,
+      withCredentials: true
+    })
+  )
+}
+
+// One authenticated demand checks the derivative and queues missing playback media.
+export async function checkProcessedPlaylist(videoId: number, signal: AbortSignal) {
+  const url = validateSameOriginMediaUrl(
+    buildVideoPlaybackUrls(videoId, 'processed').hlsPlaylistUrl
+  )
+  const response = await requestPlaylist(url, signal, 30_000)
+  if (response.status === 503) return 'unavailable'
+  return playlistNeedsRetry(response, url, true) ? 'preparing' : 'ready'
 }
 
 async function validateHlsPlaylist(
@@ -224,23 +252,14 @@ async function validateHlsPlaylist(
   onPreparing: () => void
 ): Promise<string | null> {
   const deadline = Date.now() + 120_000
+  let retriedBody = false
   try {
     while (!signal.aborted) {
-      const response = await axiosInstance.get<string>(
-        url,
-        silentRequestConfig({
-          headers: {
-            Accept: HLS_PLAYLIST_ACCEPT
-          },
-          responseType: 'text',
-          timeout: Math.max(1, deadline - Date.now()),
-          signal,
-          withCredentials: true
-        })
-      )
-      if (await handlePreparingPlaylist({ response, deadline, url, signal, onPreparing })) continue
-      assertValidHlsPlaylist(response, url)
-      return response.data
+      const response = await requestPlaylist(url, signal, Math.max(1, deadline - Date.now()))
+      if (!playlistNeedsRetry(response, url, retriedBody)) return response.data
+      if (response.status === 200) retriedBody = true
+      onPreparing()
+      await waitForPreparation(preparationDelay(response, deadline, url), signal)
     }
     return null
   } catch (error) {
@@ -380,7 +399,11 @@ export function useAuthenticatedVideoStream(options: UseAuthenticatedVideoStream
     playbackError.value = null
   }
 
-  function useHlsJs(video: HTMLVideoElement, playlist: ValidatedPlaylist, hlsModule: HlsModule): void {
+  function useHlsJs(
+    video: HTMLVideoElement,
+    playlist: ValidatedPlaylist,
+    hlsModule: HlsModule
+  ): void {
     const { default: Hls, LoadStats } = hlsModule
     const { url } = playlist
     destroyHls()
@@ -459,7 +482,10 @@ export function useAuthenticatedVideoStream(options: UseAuthenticatedVideoStream
     return null
   }
 
-  async function prepareHlsPlaylist(url: string, serial: number): Promise<ValidatedPlaylist | null> {
+  async function prepareHlsPlaylist(
+    url: string,
+    serial: number
+  ): Promise<ValidatedPlaylist | null> {
     const abortController = new AbortController()
     playlistAbortController = abortController
     try {

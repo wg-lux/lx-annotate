@@ -12,6 +12,11 @@ architecture:
     - python manage.py monitoring_status --format json
     - /administration/monitoring (administrator UI)
   persistence: Existing application ledgers only; no new tables, task queue or daemon.
+readiness:
+  command: python manage.py monitoring_status --ready
+  scope: Read-only database query, protected media access and capacity, and one broker connection without task dispatch.
+  result: Exit 0 with ready on success. Treat every nonzero exit as unavailable. Set an outer deadline for Django startup and filesystem access.
+  limits: Does not prove decryption, worker processing, browser playback or migration completion.
 api:
   schema_version: 1
   snapshot_fields: [schema_version, status, observed_at, version, checks]

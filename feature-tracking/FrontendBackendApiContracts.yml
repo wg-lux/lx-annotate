@@ -50,8 +50,10 @@ definition_of_done:
   category: functionality
   title: Study table mapping uses the exact package's terms
   acceptance:
-  - Mapping displays localized terms and stores their canonical identifiers. Only unambiguous eligible aliases are suggested.
-  - Changing the file, source settings or package invalidates earlier inspections. Obsolete or unrelated terminology assignments block saving.
+  - Mapping displays localized terms and stores their canonical identifiers. Only unambiguous eligible
+    aliases are suggested.
+  - Changing the file, source settings or package invalidates earlier inspections. Obsolete or unrelated
+    terminology assignments block saving.
   required: true
   verification:
     kind: command
@@ -66,14 +68,26 @@ definition_of_done:
     - src/components/__tests__/StudyTableMappingAssistant.test.ts
     - src/components/__tests__/studyTableMapping.test.ts
     timeout_seconds: 120
+  assessment:
+    status: verified
+    evidence:
+    - kind: test
+      reference: '2026-12-16: StudyTableMappingAssistant.test.ts (7) and studyTableMapping.test.ts (10)
+        passed; cover identifiers, ambiguous aliases, discarded inspections and blocked obsolete terms'
+    assessed_by: claude-backlog-20261216
+    assessed_at: '2026-12-16T13:43:09.462605Z'
 - id: local_import_page
   category: functionality
   title: Local import page supports file and folder drops
   acceptance:
-  - The Import route exposes file picking and drag-and-drop for media folders, LX study workbooks and mapped study tables.
-  - The page reuses center-scoped media intake and requires the existing cohort and validation steps for mapped tables.
-  - Full Export bundles are identified before submission to media intake and are directed to the offline converter.
-  - Raw video intake uses the anonymization overview component, and visible export guidance distinguishes study workbooks from Full Export folders and ZIPs.
+  - The Import route exposes file picking and drag-and-drop for media folders, LX study workbooks and
+    mapped study tables.
+  - The page reuses center-scoped media intake and requires the existing cohort and validation steps for
+    mapped tables.
+  - Full Export bundles are identified before submission to media intake and are directed to the offline
+    converter.
+  - Raw video intake uses the anonymization overview component, and visible export guidance distinguishes
+    study workbooks from Full Export folders and ZIPs.
   required: true
   verification:
     kind: command
@@ -87,11 +101,21 @@ definition_of_done:
     - --run
     - src/views/__tests__/ImportPage.test.ts
     timeout_seconds: 120
+  assessment:
+    status: in_progress
+    evidence:
+    - kind: test
+      reference: '2026-12-16: ImportPage.test.ts: 5 passed'
+    note: Tests cover folder drops, workbook import, cohort and validation steps and Full Export direction.
+      Reuse of center-scoped intake and the overview component was not reviewed separately.
+    assessed_by: claude-backlog-20261216
+    assessed_at: '2026-12-16T13:43:12.486105Z'
 - id: study_ledger_terminology_upgrade
   category: functionality
   title: Study ledger workbooks can use compatible current terminology
   acceptance:
-  - The workbook upload attempts the shared compatible active-release upgrade when an exact package is missing.
+  - The workbook upload attempts the shared compatible active-release upgrade when an exact package is
+    missing.
   - Incompatible terminology returns a conflict, and examination and owner authorization still applies.
   required: true
   verification:
@@ -102,6 +126,15 @@ definition_of_done:
     - -k
     - ledger_import
     timeout_seconds: 600
+  assessment:
+    status: in_progress
+    evidence:
+    - kind: test
+      reference: '2026-12-16: tests/api/test_study_excel_export.py -k ledger_import: 2 passed'
+    note: The migration conflict is covered. The selected tests do not cover a successful upgrade or owner
+      authorization.
+    assessed_by: claude-backlog-20261216
+    assessed_at: '2026-12-16T13:43:15.486801Z'
 - id: identity_hash_response_boundary
   category: security
   title: Identity hashes never leave through browser or export responses

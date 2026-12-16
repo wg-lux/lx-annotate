@@ -28,6 +28,29 @@ function bundle(version: string, templateName = 'colonoscopy'): TerminologyRepor
 describe('report template discovery', () => {
   beforeEach(() => vi.clearAllMocks())
 
+  it('guides selection without silently binding a single available version', async () => {
+    fetchCatalog.mockResolvedValue({ revision: '1', bundles: [bundle('1')] })
+    const wrapper = mount(ReportingTemplatePicker, {
+      props: { examination: '', language: 'de', disabled: false }
+    })
+    const templates = wrapper.get('#new-examination-template')
+    const versions = wrapper.get<HTMLSelectElement>('#new-examination-terminology')
+    expect(templates.text()).toContain('Zuerst Untersuchung wählen')
+    expect(fetchCatalog).not.toHaveBeenCalled()
+    await wrapper.setProps({ examination: 'colonoscopy' })
+    await flushPromises()
+    expect(versions.element.disabled).toBe(true)
+    expect(versions.text()).toContain('Zuerst Vorlage wählen')
+    await templates.setValue('colonoscopy')
+    expect(versions.element.disabled).toBe(false)
+    expect(versions.element.value).toBe('')
+    expect(wrapper.get('[role="status"]').text()).toContain('Wählen Sie jetzt')
+    expect(wrapper.emitted('select')?.at(-1)).toEqual([null])
+    await versions.setValue('reporting@@1')
+    expect(wrapper.get('[role="status"]').text()).toContain('Befunde und Regeln')
+    expect(wrapper.emitted('select')?.at(-1)?.[0]).toMatchObject({ version: '1' })
+  })
+
   it('chooses a template first and shows every package version shipping it', async () => {
     fetchCatalog.mockResolvedValue({
       revision: '1',

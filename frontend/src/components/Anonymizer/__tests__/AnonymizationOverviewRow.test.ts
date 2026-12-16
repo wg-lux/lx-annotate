@@ -69,6 +69,22 @@ function renderRow(file: FileItem = video, technicalDetails = true) {
 }
 
 describe('AnonymizationOverviewRow', () => {
+  it('offers only one failed PDF retry and honors denied reimport', async () => {
+    const file = {
+      ...video,
+      mediaType: 'pdf' as const,
+      anonymizationStatus: 'failed' as const,
+      anonymizationPhase: 'failed' as const
+    }
+    const wrapper = renderRow(file)
+    expect(wrapper.text()).toContain('Erneut versuchen')
+    expect(wrapper.text()).not.toContain('Erneut importieren')
+    await wrapper.setProps({
+      file: { ...file, uploadJob: { ...failedImport, allowedActions: [] } }
+    })
+    expect(wrapper.text()).not.toContain('Erneut versuchen')
+  })
+
   it('shows persisted priority without allowing another submission', async () => {
     const wrapper = renderRow({
       ...video,

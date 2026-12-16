@@ -20,6 +20,15 @@ vi.mock('@/api/axiosInstance', () => ({
 const axiosGet = axiosMocks.get
 const axiosPost = axiosMocks.post
 
+const listedVideo = {
+  id: 101,
+  original_file_name: 'Video A',
+  center_name: 'Center',
+  processor_name: 'Processor',
+  status: 'available'
+}
+const polyp = { id: 500, videoId: 101, labelName: 'polyp', startTime: 1, endTime: 2 }
+
 function requireVideo(store: ReturnType<typeof useVideoStore>, videoId: number) {
   const video = store.videoList.videos.find((candidate) => candidate.id === videoId)
   if (!video) throw new Error(`Expected video ${String(videoId)} to be loaded.`)
@@ -107,6 +116,89 @@ describe('VideoStore Performance Optimization', () => {
     const segmentCalls = calls.filter((url) => url.includes('/segments/'))
 
     expect(segmentCalls.length).toBe(0)
+  })
+
+  it('fetches omitted timelines once and never treats filtered rows as a complete timeline', async () => {
+    const store = useVideoStore()
+    axiosGet
+      .mockResolvedValueOnce({ data: [] })
+      .mockResolvedValueOnce({ data: [listedVideo, { ...listedVideo, id: 102, segments: [] }] })
+      .mockResolvedValueOnce({ data: [polyp] })
+      .mockResolvedValueOnce({ data: [] })
+      .mockResolvedValueOnce({ data: [polyp] })
+    await store.fetchAllVideos()
+    await store.fetchAllSegments(102)
+    expect(axiosGet).toHaveBeenCalledTimes(2)
+    await store.fetchAllSegments(101)
+    await store.fetchAllSegments(101)
+    expect(axiosGet).toHaveBeenCalledTimes(3)
+    expect(store.segments.map((row) => row.id)).toEqual([500])
+    await store.fetchAllSegments(101, false, { sourceKind: 'prediction' })
+    expect(store.segments).toEqual([])
+    await store.fetchAllSegments(101)
+    expect(store.segments.map((row) => row.id)).toEqual([500])
+    expect(axiosGet).toHaveBeenCalledTimes(5)
+  })
+
+  it('discards a late timeline when switching to an already cached video', async () => {
+    const store = useVideoStore()
+    axiosGet
+      .mockResolvedValueOnce({ data: [] })
+      .mockResolvedValueOnce({ data: [{ ...listedVideo, id: 102, segments: [] }] })
+      .mockResolvedValueOnce({ data: [polyp] })
+    await store.fetchAllVideos()
+    const pending = store.fetchAllSegments(101)
+    await store.fetchAllSegments(102)
+    await pending
+    expect(store.currentVideo?.id).toBe(102)
+    expect(store.segmentsByLabel).toEqual({})
+  })
+
+  it('keeps unsaved timing edits when the server acknowledges an export flag', async () => {
+    const store = useVideoStore()
+    axiosGet.mockResolvedValueOnce({ data: [polyp] })
+    await store.fetchAllSegments(101)
+    store.updateSegmentInMemory(500, { endTime: 3 }, true)
+    axiosPost.mockResolvedValueOnce({ data: { updated: [{ ...polyp, exportSegment: true }] } })
+    expect(await store.setSegmentExportFlag(500, true)).toBe(true)
+    expect(store.segments[0]).toMatchObject({ endTime: 3, isDirty: true, exportSegment: true })
+  })
+
+  it('does not insert an export update into another video', async () => {
+    const store = useVideoStore()
+    axiosGet.mockResolvedValueOnce({ data: [polyp] })
+    await store.fetchAllSegments(101)
+    axiosPost.mockResolvedValueOnce({ data: { updated: [{ ...polyp, exportSegment: true }] } })
+    const pending = store.setSegmentExportFlag(500, true)
+    store.setCurrentVideo(102)
+    await pending
+    expect(store.segmentsByLabel).toEqual({})
+  })
+
+  it.each([
+    { updated: [] },
+    { updated: [{ id: 501, exportSegment: true }] },
+    { updated: [{ id: 500, video_file: 102, export_segment: true }] },
+    { updated: [{ id: 500, exportSegment: false }] }
+  ])('rejects an invalid export acknowledgement without marking a timeline edit (%#)', async (data) => {
+    const store = useVideoStore()
+    axiosGet.mockResolvedValueOnce({ data: [polyp] })
+    await store.fetchAllSegments(101)
+    axiosPost.mockResolvedValueOnce({ data })
+    expect(await store.setSegmentExportFlag(500, true)).toBe(false)
+    expect(store.segments[0].isDirty).toBeFalsy()
+    expect(store.segments[0].exportSegment).toBe(false)
+  })
+
+  it('does not reselect an old video when its prediction run completes', async () => {
+    const store = useVideoStore()
+    store.setCurrentVideo(101)
+    axiosPost.mockResolvedValueOnce({ data: { status: 'completed', videoId: 101 } })
+    const pending = store.rerunPredictionSegments(101, { modelMetaId: 7 })
+    store.setCurrentVideo(102)
+    await pending
+    expect(store.currentVideo?.id).toBe(102)
+    expect(axiosGet).not.toHaveBeenCalled()
   })
 
   it('reuses loaded labels when refreshing the video list', async () => {

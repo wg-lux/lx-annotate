@@ -24,6 +24,11 @@ def test_root_urlpatterns_expose_only_canonical_dtypes_api():
     module = importlib.import_module("lx_annotate.urls")
 
     top_level_patterns = [str(pattern.pattern) for pattern in module.urlpatterns]
+    spa = next(
+        pattern
+        for pattern in module.urlpatterns
+        if getattr(pattern, "name", None) == "vue_spa"
+    )
 
     assert "admin/" in top_level_patterns
     assert "endoreg-api/" in top_level_patterns
@@ -33,7 +38,7 @@ def test_root_urlpatterns_expose_only_canonical_dtypes_api():
     assert "dtypes-api/" in top_level_patterns
     assert "base_api/" not in top_level_patterns
     assert top_level_patterns.index("endoreg-api/") < top_level_patterns.index(
-        "^(?!endoreg-api/|api/|dtypes-api/|base_api/|admin/|media/|oidc/).*$"
+        str(spa.pattern)
     )
 
 
@@ -69,6 +74,7 @@ def test_vue_spa_fallback_excludes_reserved_prefixes():
     assert resolve("/reporting/42/report-editor").url_name == "vue_spa"
 
     for reserved_path in (
+        "/analytics/not-a-real-endpoint/",
         "/endoreg-api/not-a-real-endpoint/",
         "/api/not-a-real-endpoint/",
         "/dtypes-api/not-a-real-endpoint/",

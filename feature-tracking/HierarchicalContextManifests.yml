@@ -6,8 +6,12 @@ owners:
 - lx-annotate maintainers
 production_critical: false
 tracking:
-  state: active
-  history: []
+  state: done
+  history:
+  - action: done
+    changed_by: claude-backlog-20261216
+    changed_at: '2026-12-16T13:48:32.550720Z'
+    note: 'Rechecked 2026-12-16: structure lint and tests/system/test_structure_manifests.py pass.'
 source_documents:
 - path: docs/agent_context.md
   disposition: reference

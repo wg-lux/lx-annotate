@@ -5,7 +5,7 @@ build-backend = "hatchling.build"
 [project]
 name = "lx-annotate"
 
-version = "1.9.3"
+version = "1.9.4"
 description = "This webapp provides a frontend interface for pseudonymizing and annotating data and applying AI predictions."
 authors = [
     { name = "Max Hild", email = "hild_m@ukw.de"},
@@ -33,7 +33,6 @@ dependencies = [
     "gunicorn>=23.0.0",
     "djangorestframework>=3.12.4",
     "django-cors-headers>=4.0.0",
-    "django-webpack-loader>=0.7.0",
     "requests>=2.32.3",
     "django-vite>=3.0.6",
     "whitenoise>=6.8.2",
@@ -43,6 +42,9 @@ dependencies = [
     "watchdog>=3.0.0",
     "torch>=2.0.0",
     "torchvision>=0.15.0",
+    # Must match the torch release pinned by endoreg-db; a newer build fails to load.
+    "torchaudio==2.11.0",
+    "numba>=0.65.1",
     "transformers==4.45.0",
     "pillow>=9.0.0",
     "numpy>=1.21.0",
@@ -52,7 +54,7 @@ dependencies = [
     "daphne>=4.2.1",
     "psycopg[binary,pool]>=3.2.12",
     "mozilla-django-oidc>=4.0.1",
-    "endoreg-db==1.9.8",
+    "endoreg-db==2.0.0",
     "lx-anonymizer[gpu]>=1.1.3",
     "decord==0.6.0",
     "pydantic-settings>=2.12.0",
@@ -62,8 +64,7 @@ dependencies = [
     "cryptography>=45.0.0",
     "django-linear-migrations>=2.19.0",
     "redis>=5.0.3,<6.5",
-    "lx-dtypes>=0.8.0",
-    "pylint-django>=2.8.0",
+    "lx-dtypes==0.9.3",
     "asgiref>=3.12.1",
     "secretspec>=0.21.1",
     "streamlit>=1.67.0",
@@ -98,6 +99,7 @@ include = [
 ]
 
 [tool.hatch.build.targets.wheel]
+core-metadata-version = "2.4"
 packages = ["lx_annotate", "lx_annotate_assets"]
 
 [tool.hatch.build.hooks.custom]
@@ -107,6 +109,7 @@ path = "hatch_build.py"
 "staticfiles" = "lx_annotate/staticfiles"
 
 [tool.hatch.build.targets.sdist]
+core-metadata-version = "2.4"
 include = [
   "/README.md",
   "/manage.py",
@@ -132,7 +135,6 @@ dev = [
   "myst-parser>=4.0.1",
   "mypy>=1.16.0",
   "pip>=25.2",
-  "pre-commit>=4.5.0",
   "pytest>=9.0.2",
   "pytest-cov>=6.1.1",
   "pytest-django>=4.11.1",

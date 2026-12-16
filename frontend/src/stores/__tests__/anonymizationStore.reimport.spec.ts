@@ -21,6 +21,9 @@ vi.mock('@/api/axiosInstance', () => ({
   silentRequestConfig: () => ({ suppressErrorToast: true })
 }))
 
+const silent = { suppressErrorToast: true }
+const repair = { videoId: 42, annotationsPreserved: true }
+
 function buildUploadJob(overrides: Partial<ApiUploadJobOverview> = {}): ApiUploadJobOverview {
   return {
     id: 'upload-job',
@@ -80,28 +83,49 @@ describe('anonymizationStore video reimport', () => {
     expect(await store.retryUploadJob('checkpoint-job', true)).toBe(true)
     expect(hoisted.post).toHaveBeenCalledWith(
       'api/anonymization/upload-jobs/checkpoint-job/retry/',
-      { prioritize: true }
+      { prioritize: true },
+      silent
     )
     expect(hoisted.get).toHaveBeenCalled()
   })
 
   it('previews a single-video reset without refreshing and refreshes after applying', async () => {
-    hoisted.post.mockResolvedValue({ data: { items: [] } })
-    hoisted.get.mockResolvedValue({ data: [] })
     const store = useAnonymizationStore()
-    await store.resetVideoForBackfill(42, true)
-    expect(hoisted.post).toHaveBeenLastCalledWith('api/runtime/videos/42/repair/', {
-      dry_run: true,
-      reset_to: 'import'
-    })
-    expect(hoisted.get).not.toHaveBeenCalled()
-    await store.resetVideoForBackfill(42, false)
-    expect(hoisted.post).toHaveBeenLastCalledWith('api/runtime/videos/42/repair/', {
-      dry_run: false,
-      reset_to: 'import'
-    })
-    expect(hoisted.get).toHaveBeenCalled()
+    hoisted.get.mockResolvedValue({ data: [] })
+    for (const dryRun of [true, false]) {
+      hoisted.post.mockResolvedValue({
+        data: { dryRun, items: [{ ...repair, resetTo: 'import', status: 'repaired', missing: [] }] }
+      })
+      await store.repairVideoState(42, { dryRun })
+      expect(hoisted.post).toHaveBeenLastCalledWith(
+        'api/runtime/videos/42/repair/',
+        {
+          dry_run: dryRun,
+          reset_to: 'import'
+        },
+        silent
+      )
+      if (dryRun) expect(hoisted.get).not.toHaveBeenCalled()
+    }
+    expect(hoisted.get).toHaveBeenCalledWith('api/anonymization/items/overview/', silent)
   })
+
+  it.each([{ videoId: 43 }, { annotationsPreserved: false }, { resetTo: 'import' }])(
+    'rejects mismatched repair evidence %o before follow-up',
+    async (override) => {
+      hoisted.post.mockResolvedValue({
+        data: {
+          dryRun: false,
+          items: [
+            { ...repair, status: 'reimport_required', missing: ['technical_metadata'], ...override }
+          ]
+        }
+      })
+      await expect(useAnonymizationStore().repairVideoState(42)).rejects.toThrow('Auftrag')
+      expect(hoisted.post).toHaveBeenCalledTimes(1)
+      expect(hoisted.get).not.toHaveBeenCalled()
+    }
+  )
 
   it('dismisses an import by UUID and refreshes the overview', async () => {
     hoisted.post.mockResolvedValue({ status: 204 })
@@ -129,7 +153,8 @@ describe('anonymizationStore video reimport', () => {
   it('posts annotation-safe repair for a stale extracting-frames video', async () => {
     hoisted.post.mockResolvedValue({
       data: {
-        items: [{ status: 'repaired', missing: [] }],
+        dryRun: false,
+        items: [{ ...repair, status: 'repaired', missing: [] }],
         summary: { repaired: 1, consistent: 0, reimport_required: 0 },
         annotationsPreserved: true
       }
@@ -140,13 +165,18 @@ describe('anonymizationStore video reimport', () => {
     store.overview = [buildVideoFile()]
     await expect(store.reimportVideo(42)).resolves.toBe(true)
 
-    expect(hoisted.post).toHaveBeenCalledWith('api/runtime/videos/42/repair/', { dry_run: false })
+    expect(hoisted.post).toHaveBeenCalledWith(
+      'api/runtime/videos/42/repair/',
+      { dry_run: false },
+      silent
+    )
   })
 
   it('reports required re-import without changing annotation state', async () => {
     hoisted.post.mockResolvedValue({
       data: {
-        items: [{ status: 'reimport_required', missing: ['source_media'] }],
+        dryRun: false,
+        items: [{ ...repair, status: 'reimport_required', missing: ['source_media'] }],
         summary: { repaired: 0, consistent: 0, reimport_required: 1 },
         annotationsPreserved: true
       }
@@ -160,7 +190,11 @@ describe('anonymizationStore video reimport', () => {
     expect(file.anonymizationStatus).toBe('extracting_frames')
     expect(file.annotationStatus).toBe('validated')
     expect(store.error).toContain('muss neu importiert werden')
-    expect(hoisted.post).toHaveBeenCalledWith('api/runtime/videos/42/repair/', { dry_run: false })
+    expect(hoisted.post).toHaveBeenCalledWith(
+      'api/runtime/videos/42/repair/',
+      { dry_run: false },
+      silent
+    )
     expect(hoisted.post).toHaveBeenCalledTimes(1)
     expect(hoisted.get).not.toHaveBeenCalled()
   })
@@ -171,7 +205,8 @@ describe('anonymizationStore video reimport', () => {
       hoisted.post
         .mockResolvedValueOnce({
           data: {
-            items: [{ status: 'reimport_required', missing }]
+            dryRun: false,
+            items: [{ ...repair, status: 'reimport_required', missing }]
           }
         })
         .mockResolvedValueOnce({ status: 202 })
@@ -182,9 +217,14 @@ describe('anonymizationStore video reimport', () => {
       const poll = vi.spyOn(store, 'startPolling').mockImplementation(() => undefined)
 
       expect(await store.reimportVideo(42)).toBe(true)
-      expect(hoisted.post).toHaveBeenNthCalledWith(2, 'api/media/videos/42/reimport/', {
-        refresh_predictions: false
-      })
+      expect(hoisted.post).toHaveBeenNthCalledWith(
+        2,
+        'api/media/videos/42/reimport/',
+        {
+          refresh_predictions: false
+        },
+        silent
+      )
       expect(file.annotationStatus).toBe('validated')
       expect(store.error).toBeNull()
       expect(poll).toHaveBeenCalledWith(42, 'video')
@@ -195,20 +235,24 @@ describe('anonymizationStore video reimport', () => {
     hoisted.post
       .mockResolvedValueOnce({
         data: {
-          items: [{ status: 'reimport_required', missing: ['sensitive_metadata'] }]
+          dryRun: false,
+          items: [{ ...repair, status: 'reimport_required', missing: ['sensitive_metadata'] }]
         }
       })
       .mockRejectedValueOnce(new Error('Raw source unavailable'))
     const store = useAnonymizationStore()
     store.overview = [buildVideoFile()]
     expect(await store.reimportVideo(42)).toBe(false)
-    expect(store.error).toContain('Raw source unavailable')
+    expect(store.error).toBeNull()
     expect(hoisted.get).not.toHaveBeenCalled()
   })
 
   it('does not report a blocked repair as a successful reimport', async () => {
     hoisted.post.mockResolvedValue({
-      data: { items: [{ status: 'blocked', missing: ['active_transcode'] }] }
+      data: {
+        dryRun: false,
+        items: [{ ...repair, status: 'blocked', missing: ['active_transcode'] }]
+      }
     })
     const store = useAnonymizationStore()
     store.overview = [buildVideoFile()]
@@ -250,7 +294,11 @@ describe('anonymizationStore video reimport', () => {
     const store = useAnonymizationStore()
     const result = await store.repairAllVideoStates()
 
-    expect(hoisted.post).toHaveBeenCalledWith('api/runtime/videos/repair/', { dry_run: false })
+    expect(hoisted.post).toHaveBeenCalledWith(
+      'api/runtime/videos/repair/',
+      { dry_run: false },
+      silent
+    )
     expect(result?.annotationsPreserved).toBe(true)
   })
   it.each(['replace_processed'] as const)(
@@ -261,12 +309,16 @@ describe('anonymizationStore video reimport', () => {
       const store = useAnonymizationStore()
       const idempotencyKey = 'f1f224a8-43d4-486e-b3ef-fbbed852be26'
       await store.repairAllVideoStates(false, { option, idempotencyKey, afterVideoId: 100 })
-      expect(hoisted.post).toHaveBeenCalledWith('api/runtime/videos/repair/', {
-        dry_run: false,
-        transcode: { option, idempotency_key: idempotencyKey },
-        after_video_id: 100,
-        batch_size: 100
-      })
+      expect(hoisted.post).toHaveBeenCalledWith(
+        'api/runtime/videos/repair/',
+        {
+          dry_run: false,
+          transcode: { option, idempotency_key: idempotencyKey },
+          after_video_id: 100,
+          batch_size: 100
+        },
+        silent
+      )
     }
   )
 })

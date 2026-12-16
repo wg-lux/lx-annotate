@@ -2382,6 +2382,12 @@ function persistApprovedReportFileId(responseData: unknown): void {
 
 function applyApprovalErrorDetails(error: unknown): void {
   const payload = getApiErrorPayload(error)
+  if (payload?.errorCode === 'identity_review_required') {
+    toast.error({
+      text: 'Die Patientenidentität konnte nicht eindeutig zugeordnet werden. Die Freigabe wurde nicht gespeichert. Bitte lassen Sie die Zuordnung durch die Administration prüfen.'
+    })
+    return
+  }
   if (payload?.errorCode === 'processed_report_artifact_unavailable') {
     toast.error({
       text: 'Die anonymisierte PDF fehlt oder ist nicht lesbar bzw. inkonsistent. Bitte in der PDF-Korrektur speichern und prüfen, danach erneut bestätigen. Es wurde kein Bericht freigegeben.'

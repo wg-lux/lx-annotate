@@ -11,43 +11,36 @@ application is built in CI as a Python wheel with frontend staticfiles included.
 
 ## Published Dependencies
 
-The current application declares `endoreg-db==1.3.1` and `lx-dtypes>=0.3.4`.
-Use `pyproject.toml` and the reviewed `uv.lock` for the release's exact dependency
-contract; an unconstrained wheel installation can select a newer lx-dtypes
-than the locally tested version.
-`uv sync --locked` consumes registry artifacts and hashes recorded in `uv.lock`.
-Local files under `vendor/wheels/` are ignored and excluded from distributions.
+Use Python 3.12. Read the selected release's `pyproject.toml`, `uv.lock`
+and [dependency evidence](https://github.com/wg-lux/lx-annotate/blob/main/feature-tracking/reports/dependency-wheel-verification.yml).
+The wheel declares dependencies, but pip does not consume `uv.lock`.
+Supply reviewed constraints and a controlled package source. Check the
+resolved application, `endoreg-db` and `lx-dtypes` versions against the
+reviewed release before activation. Keep builds that require Rust/Cargo
+and a C linker on the builder.
 
-Verification evidence is recorded in `dependency-wheel-verification.yml` beside
-this guide. CI records the lockfile digest and installed dependency versions
-with the application artifact. Install the reviewed application wheel with:
-
-```bash
-python -m pip install ./dist/lx_annotate-1.2.2-py3-none-any.whl
-```
-
-Use the actual reviewed application wheel filename. Platforms without a matching
-backend wheel need the configured Rust/Cargo and C-linker toolchain to build the
-published source distribution. Artifact verification does not replace host
-rollout, migration, browser acceptance, or rollback gates.
+For container and Nix hosts, use the [headless startup guide](deployment-strategy.md#headless-startup).
+The standalone installer below targets a dedicated systemd host.
 
 ## Host Packages
 
-For Debian/Ubuntu hosts:
+On a Debian or Ubuntu host where `python3` is Python 3.12, review and run
 
 ```bash
 sudo ./deployment_example/bootstrap-host.sh
 ```
 
-That script installs:
+The bootstrap script uses sudo and apt. Provision the following packages
+through host management for unattended installs.
 
-- `python3`, `python3-venv`
+- `python3`, `python3-venv`, `rsync`
 - `ffmpeg`
 - `tesseract-ocr`, `tesseract-ocr-eng`, `tesseract-ocr-deu`
 - `libgl1`, `libglib2.0-0`, `libxcb1`
 
-The extra shared libraries match the runtime expectations currently modeled in
-`devenv.nix` and the CI workflow.
+Also provision Bash, sudo, systemd, curl, cmp, the CA trust chain and Nginx.
+Run `python3 --version`, `ffmpeg -version` and `tesseract --list-langs`.
+Confirm the required OCR languages and `TESSDATA_PREFIX` on this distribution.
 
 Because these host binaries come from the OS package manager rather than Nix,
 minor package drift is now an operational concern. Treat FFmpeg and Tesseract
@@ -56,12 +49,17 @@ update `deployment_example/bootstrap-host.sh` whenever runtime dependencies chan
 
 ## Runtime Contract
 
-Create `/var/lib/lx-annotate/.env.systemd` from
-`deployment_example/.env.systemd.example` and set real values for:
+Have the host administrator render `/var/lib/lx-annotate/.env.systemd`
+from `deployment_example/.env.systemd.example`. Restrict write access to
+trusted administrators. The example scripts source this file with Bash and
+the units use `EnvironmentFile=`. Use simple assignments, quote spaces,
+and exclude shell expressions and inline secrets. Supply site values for
 
 - `DJANGO_SECRET_KEY_FILE`
-- `DJANGO_SALT_FILE`
-- `DJANGO_DB_*`
+- `DJANGO_SALT_FILE` and `LX_ANNOTATE_MASTER_KEY_FILE`
+- `DJANGO_DB_*` including `DJANGO_DB_PASSWORD_FILE` and `DJANGO_DB_SSLMODE`
+- `CELERY_BROKER_URL`, `KEYCLOAK_BASE_URL`, `KEYCLOAK_REALM`,
+  `OIDC_RP_CLIENT_ID` and `ENFORCE_AUTH=1`
 - `DJANGO_KEYCLOAK_CLIENT_SECRET_FILE`
 - host/origin values such as `BASE_URL`, `DJANGO_ALLOWED_HOSTS`,
   `DJANGO_CSRF_TRUSTED_ORIGINS`, and `DJANGO_CORS_ALLOWED_ORIGINS`
@@ -193,8 +191,10 @@ Runtime configuration has three layers:
 
 The settings loader accepts values from the process environment and from an
 explicit env file when one is passed by the base settings module. Env files may
-use plain `KEY=value` lines or `export KEY=value` lines. The process environment
-has the final word when both sources define the same setting.
+use plain `KEY=value` lines or `export KEY=value` lines. Base settings take the first matching value from the selected file and
+then the process environment. Production also reloads configuration from
+the process environment. Keep the systemd file, its protected copy and the
+maintenance environment consistent.
 
 For list values, use comma-separated strings:
 
@@ -228,14 +228,13 @@ Use secret file variables for production secrets whenever possible:
 - `DJANGO_KEYCLOAK_CLIENT_SECRET_FILE`
 - `LX_ANNOTATE_MASTER_KEY_FILE`
 
-Literal secret variables such as `DJANGO_SECRET_KEY`, `DJANGO_DB_PASSWORD`,
-`OIDC_RP_CLIENT_SECRET`, and `LX_ANNOTATE_MASTER_KEY` are useful for local
-development and CI smoke tests, but they should not be the production default.
-The long-lived storage master key must remain local to the node and must not be
-sent over the network or committed to version control.
+Keep the established master key local to the node. Use the
+[private file or keyring contract](encrypted-storage-process.md#key-loading).
+Production rejects inline master keys.
 
 Production startup requires these values to resolve to non-empty settings:
 
+- `DJANGO_SALT_FILE` or an approved identity keyring
 - `DJANGO_SECRET_KEY` or `DJANGO_SECRET_KEY_FILE`
 - `DJANGO_ALLOWED_HOSTS` or `ALLOWED_HOSTS`
 - `DJANGO_CSRF_TRUSTED_ORIGINS`
@@ -251,28 +250,18 @@ tracked defaults are not production secrets; production values must come from
 the host secret manager, an operator-owned env file, or LuxNix-generated
 environment.
 
-For local development:
-
-```bash
-secretspec --provider dotenv --profile development python manage.py runserver
-```
-
-For production checks, source or generate the production environment first, then
-run Django with the production profile:
-
-```bash
-secretspec --provider dotenv --profile production \
-  python -m django check --settings=lx_annotate.settings.settings_prod
-```
+For local development follow the
+[setup guide](../SETUP_GUIDE.md).
+For the installed application, run `lx-annotate-manage check` in the
+service environment, outside the source checkout.
 
 For systemd deployments, generate or maintain `/var/lib/lx-annotate/.env.systemd`
 with the same variable names from `secretspec.toml`, then load it through
 `EnvironmentFile=` in the service unit. Keep file permissions restricted to the
 service user and trusted operators.
 
-Use `LX_ANNOTATE_ENCRYPTED_DATA_DIR` as the canonical host-owned runtime
-variable for the protected data mount. The application derives compatibility
-aliases and managed subdirectories from that root.
+Set `LX_RUNTIME_ROOT` to the absolute protected mount. If provided,
+`LX_ANNOTATE_ENCRYPTED_DATA_DIR` must refer to the same location.
 
 The app-owned variables are the values lx-annotate derives or defaults from the
 application contract:
@@ -296,7 +285,7 @@ application contract:
 The host-owned variables are the values a deployment must supply or source from
 its secret manager:
 
-- root and service paths: `LX_ANNOTATE_ENCRYPTED_DATA_DIR`, `XDG_DATA_HOME`,
+- root and service paths: `LX_RUNTIME_ROOT`, `XDG_DATA_HOME`,
   `DJANGO_STATIC_ROOT`, `HOME_DIR`, `WORKING_DIR`, and optional watcher paths
   such as `WATCHER_VIDEO_DIR`.
 - network and role values: `DJANGO_HOST`, `DJANGO_PORT`, `BASE_URL`,
@@ -313,10 +302,6 @@ its secret manager:
   the production default is 90000 seconds for the 86400-second FFmpeg ceiling.
   Restart all consumers together after changing it because Kombu captures the
   value when each broker channel is created.
-
-For new deployment code and operator docs, prefer
-`LX_ANNOTATE_ENCRYPTED_DATA_DIR` and let the app derive the compatibility
-aliases and storage subdirectories.
 
 The application should not generate or manage encryption keys itself. A
 dedicated LuxNix service or external KMS/secrets system should own key
@@ -373,11 +358,11 @@ Before allowing a large retry, verify the effective process contract rather
 than only the interactive shell:
 
 ```bash
-systemctl show lx-annotate --property=EnvironmentFiles --property=Environment
-sudo -u endoreg-service test -r /etc/secrets/vault/hub-pki/hub-recipient-current.pem
-sudo -u endoreg-service python -m django check \
-  --settings=lx_annotate.settings.settings_prod
+systemctl show lx-annotate --property=EnvironmentFiles --property=User
 ```
+
+Run `lx-annotate-manage check` through the installed service wrapper
+with the same credentials and environment as the receiver.
 
 Do not print secret contents during diagnosis. Record variable names, resolved
 paths, boolean policy, file metadata, public-key fingerprints, application
@@ -394,7 +379,7 @@ installed `lx-dtypes` dependency:
 lx-dtypes-kb-registry bootstrap --registry "$LX_DTYPES_KB_REGISTRY"
 ```
 
-The command provisions and fully validates every packaged provider identity,
+The command provisions the registry, reuses matching validation receipts,
 preserves a valid custom active identity, and exits nonzero for malformed or
 unloadable state. LX-Annotate does not provide a compatibility wrapper for this
 command. Deployment must stop when the gate fails.
@@ -430,36 +415,9 @@ machine-facing center identifier in automation and integrations.
 
 ## Storage Recommendations
 
-Use filesystem-level encryption as the default for large media assets,
-especially videos. For `lx-annotate`, the preferred production pattern is an
-encrypted-at-rest filesystem or block device such as LUKS/dm-crypt, with Django
-responsible for authentication and authorization only. After access is
-approved, hand the file off to Nginx via `X-Accel-Redirect` so Nginx can serve
-the asset directly with native byte-range support and efficient kernel-backed
-I/O.
-
-Application-level encrypted storage should be reserved for smaller,
-higher-sensitivity artifacts where per-file cryptographic control is worth the
-runtime cost. Examples include reports, exports, metadata bundles, and other
-low-bandwidth payloads. Do not treat application-level encryption as the
-preferred path for video streaming workloads, because it forces userspace
-decryption and proxying through Django, which disables the normal Nginx fast
-path and materially increases CPU, latency, and memory pressure under
-concurrent range requests.
-
-Operational guidance:
-
-- use LUKS/dm-crypt or equivalent filesystem or block-device encryption for
-  video and media roots
-- keep Django as the policy gate for protected media access
-- prefer `X-Accel-Redirect` for authorized video delivery through Nginx
-- use application-layer encrypted storage only where fine-grained crypto
-  controls are required and throughput is not the primary constraint
-- keep `STORAGE_DIR` inside the protected
-  `LX_ANNOTATE_ENCRYPTED_DATA_DIR` root
-- for hub deployments, use durable shared or object-backed storage semantics
-  for managed media and upload artifacts; node-local ephemeral disks are not
-  sufficient
+Follow the [protected storage requirements](deployment-strategy.md#storage-recommendations).
+Keep the managed storage subtree below `LX_RUNTIME_ROOT`. A hub requires
+durable storage for media and uploads across restarts.
 
 ## Hub Deployment Profile
 
@@ -467,13 +425,12 @@ For `ENDOREG_DEPLOYMENT_ROLE=central_hub`, the minimum deployment contract is:
 
 - PostgreSQL or another durable multi-user production database
 - explicit `DJANGO_DB_*` configuration or `DATABASE_URL`
-- explicit `LX_ANNOTATE_ENCRYPTED_DATA_DIR`
+- explicit `LX_RUNTIME_ROOT`
 - encrypted managed storage enabled
 - authenticated API access before exposing `/api/upload/`
 - center-scoped operational monitoring and log retention
 
-SQLite is not an acceptable hub database. A single-host dev profile can still
-use SQLite, but a shared hub deployment must not.
+Use PostgreSQL for both the documented development path and hub deployment.
 
 ## Secure Hub Transfer
 
@@ -533,53 +490,74 @@ budget is independent of Redis and the Celery worker broker.
 
 ## Deployment
 
-1. Copy the built wheel from CI to the server. Record its release version and
-   digest, and verify both before installation. A wheel may be staged briefly in
-   `/tmp`, but the temporary path is not release evidence or a persistent
-   runtime location.
-2. Copy `deployment_example/lx-annotate.service` to `/etc/systemd/system/`.
-3. Copy `deployment_example/lx-annotate-watcher.service` to `/etc/systemd/system/` if the
-   file watcher should run in production.
-4. Create the app user and directories:
+Use this procedure for the standalone systemd examples only. Keep the
+scripts and `runtime-env.sh` together. Use a clean service environment
+outside the development shell. Schedule downtime for upgrades because
+`deploy.sh` replaces packages in place. Stop intake and workers, verify a
+restorable backup, and review the [migration history](deployment-strategy.md#canonical-migration-history-safety)
+before changing an existing database.
+
+1. Provision the `lx-annotate` user and group, the application directory
+   `/home/lx-annotate/lx-annotate-wheel` and the runtime directories listed
+   below. Verify the encrypted mount and key identity before creating any
+   application state. Grant the service account access only where required.
+   Use an independent, empty static destination for a new release. Preserve
+   previous assets for rollback.
+2. Configure PostgreSQL, the broker, OIDC, private files and the
+   [runtime environment](#runtime-contract). Set the real external HTTPS
+   hostname in `BASE_URL` and the corresponding hosts and origins. Keep the
+   example Daphne listener on `127.0.0.1:8000`. Verify the selected Python
+   and dependency constraints before running pip.
+3. Install `deployment_example/lx-annotate.service` in `/etc/systemd/system/`.
+   Install the watcher unit only for local intake. Run `sudo systemctl daemon-reload`.
+   Configure Nginx using `deployment_example/nginx-lx-annotate.conf`,
+   install the site certificate, test with `sudo nginx -t` and start or
+   reload the proxy before acceptance. Keep external traffic drained.
+4. Use the reviewed wheel's absolute path in `WHEEL` and the SHA-256 from
+   its trusted release record in `WHEEL_SHA256`. Run the following in Bash
+   as the deployment account with access to the application directory,
+   service credentials and the narrowly authorized non-interactive service
+   restart. Keep the service environment file administrator-controlled.
+   Preconfigure pip's reviewed package source and constraints.
 
 ```bash
-sudo useradd --system --home /var/lib/lx-annotate --create-home lx-annotate || true
-sudo mkdir -p /var/lib/lx-annotate
-sudo chown -R lx-annotate:lx-annotate /var/lib/lx-annotate
+set -euo pipefail
+test -f "${WHEEL:?Set the reviewed wheel path}"
+test "$(sha256sum -- "$WHEEL" | cut -d' ' -f1)" = "${WHEEL_SHA256:?Set the reviewed digest}"
+./deployment_example/deploy.sh "$WHEEL"
 ```
 
-5. Run the deployment script:
+The installer reads the service environment, installs the wheel, validates
+its frontend, bootstraps the registry, checks migration compatibility,
+migrates once and prepares static assets. It uses `sudo -n systemctl restart`
+and then runs `acceptance-smoke.sh`. A missing credential, failed migration
+or failed smoke check requires investigation. A failure after restart can
+leave the new service running.
+
+5. Confirm the installed versions, service state and migration state from
+   the service environment. The smoke check validates Django, encrypted
+   storage, watcher configuration and the static tree. It connects to
+   loopback HTTPS using the external hostname and compares the returned
+   manifest with the local file. Install the issuing CA in the host trust
+   store if needed. Run full runtime acceptance and verify a login and
+   protected media access through the proxy before enabling traffic.
 
 ```bash
-./deployment_example/deploy.sh <path-to-verified-wheel>
+set -euo pipefail
+source ./deployment_example/runtime-env.sh
+cd "$APP_DIR"
+.venv/bin/python -m pip check
+.venv/bin/python -m pip show lx-annotate endoreg-db lx-dtypes
+.venv/bin/lx-annotate-manage migrate --check
+.venv/bin/lx-annotate-acceptance
+systemctl is-active lx-annotate.service
 ```
 
-That script now runs `deployment_example/acceptance-smoke.sh` by default after the service
-restart. The smoke path verifies:
-
-- Django runtime checks with the production environment
-- encrypted-storage round-trip without plaintext on disk
-- Nginx TLS/static handoff by fetching `/static/.vite/manifest.json`
-
-Set `RUN_POST_DEPLOY_ACCEPTANCE=0` only when you need to separate rollout from
-acceptance debugging.
-
-After acceptance succeeds, remove the staged wheel and any disposable build or
-smoke-test environment. First confirm that the service entrypoint resolves to
-the installed virtual environment or Nix store closure and that no live process
-uses the staging path. Never retain a repository checkout or Git worktree under
-`/tmp` as the source for a later deployment.
-
-6. Put a reverse proxy in front of Daphne. An example Nginx server block lives
-   in `deployment_example/nginx-lx-annotate.conf`.
-
-7. Enable the service:
-
-```bash
-sudo systemctl daemon-reload
-sudo systemctl enable --now lx-annotate.service
-sudo systemctl enable --now lx-annotate-watcher.service
-```
+6. Have the administrator run `sudo systemctl enable lx-annotate.service`.
+   Enable `lx-annotate-watcher.service` with `sudo systemctl enable --now lx-annotate-watcher.service`
+   only if intake is configured. Start workers under their own supervisor.
+   Retain release evidence and follow the [staging cleanup procedure](#deployment-wheel-staging-cleanup)
+   after verifying the installed entrypoints.
 
 ## Current Services
 
@@ -708,16 +686,11 @@ That isolation is operational only. Ingest logic, provenance, and cleanup
 policy still live in the shared core package and should not be reimplemented in
 the watcher unit.
 
-## Auth Caveat
+## Authentication
 
-The current production settings still contain a repo-aware Keycloak shim. On a
-fresh wheel-only host:
-
-- with `ENFORCE_AUTH=0`, auth is disabled if Keycloak integration cannot load
-- with `ENFORCE_AUTH=1`, startup fails hard
-
-Do not treat wheel-only auth as complete until that legacy path dependency is
-removed.
+Keep `ENFORCE_AUTH=1`. Supply the actual Keycloak endpoint, client ID
+and client secret file. Verify the login redirect, callback and access
+controls through the public HTTPS origin before admitting traffic.
 
 ## Nginx Handoff
 
@@ -725,7 +698,7 @@ Daphne should not serve static bundles directly in production. Serve these
 paths at the reverse proxy:
 
 - `/static/` from `/var/lib/lx-annotate/staticfiles/`
-- `/media/` from `/var/lib/lx-annotate/data/`
+- `/media/` only from `/var/lib/lx-annotate/data/public_media/`
 - `/protected_media/` as an internal Nginx location
 
 The example Nginx config covers the proxy and static routing. Application code
@@ -736,9 +709,5 @@ media responses.
 
 - The wheel includes Django templates and built frontend staticfiles.
 - The application still expects an external `.env.systemd` file at runtime.
-- Some settings still assume a repo-like layout under `BASE_DIR` for optional
-  integrations. In particular, the production Keycloak path shim in
-  `lx_annotate/settings/settings_prod.py` remains repo-aware even though the
-  core app now ships as a wheel.
 - `pip --force-reinstall` is run with `PIP_NO_CACHE_DIR=1` to avoid local pip
   cache growth on long-lived hosts.

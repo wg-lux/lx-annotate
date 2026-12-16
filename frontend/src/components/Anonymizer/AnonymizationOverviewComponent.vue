@@ -9,6 +9,7 @@
             type="button"
             class="btn btn-outline-secondary btn-sm"
             data-test="toggle-technical-details"
+            :disabled="panelBusy"
             aria-controls="anonymization-overview-table"
             :aria-pressed="technicalDetails"
             @click="technicalDetails = !technicalDetails"
@@ -19,7 +20,7 @@
             v-if="technicalDetails"
             class="btn btn-outline-warning btn-sm"
             data-test="repair-all-video-states"
-            :disabled="isRefreshing || isRepairingVideoStates"
+            :disabled="isRefreshing || isRepairingVideoStates || panelBusy"
             title="Repariert ableitbare Datenbankzustände, ohne Annotationen zu löschen"
             @click="repairAllVideoStates()"
           >
@@ -39,6 +40,13 @@
         </div>
       </div>
       <div class="card-body">
+        <p
+          v-if="technicalDetails && videoStateRepairMessage"
+          class="alert alert-info"
+          role="status"
+        >
+          {{ videoStateRepairMessage }}
+        </p>
         <BrowserUploadPanel @accepted="refreshOverview" />
         <p
           v-if="patient_store.error"
@@ -177,8 +185,16 @@
           v-if="repairVideoTarget"
           :key="repairVideoTarget.id"
           :video-id="repairVideoTarget.id"
-          @close="repairVideoTarget = null"
-          @repair="repairSelectedVideo"
+          :playback="canCheckPlayback(repairVideoTarget)"
+          :allow-import="canRepairVideoState(repairVideoTarget)"
+          :processing="
+            isRepairingVideoStates ||
+            isUploadJobActive(repairVideoTarget) ||
+            isHlsMaterializationActive(repairVideoTarget)
+          "
+          @busy="panelBusy = $event"
+          @close="repairVideoId = null"
+          @refresh="refreshOverview"
         />
 
         <!-- Files Table -->
@@ -220,6 +236,7 @@
                 :key="getFileKey(file)"
                 :file="file"
                 :patient-context="file_patient_context(file)"
+                :feedback="feedback.get(getFileKey(file))"
                 :processing="isProcessing(file)"
                 :retry-processing="processingFiles.has(getFileKey(file))"
                 :ready-for-validation="file.anonymizationPhase === 'awaiting_validation'"
@@ -228,8 +245,8 @@
                 :technical-details="technicalDetails"
                 @retry-import="retryUploadJob"
                 @cancel-import="cancelImport"
-                @repair-video="repairVideoTarget = $event"
-                @reimport-pdf="reimportPdf"
+                @repair-video="!panelBusy && (repairVideoId = $event.id)"
+                @reimport-pdf="reimportFile"
                 @start-anonymization="startAnonymization"
                 @correct="correctFile"
                 @dismiss-import="dismissImport"
@@ -292,7 +309,7 @@
           <OverviewStorageSummary v-if="technicalDetails" />
           <OverviewTranscodePanel
             v-if="technicalDetails"
-            :repairing="isRepairingVideoStates"
+            :repairing="isRepairingVideoStates || panelBusy"
             :refresh-token="transcodeRefreshToken"
             @repair="repairAllVideoStates"
           />
@@ -303,13 +320,6 @@
           >
             {{ cancellationError }}
           </p>
-          <div
-            v-if="technicalDetails && videoStateRepairMessage"
-            class="alert alert-info"
-            role="status"
-          >
-            {{ videoStateRepairMessage }}
-          </div>
         </div>
       </div>
     </div>
@@ -324,7 +334,12 @@ import HubRecoveryReturnLink from '@/components/Export/HubRecoveryReturnLink.vue
 import { ref, computed, nextTick, onMounted, onUnmounted, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { useAnonymizationValidationDraftStore } from '@/stores/anonymizationValidationDraftStore'
-import { useAnonymizationStore, type FileItem } from '@/stores/anonymizationStore'
+import {
+  canReimport,
+  isUploadJobActive,
+  useAnonymizationStore,
+  type FileItem
+} from '@/stores/anonymizationStore'
 import { useMediaTypeStore, type MediaItem } from '@/stores/mediaTypeStore'
 import { usePollingProtection } from '@/composables/usePollingProtection'
 import { useMediaManagement } from '@/api/mediaManagement'
@@ -340,6 +355,9 @@ import VideoBackfillRepairPanel from './VideoBackfillRepairPanel.vue'
 import OverviewTranscodePanel from './OverviewTranscodePanel.vue'
 import {
   canCancelImport,
+  canRepairVideoState,
+  canCheckPlayback,
+  visibleHlsMaterializations,
   isAnonymizationProcessing,
   getFileDisplayName,
   getFilePatientContext,
@@ -386,7 +404,9 @@ const getFileKey = (file: FileItem): string => {
 const isRefreshing = ref(false)
 const isRepairingVideoStates = ref(false)
 const videoStateRepairMessage = ref('')
-const repairVideoTarget = ref<FileItem | null>(null)
+const repairVideoId = ref<number | null>(null)
+const panelBusy = ref(false)
+const feedback = ref(new Map<string, string>())
 const transcodeRefreshToken = ref(0)
 let bulkTranscodeAttempt: {
   option: TranscodeOption
@@ -412,16 +432,25 @@ const MONITORING_REFRESH_INTERVAL_MS = 15000
 
 // Computed properties
 const overviewFiles = computed(() => anonymizationStore.overview)
+const repairVideoTarget = computed(() =>
+  overviewFiles.value.find(
+    (file) =>
+      file.id === repairVideoId.value && (canRepairVideoState(file) || canCheckPlayback(file))
+  )
+)
 watch(
-  [() => route.query.video, overviewFiles],
-  ([videoId, files]) => {
-    const id = Number(videoId)
-    if (Number.isSafeInteger(id) && id > 0) {
-      repairVideoTarget.value =
-        files.find((file) => file.mediaType === 'video' && file.id === id) ?? null
-    }
+  () => route.query.video,
+  (value) => {
+    const id = Number(value)
+    repairVideoId.value = Number.isSafeInteger(id) && id > 0 ? id : null
   },
   { immediate: true }
+)
+watch(
+  () => repairVideoTarget.value?.id,
+  () => {
+    panelBusy.value = false
+  }
 )
 
 const availableFiles = computed(() =>
@@ -450,7 +479,10 @@ const readTechnicalDetailsPreference = (): boolean => {
 const technicalDetails = ref(readTechnicalDetailsPreference())
 watch(technicalDetails, (enabled) => {
   // A hidden technical filter must never silently drop rows from the clinical view.
-  if (!enabled) physicalStorageStateFilter.value = 'all'
+  if (!enabled) {
+    physicalStorageStateFilter.value = 'all'
+    if (!panelBusy.value) repairVideoId.value = null
+  }
   try {
     window.localStorage.setItem(TECHNICAL_DETAILS_STORAGE_KEY, String(enabled))
   } catch {
@@ -491,6 +523,7 @@ const syncTableScroll = () => {
 
 const refreshOverview = (): Promise<void> => {
   if (!isComponentMounted()) return Promise.resolve()
+  feedback.value.clear()
   if (overviewRefresh) return overviewRefresh
   isRefreshing.value = true
   overviewRefresh = (async () => {
@@ -523,7 +556,12 @@ const repairWithTranscodes = async (option: TranscodeOption) => {
   let rejected = 0
   while (isComponentMounted()) {
     const result = await anonymizationStore.repairAllVideoStates(false, { ...attempt })
-    if (!isComponentMounted() || !result) return
+    if (!isComponentMounted()) return
+    if (!result) {
+      videoStateRepairMessage.value +=
+        ' Sammelauftrag nicht vollständig bestätigt. Erneut aufrufen, um fortzusetzen.'
+      return
+    }
     const submissions = result.transcodes
     if (!submissions) {
       videoStateRepairMessage.value =
@@ -538,6 +576,7 @@ const repairWithTranscodes = async (option: TranscodeOption) => {
     const nextCursor = submissions.nextAfterVideoId
     if (nextCursor === null) {
       bulkTranscodeAttempt = null
+      await refreshOverview()
       return
     }
     if (!Number.isSafeInteger(nextCursor) || nextCursor <= attempt.afterVideoId) {
@@ -550,7 +589,7 @@ const repairWithTranscodes = async (option: TranscodeOption) => {
 }
 
 const repairAllVideoStates = async (option?: TranscodeOption) => {
-  if (isRepairingVideoStates.value) return
+  if (isRepairingVideoStates.value || panelBusy.value) return
   isRepairingVideoStates.value = true
   videoStateRepairMessage.value = ''
   try {
@@ -559,17 +598,24 @@ const repairAllVideoStates = async (option?: TranscodeOption) => {
       return
     }
     const result = await anonymizationStore.repairAllVideoStates(false)
-    if (!isComponentMounted() || !result) {
+    if (!isComponentMounted()) return
+    if (!result) {
+      videoStateRepairMessage.value =
+        'Zustandsprüfung nicht bestätigt. Bitte aktualisieren und die Berechtigung prüfen.'
       return
     }
-    const mustReimport = result.items
-      .filter((item) => item.status === 'reimport_required')
-      .map((item) => `ID ${String(item.videoId)}${item.filename ? ` (${item.filename})` : ''}`)
+    const { repaired, consistent, blocked = 0 } = result.summary
+    const missing = result.items.filter((item) => item.status === 'reimport_required')
+    const ids = missing
+      .slice(0, 5)
+      .map((item) => item.videoId)
+      .join(', ')
     videoStateRepairMessage.value =
-      `${String(result.summary.repaired)} repariert, ${String(result.summary.consistent)} bereits konsistent, ${String(result.summary.blocked ?? 0)} blockiert. ` +
-      (mustReimport.length
-        ? `Neuimport erforderlich: ${mustReimport.join(', ')}. Annotationen wurden nicht gelöscht.`
-        : 'Kein Neuimport erforderlich. Annotationen wurden nicht gelöscht.')
+      `${String(repaired)} repariert, ${String(consistent)} bereits konsistent, ${String(blocked)} blockiert. ` +
+      (missing.length
+        ? `Neuimport prüfen für Video-ID ${ids}${missing.length > 5 ? ' …' : ''}. `
+        : '') +
+      'Keine Medien neu verarbeitet.'
   } finally {
     isRepairingVideoStates.value = false
   }
@@ -580,8 +626,7 @@ const startAnonymization = async (file: FileItem) => {
   if (mediaType === 'unknown' || file.importOnly || file.quarantined) return
 
   if (file.anonymizationStatus === 'failed') {
-    if (mediaType === 'video') await reimportVideo(file)
-    else await reimportPdf(file)
+    await reimportFile(file)
     return
   }
 
@@ -663,48 +708,24 @@ const annotateFile = async (file: FileItem) => {
   })
 }
 
-const repairSelectedVideo = async () => {
-  const file = repairVideoTarget.value
-  if (!file) return
-  repairVideoTarget.value = null
-  await reimportVideo(file)
-}
-
-const reimportVideo = async (file: FileItem) => {
-  const fileId = file.id
-  processingFiles.value.add(getFileKey(file))
+const reimportFile = async (file: FileItem) => {
+  const key = getFileKey(file)
+  if (processingFiles.value.has(key) || !canReimport(file)) return
+  processingFiles.value.add(key)
+  feedback.value.delete(key)
   try {
-    const success = await anonymizationStore.reimportVideo(fileId)
-    if (success) {
-      // Refresh overview to get updated status
-      await refreshOverview()
-
-      runtimeLogger.info('video-state-repair-completed')
-    } else {
-      runtimeLogger.warn('video-state-repair-rejected')
-    }
+    const success =
+      file.mediaType === 'video'
+        ? await anonymizationStore.reimportVideo(file.id)
+        : await anonymizationStore.reimportPdf(file.id)
+    if (success && file.mediaType === 'pdf') await refreshOverview()
+    feedback.value.set(
+      key,
+      success ? 'Neuimport angefordert.' : 'Neuimport nicht bestätigt. Bitte die Quelle prüfen.'
+    )
+    if (success) scheduleMonitoringRefresh()
   } finally {
-    processingFiles.value.delete(getFileKey(file))
-  }
-}
-
-const reimportPdf = async (file: FileItem) => {
-  const fileId = file.id
-  processingFiles.value.add(getFileKey(file))
-  try {
-    // Use the dedicated PDF reimport endpoint from the anonymization store
-    const success = await anonymizationStore.reimportPdf(fileId)
-    if (success) {
-      // Refresh overview to get updated status
-      await refreshOverview()
-      runtimeLogger.info('media-reimport-completed', { fileType: 'pdf' })
-    } else {
-      runtimeLogger.warn('media-reimport-rejected', { fileType: 'pdf' })
-    }
-  } catch (error) {
-    runtimeLogger.error('media-reimport-failed', error, { fileType: 'pdf' })
-  } finally {
-    processingFiles.value.delete(getFileKey(file))
+    processingFiles.value.delete(key)
   }
 }
 
@@ -746,9 +767,14 @@ const retryUploadJob = async (file: FileItem) => {
   }
   processingFiles.value.add(getFileKey(file))
   try {
-    await anonymizationStore.retryUploadJob(
+    feedback.value.delete(getFileKey(file))
+    const success = await anonymizationStore.retryUploadJob(
       file.uploadJob.id,
       Boolean(file.importCheckpoint?.canPrioritize)
+    )
+    feedback.value.set(
+      getFileKey(file),
+      success ? 'Auftrag angenommen.' : 'Auftrag nicht bestätigt. Bitte aktualisieren.'
     )
     scheduleMonitoringRefresh()
   } finally {
@@ -807,6 +833,11 @@ const deleteFile = async (file: FileItem) => {
   }
 }
 
+const isVideoBusy = (file: FileItem) =>
+  file.mediaType === 'video' &&
+  ((panelBusy.value && file.id === repairVideoId.value) ||
+    anonymizationStore.isVideoReimportQueued(file.id))
+
 const isProcessing = (file: FileItem) => {
   const mediaType = file.mediaType
   const locallyProcessing = processingFiles.value.has(getFileKey(file))
@@ -818,23 +849,13 @@ const isProcessing = (file: FileItem) => {
     locallyProcessing ||
     isUploadJobActive(file) ||
     isHlsMaterializationActive(file) ||
-    (mediaType === 'video' && anonymizationStore.isVideoReimportQueued(file.id)) ||
+    isVideoBusy(file) ||
     !pollingProtection.canProcessMedia.value(file.id, mediaType)
   )
 }
 
-const isUploadJobActive = (file: FileItem) => {
-  const status = (file.uploadJob?.status || '').toLowerCase()
-  return (
-    status === 'pending' ||
-    status === 'processing' ||
-    status === 'retrying' ||
-    status === 'cancel_requested'
-  )
-}
-
 const isHlsMaterializationActive = (file: FileItem) =>
-  (file.hlsMaterializations || []).some(
+  visibleHlsMaterializations(file).some(
     (materialization) =>
       materialization.status === 'queued' || materialization.status === 'materializing'
   )

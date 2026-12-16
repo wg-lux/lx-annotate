@@ -411,6 +411,16 @@ The sender must treat the following as idempotent reuse cases:
   `transfer_key`
 - processed media upload is retried after partial network failure
 
+Temporary local conditions are retryable at every stage: an active media lock, a
+lock timeout, or too little free space for the encrypted upload copy. They are
+recorded as `transient_retry` and use the normal retry limit. If such a condition
+blocks receipt verification, the job stays in flight and a later recovery run
+checks it again. Integrity, identity and configuration failures stay terminal.
+
+Recovery processes every stale job even if one raises an unexpected error. It
+emits `hub_export.recovery_job_error` for that job and then fails the recovery
+task so that the error stays visible.
+
 The sender must not create a new logical transfer when:
 
 - the resource hash is unchanged

@@ -134,6 +134,7 @@
             <div
               v-for="segment in row.segments"
               :key="segment.id"
+              v-segment-drag="segment.id"
               class="segment"
               :class="{
                 active: segment.id === activeSegmentId,
@@ -548,7 +549,6 @@ const emit = defineEmits<{
     mode: string,
     final?: boolean
   ): void
-  (e: 'segment-move', segmentId: number, newStart: number, newEnd: number, final?: boolean): void
   (e: 'time-selection', data: { start: number; end: number }): void
 }>()
 
@@ -557,7 +557,6 @@ const timeline = ref<HTMLElement | null>(null)
 const timelineViewport = ref<HTMLElement | null>(null)
 const waveformCanvas = ref<HTMLCanvasElement | null>(null)
 const timeEditorStartInput = ref<HTMLInputElement | null>(null)
-const cleanupFunctions = ref<Array<() => void>>([])
 const timelineWidth = ref<number>(0)
 const zoomLevel = ref<number>(1)
 const isSelecting = ref<boolean>(false)
@@ -577,7 +576,6 @@ let timelineResizeObserver: ResizeObserver | null = null
 let scrollSnapTimer: number | null = null
 let suppressNextSegmentClickTimer: number | null = null
 let isUnmounted = false
-let dragResizeSchedulePending = false
 let snapSchedulePending = false
 let pendingSnapSegmentId: number | null = null
 
@@ -1034,16 +1032,22 @@ const getSegmentWidth = (startTime: number, endTime: number): number => {
 }
 
 // Pointer-based drag/resize
-interface DragResizeOptions {
-  trackPx: () => number
-  duration: () => number
-  onMove: (startS: number, endS: number) => void
-  onResize: (startS: number, endS: number, edge: 'start' | 'end') => void
-  onDone: () => void
+// Keyed segment elements retain their handlers across edits and playback updates.
+const dragCleanup = new WeakMap<HTMLElement, () => void>()
+const vSegmentDrag = {
+  mounted(el: HTMLElement, { value }: { value: number }) {
+    dragCleanup.set(el, useDragResize(el, value))
+  },
+  beforeUnmount(el: HTMLElement) {
+    dragCleanup.get(el)?.()
+    dragCleanup.delete(el)
+  }
 }
 
-function useDragResize(el: HTMLElement, opt: DragResizeOptions) {
+function useDragResize(el: HTMLElement, segmentId: number) {
   let mode: 'drag' | 'start' | 'end' | null = null
+  let initialLeft = ''
+  let initialWidth = ''
   let pxStart = 0
   let startLeft = 0
   let startWidth = 0
@@ -1051,12 +1055,12 @@ function useDragResize(el: HTMLElement, opt: DragResizeOptions) {
   let draftStart = 0
   let draftEnd = 0
 
-  const pxToTime = (px: number) => (px / opt.trackPx()) * opt.duration()
+  const trackPx = () => timeline.value?.offsetWidth ?? 0
 
   function down(ev: PointerEvent) {
     const target = ev.target as HTMLElement
 
-    if (target.closest('.segment-delete-btn')) {
+    if (!props.selectionMode || target.closest('.segment-delete-btn')) {
       return
     }
 
@@ -1072,6 +1076,8 @@ function useDragResize(el: HTMLElement, opt: DragResizeOptions) {
       mode = 'drag'
     }
 
+    initialLeft = el.style.left
+    initialWidth = el.style.width
     pxStart = ev.clientX
     startLeft = el.offsetLeft
     startWidth = el.offsetWidth
@@ -1090,7 +1096,7 @@ function useDragResize(el: HTMLElement, opt: DragResizeOptions) {
     }
 
     if (mode === 'drag') {
-      const left = Math.min(Math.max(0, startLeft + horizontalDelta), opt.trackPx() - startWidth)
+      const left = Math.min(Math.max(0, startLeft + horizontalDelta), trackPx() - startWidth)
       el.style.left = `${String(left)}px`
       draftStart = left
       draftEnd = left + startWidth
@@ -1118,18 +1124,23 @@ function useDragResize(el: HTMLElement, opt: DragResizeOptions) {
     if (!mode) {
       return
     }
-    move(ev)
-    const startPosition = draftStart
-    const endPosition = draftEnd
-
-    if (mode === 'drag') {
-      opt.onMove(pxToTime(startPosition), pxToTime(endPosition))
-    } else {
-      opt.onResize(pxToTime(startPosition), pxToTime(endPosition), mode)
+    if (!props.selectionMode || !trackPx() || ev.clientX === pxStart) {
+      cancel()
+      return
     }
+    move(ev)
+    const action = mode
     mode = null
     el.releasePointerCapture(ev.pointerId)
-    opt.onDone()
+    const width = trackPx()
+    const segment = displayedSegments.value.find((item) => item.id === segmentId)
+    if (!segment || !width || getNumericSegmentId(segmentId) === null) return
+
+    const start = (draftStart / width) * duration.value
+    const end = (draftEnd / width) * duration.value
+    segment.start = segment.startTime = start
+    segment.end = segment.endTime = end
+    emit('segment-resize', segmentId, start, end, action, true)
     if (suppressNextSegmentClickTimer !== null) {
       window.clearTimeout(suppressNextSegmentClickTimer)
     }
@@ -1139,95 +1150,25 @@ function useDragResize(el: HTMLElement, opt: DragResizeOptions) {
     }, 0)
   }
 
+  function cancel() {
+    if (!mode) return
+    mode = null
+    el.style.left = initialLeft
+    el.style.width = initialWidth
+    suppressNextSegmentClick.value = false
+  }
+
   el.addEventListener('pointerdown', down)
   el.addEventListener('pointermove', move)
   el.addEventListener('pointerup', up)
-  el.addEventListener('pointercancel', up)
+  el.addEventListener('pointercancel', cancel)
 
   return () => {
     el.removeEventListener('pointerdown', down)
     el.removeEventListener('pointermove', move)
     el.removeEventListener('pointerup', up)
-    el.removeEventListener('pointercancel', up)
+    el.removeEventListener('pointercancel', cancel)
   }
-}
-
-const initializeDragResize = () => {
-  if (isUnmounted) {
-    return
-  }
-  cleanupFunctions.value.forEach((cleanup) => {
-    cleanup()
-  })
-  cleanupFunctions.value = []
-
-  if (!timeline.value) {
-    return
-  }
-
-  const timelineElement = timeline.value
-  segmentRows.value.forEach((row) => {
-    row.segments.forEach((segment) => {
-      const segmentElement = timelineElement.querySelector<HTMLElement>(
-        `[data-id="${String(segment.id)}"]`
-      )
-        if (!segmentElement) {
-          return
-        }
-
-        const cleanup = useDragResize(segmentElement, {
-          trackPx: () => timelineElement.offsetWidth,
-          duration: () => duration.value,
-          onMove: (startS: number, endS: number) => {
-            const localSegment = displayedSegments.value.find((s) => s.id === segment.id)
-            if (localSegment) {
-              localSegment.start = startS
-              localSegment.end = endS
-              localSegment.startTime = startS
-              localSegment.endTime = endS
-            }
-            emit('segment-move', segment.id, startS, endS)
-          },
-          onResize: (startS: number, endS: number, edge: 'start' | 'end') => {
-            const localSegment = displayedSegments.value.find((s) => s.id === segment.id)
-            if (localSegment) {
-              localSegment.start = startS
-              localSegment.end = endS
-              localSegment.startTime = startS
-              localSegment.endTime = endS
-            }
-            emit('segment-resize', segment.id, startS, endS, edge)
-          },
-          onDone: () => {
-            const localSegment = displayedSegments.value.find((s) => s.id === segment.id)
-            if (!localSegment) {
-              return
-            }
-
-            const numericId = getNumericSegmentId(segment.id)
-            if (numericId === null) {
-              return
-            }
-
-            emit('segment-resize', numericId, localSegment.start, localSegment.end, 'end', true)
-          }
-        })
-      cleanupFunctions.value.push(cleanup)
-    })
-  })
-}
-
-const scheduleDragResizeInitialization = (): void => {
-  if (isUnmounted || dragResizeSchedulePending) {
-    return
-  }
-  dragResizeSchedulePending = true
-  void nextTick(() => {
-    dragResizeSchedulePending = false
-    if (!isUnmounted) {
-      initializeDragResize()
-    }
-  })
 }
 
 // Zoom
@@ -1965,13 +1906,6 @@ watch(
 )
 
 watch(
-  segmentRows,
-  () => {
-    scheduleDragResizeInitialization()
-  }
-)
-
-watch(
   () => props.activeSegmentId,
   (segmentId) => {
     if (segmentId == null) {
@@ -2012,7 +1946,6 @@ onMounted(() => {
       return
     }
     initializeTimelineMetrics()
-    scheduleDragResizeInitialization()
   })
 
   if (props.showWaveform) {
@@ -2026,7 +1959,6 @@ onMounted(() => {
 
 onUnmounted(() => {
   isUnmounted = true
-  dragResizeSchedulePending = false
   snapSchedulePending = false
   pendingSnapSegmentId = null
   document.removeEventListener('click', handleClickOutside)
@@ -2043,10 +1975,6 @@ onUnmounted(() => {
     window.clearTimeout(suppressNextSegmentClickTimer)
     suppressNextSegmentClickTimer = null
   }
-  cleanupFunctions.value.forEach((cleanup) => {
-    cleanup()
-  })
-  cleanupFunctions.value = []
   document.removeEventListener('mousemove', onSelectionMouseMove)
   document.removeEventListener('mouseup', onSelectionMouseUp)
 })

@@ -638,17 +638,16 @@ describe('AnonymizationValidationComponent', () => {
     wrapper.unmount()
   })
 
-  it('keeps the report in review when the processed transfer artifact is unavailable', async () => {
-    hoisted.axiosPost.mockRejectedValue({
-      response: { data: { errorCode: 'processed_report_artifact_unavailable' } }
-    })
+  it.each([
+    ['processed_report_artifact_unavailable', 'Die anonymisierte PDF fehlt oder ist nicht lesbar bzw. inkonsistent. Bitte in der PDF-Korrektur speichern und prüfen, danach erneut bestätigen. Es wurde kein Bericht freigegeben.'],
+    ['identity_review_required', 'Die Patientenidentität konnte nicht eindeutig zugeordnet werden. Die Freigabe wurde nicht gespeichert. Bitte lassen Sie die Zuordnung durch die Administration prüfen.']
+  ])('keeps the report in review for %s', async (errorCode, text) => {
+    hoisted.axiosPost.mockRejectedValue({ response: { data: { errorCode } } })
     const wrapper = mountComponent()
     await flushPromises()
     await wrapper.find('button.btn.btn-success').trigger('click')
     await flushPromises()
-    expect(requireToastStore().error).toHaveBeenCalledWith({
-      text: 'Die anonymisierte PDF fehlt oder ist nicht lesbar bzw. inkonsistent. Bitte in der PDF-Korrektur speichern und prüfen, danach erneut bestätigen. Es wurde kein Bericht freigegeben.'
-    })
+    expect(requireToastStore().error).toHaveBeenCalledWith({ text })
     expect(requireToastStore().success).not.toHaveBeenCalled()
     expect(hoisted.routerPush).not.toHaveBeenCalled()
     wrapper.unmount()

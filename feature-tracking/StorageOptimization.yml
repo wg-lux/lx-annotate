@@ -4,7 +4,8 @@ name: LX-Annotate Runtime Storage Optimization
 description: Recover and sustainably protect capacity below /var/lib/lx-annotate through conservative
   cleanup, policy-controlled transfer of eligible anonymized artifacts, eager playback-ready HLS, and
   bounded fallback regeneration while preserving clinical data, cryptographic boundaries, service availability,
-  and cross-repository type compatibility.
+  and cross-repository type compatibility. Admin-password import, rotation, export and validation follow
+  luxnix, docs, vault setup guide.
 owners:
 - lx-annotate maintainers
 - endoreg-db maintainers
@@ -25,9 +26,6 @@ source_documents:
 - path: docs/guides/hub-storage-load-balancing.md
   disposition: reference
   note: Existing typed placement, envelope transfer, lease, reconciliation, and cleanup contracts.
-- path: /home/admin/luxnix/docs/vault-setup.md
-  disposition: reference
-  note: Canonical admin-password import, rotation, export, and validation workflow.
 definition_of_done:
 - id: storage_monitor
   category: functionality

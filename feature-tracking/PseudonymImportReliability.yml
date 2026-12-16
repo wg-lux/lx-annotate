@@ -2,16 +2,14 @@ schema_version: '1.0'
 id: pseudonym_import_reliability
 name: Pseudonym Import Reliability
 description: Reject unsafe patient resolution during import and make pseudonym regression failures visible.
+  The backend owns patient identity resolution and report import behavior (endoreg-db, root, agent guide).
 owners:
 - lx-annotate and endoreg-db maintainers
 production_critical: true
 tracking:
   state: active
   history: []
-source_documents:
-- path: /home/admin/endoreg-db/AGENTS.md
-  disposition: reference
-  note: Backend owns patient identity resolution and report import behavior.
+source_documents: []
 definition_of_done:
 - id: identity_contract
   category: requirements

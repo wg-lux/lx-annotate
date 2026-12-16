@@ -21,8 +21,13 @@ owners:
 - lx-annotate maintainers
 production_critical: false
 tracking:
-  state: active
-  history: []
+  state: done
+  history:
+  - action: done
+    changed_by: claude-backlog-20261216
+    changed_at: '2026-12-16T13:48:29.350177Z'
+    note: 'Rechecked 2026-12-16: tests/api/test_ai_dataset_splits.py and the split builder/API frontend
+      tests pass. Not a deployment approval; production databases need the recorded migrations.'
 source_documents: []
 definition_of_done:
 - id: split_integrity

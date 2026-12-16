@@ -42,7 +42,7 @@ repos:
 
       - id: pytest
         name: pytest suite
-        entry: pytest tests
+        entry: pytest -n 0 tests
         language: system
         pass_filenames: false
 
@@ -54,13 +54,13 @@ repos:
 
       - id: frontend-vitest
         name: frontend vitest
-        entry: npm --prefix frontend run test:unit -- --run
+        entry: npm --prefix frontend run test:unit -- --run --no-file-parallelism
         language: system
         pass_filenames: false
 
       - id: api-contracts
         name: frontend/backend API contract test
-        entry: pytest tests/contracts/test_frontend_backend_api_contract.py -q
+        entry: pytest -n 0 tests/contracts/test_frontend_backend_api_contract.py -q
         language: system
         pass_filenames: false
 

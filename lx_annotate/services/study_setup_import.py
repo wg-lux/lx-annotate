@@ -112,7 +112,7 @@ def import_study_setup(
                     "Study definition identity/version already contains different content"
                 )
             receipt = existing.validated_receipt()
-            resolved = {
+            resolved: dict[str, int | None] = {
                 key: current_dataset_id(pk) for key, pk in receipt.datasets.items()
             }
             for identifier in resolved.values():
@@ -159,17 +159,17 @@ def import_study_setup(
             else None
         )
         cohort_ids: dict[str, int] = {}
-        for item in definition.cohorts:
+        for cohort_definition in definition.cohorts:
             cohort = StudyCohort.objects.create(
                 created_by=actor,
                 study=study,
-                name=item.name,
-                hypothesis=item.hypothesis,
-                filters=item.filters.model_dump(mode="json"),
-                study_metadata=item.study_metadata.model_dump(mode="json"),
+                name=cohort_definition.name,
+                hypothesis=cohort_definition.hypothesis,
+                filters=cohort_definition.filters.model_dump(mode="json"),
+                study_metadata=cohort_definition.study_metadata.model_dump(mode="json"),
             )
             cohort.datasets.set(
-                [datasets[reference] for reference in item.dataset_refs]
+                [datasets[reference] for reference in cohort_definition.dataset_refs]
             )
             # A cohort download represents this cohort, while the receipt retains
             # the complete original multi-cohort document and identity mapping.
@@ -178,7 +178,7 @@ def import_study_setup(
                 document.finding_tags = finding_tags
             cohort.definition_snapshot = document.model_dump(mode="json")
             cohort.save(update_fields=["definition_snapshot"])
-            cohort_ids[item.definition_id] = int(cohort.pk)
+            cohort_ids[cohort_definition.definition_id] = int(cohort.pk)
         receipt = StudySetupImportReceipt(
             definition=definition,
             datasets={key: int(row.pk) for key, row in datasets.items()},

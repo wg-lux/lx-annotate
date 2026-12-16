@@ -1,3 +1,4 @@
+import { canReimport, canUseImportAction } from '@/stores/anonymizationStore'
 import type { Patient } from '@/types/patient'
 import { media_file_name, patient_display_name } from '@/utils/patientIdentity'
 import type {
@@ -111,7 +112,8 @@ export interface ClinicalStatus {
 
 const ESCALATE_HINT = 'Bitte die Technik informieren.'
 
-const clinicalPhaseStatus = (phase: AnonymizationPhase): ClinicalStatus => {
+const clinicalPhaseStatus = (file: FileItem): ClinicalStatus => {
+  const phase = file.anonymizationPhase
   switch (phase) {
     case 'not_started':
       return { label: 'Bereit zum Start', tone: 'action', hint: 'Mit „Starten“ beginnen.' }
@@ -129,7 +131,7 @@ const clinicalPhaseStatus = (phase: AnonymizationPhase): ClinicalStatus => {
       return {
         label: 'Verarbeitung fehlgeschlagen',
         tone: 'problem',
-        hint: `Erneut versuchen. ${ESCALATE_HINT}`
+        hint: canRetryFile(file) ? '„Erneut versuchen“ wählen.' : ESCALATE_HINT
       }
     default: {
       const unhandled: never = phase
@@ -161,7 +163,7 @@ export const getClinicalStatus = (file: FileItem): ClinicalStatus => {
       hint: 'Import wurde abgebrochen.'
     }
   }
-  return clinicalPhaseStatus(file.anonymizationPhase)
+  return clinicalPhaseStatus(file)
 }
 
 const clinicalToneBadgeClasses: Record<ClinicalStatusTone, string> = {
@@ -469,13 +471,6 @@ const needsReimport = (file: FileItem) => {
   return false
 }
 
-const canUseImportAction = (file: FileItem, action: 'safe_reimport' | 'delete') => {
-  if (!file.uploadJob) {
-    return true
-  }
-  return file.uploadJob.allowedActions.includes(action)
-}
-
 export type OverviewActionIntent =
   | 'cancel-import'
   | 'retry-import'
@@ -506,6 +501,8 @@ interface OverviewAction {
   disabled?: boolean
 }
 
+const canRetryFile = (file: FileItem) => file.anonymizationStatus === 'failed' && canReimport(file)
+
 const showRetryImport = (file: FileItem) =>
   Boolean(
     file.uploadJob &&
@@ -514,20 +511,24 @@ const showRetryImport = (file: FileItem) =>
       (file.importOnly && (file.uploadJob.retryable || canUseImportAction(file, 'safe_reimport'))))
   )
 
-const showRepairVideo = (file: FileItem) =>
-  !file.importCheckpoint?.canResume &&
-  !file.importOnly &&
+export const canCheckPlayback = (file: FileItem) =>
   file.mediaType === 'video' &&
-  canUseImportAction(file, 'safe_reimport') &&
-  (needsReimport(file) ||
-    ['validated', 'done_processing_anonymization'].includes(file.anonymizationStatus))
+  !file.importOnly &&
+  !file.quarantined &&
+  !file.importCheckpoint &&
+  ['validated', 'done_processing_anonymization'].includes(file.anonymizationStatus)
+
+export const canRepairVideoState = (file: FileItem) =>
+  file.mediaType === 'video' && canReimport(file)
 
 const showReimportPdf = (file: FileItem) =>
-  !file.importCheckpoint?.canResume &&
-  !file.importOnly &&
   file.mediaType === 'pdf' &&
+  file.anonymizationStatus !== 'failed' &&
   needsReimport(file) &&
-  canUseImportAction(file, 'safe_reimport')
+  canReimport(file)
+
+const showStart = (file: FileItem) =>
+  !file.importOnly && !file.importCheckpoint && file.anonymizationStatus === 'not_started'
 
 const showCorrection = (file: FileItem) =>
   (file.mediaType === 'video' || file.mediaType === 'pdf') &&
@@ -565,10 +566,10 @@ export const getOverviewActions = (file: FileItem): OverviewAction[] => {
     },
     {
       intent: 'repair-video',
-      visible: showRepairVideo(file),
-      label: 'Zustand reparieren',
+      visible: canCheckPlayback(file) || (canRepairVideoState(file) && needsReimport(file)),
+      label: canRepairVideoState(file) ? 'Zustand reparieren' : 'Wiedergabe prüfen',
       buttonClass: 'btn btn-outline-info',
-      title: 'Zustand prüfen oder für eine erneute Verarbeitung zurücksetzen',
+      title: 'Verfügbare Reparaturen für dieses Video anzeigen',
       icon: 'ni ni-bold-right'
     },
     {
@@ -581,14 +582,14 @@ export const getOverviewActions = (file: FileItem): OverviewAction[] => {
     },
     {
       intent: 'start-anonymization',
-      visible: !file.importOnly && file.anonymizationStatus === 'not_started',
+      visible: showStart(file),
       label: 'Starten',
       buttonClass: 'btn btn-outline-primary',
       icon: 'ni ni-button-play'
     },
     {
       intent: 'start-anonymization',
-      visible: !file.importOnly && file.anonymizationStatus === 'failed',
+      visible: canRetryFile(file),
       label: 'Erneut versuchen',
       buttonClass: 'btn btn-outline-warning',
       icon: 'ni ni-bold-right'

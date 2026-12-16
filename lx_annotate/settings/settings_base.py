@@ -14,11 +14,17 @@ from typing import Any, cast
 from django.db import models
 from endoreg_db.config.env import (
     celery_audit_ledger_integrity_beat_enabled,
+    celery_requires_secure_transport,
+    celery_runtime_config_strict,
+    env_bool,
     get_celery_audit_ledger_integrity_interval_seconds,
+    get_ffmpeg_transcode_quality_mode,
     get_ffmpeg_transcode_timeout_seconds,
     get_hub_transfer_recipient_private_key_files,
     get_hub_transfer_require_root_owned_private_keys,
+    get_model_training_job_mode,
     get_model_training_staging_root,
+    watcher_celery_inline_fallback_enabled,
 )
 from endoreg_db.config.identity_hashing import load_identity_salt
 from endoreg_db.utils.paths import get_runtime_paths
@@ -216,6 +222,8 @@ if _deployment_role_raw:
     ENDOREG_DEPLOYMENT_ROLE = _deployment_role_raw
 else:
     ENDOREG_DEPLOYMENT_ROLE = "standalone"
+# When required, media uploads are accepted only through the hub intake gateway.
+ENDOREG_HUB_GATEWAY_REQUIRED = env_bool("ENDOREG_HUB_GATEWAY_REQUIRED", False)
 ENDOREG_ENABLE_INCOMING_HUB_TRANSFERS = os.getenv(
     "ENDOREG_ENABLE_INCOMING_HUB_TRANSFERS",
     "0",
@@ -312,6 +320,15 @@ LX_ANNOTATE_HUB_EXPORT_LOCAL_CLEANUP_POLICY = str(
     or "eligible_after_verified_apply",
 ).strip()
 CELERY_BROKER_URL = config.celery_broker_url.strip()
+# endoreg_db system checks read these gates from Django settings only. Both
+# default to enabled for central hubs and to disabled for other roles.
+CELERY_RUNTIME_CONFIG_STRICT = celery_runtime_config_strict(
+    deployment_role=ENDOREG_DEPLOYMENT_ROLE,
+)
+CELERY_REQUIRE_SECURE_TRANSPORT = celery_requires_secure_transport(
+    deployment_role=ENDOREG_DEPLOYMENT_ROLE,
+)
+WATCHER_CELERY_INLINE_FALLBACK_ENABLED = watcher_celery_inline_fallback_enabled()
 CELERY_RESULT_BACKEND = None
 CELERY_TASK_IGNORE_RESULT = True
 _CELERY_MINIMUM_VISIBILITY_TIMEOUT_SECONDS = max(
@@ -858,6 +875,12 @@ MIDDLEWARE = [
 ROOT_URLCONF = "lx_annotate.urls"
 WSGI_APPLICATION = "lx_annotate.wsgi.application"
 
+FFMPEG_TRANSCODE_QUALITY_MODE = get_ffmpeg_transcode_quality_mode()
+REPORT_IMPORT_REQUIRE_NATIVE_SNAPSHOT = env_bool(
+    "REPORT_IMPORT_REQUIRE_NATIVE_SNAPSHOT",
+    False,
+)
+MODEL_TRAINING_JOB_MODE = get_model_training_job_mode()
 MODEL_TRAINING_STAGING_ROOT = get_model_training_staging_root()
 # Enable loss detection only when maintenance workers can read every trainer's outputs.
 MODEL_TRAINING_SHARED_ARTIFACTS = {"0": False, "1": True}[

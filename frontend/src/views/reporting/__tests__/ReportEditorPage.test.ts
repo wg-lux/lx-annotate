@@ -111,7 +111,8 @@ vi.mock('@/api/knowledgeBaseGraphApi', () => ({
   fetchExaminationReportingContext: hoisted.knowledgeBaseGraphApi.fetchExaminationReportingContext
 }))
 
-vi.mock('@/stores/reportingFlowStore', () => ({
+vi.mock('@/stores/reportingFlowStore', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/stores/reportingFlowStore')>()),
   useReportingFlowStore: () => hoisted.flowRef.current
 }))
 
@@ -357,6 +358,29 @@ function mountPage() {
         ReportArtifactsPanel: true
       }
     }
+  })
+}
+
+const historyRow = {
+  id: 88,
+  patientExaminationId: 42,
+  status: 'draft',
+  version: 2,
+  templateName: 'star_upper_gi_main',
+  knowledgeBaseModule: 'report_template_examples',
+  knowledgeBaseVersion: '1.0.0',
+  templateVersion: '1',
+  templateHash: 'hash-1'
+}
+
+function serveHistory(row: object, detail?: object) {
+  const defaultGet = hoisted.axiosApi.get.getMockImplementation()
+  hoisted.axiosApi.get.mockImplementation((url: string, ...args: unknown[]) => {
+    if (url === 'patient-examination-reports/?patient_examination_id=42') {
+      return Promise.resolve({ data: Array.isArray(row) ? row : [row] })
+    }
+    if (url === 'patient-examination-reports/88') return Promise.resolve({ data: detail })
+    return defaultGet?.(url, ...args) as unknown
   })
 }
 
@@ -1227,16 +1251,16 @@ describe('ReportEditorPage draft-driven workflow', () => {
     }
   )
 
-  it('accepts a final-save acknowledgement for the current examination', async () => {
+  it('keeps final-save feedback and artifacts scoped to the current examination', async () => {
     const wrapper = mountPage()
     await flushPromises()
     hoisted.axiosApi.post.mockResolvedValueOnce({
       data: {
         report: { id: 99, patientExaminationId: 42, status: 'final', version: 1 },
         created: true,
-        warnings: [],
+        warnings: ['Warnung zu Bericht 99'],
         historyContext: null,
-        persistedArtifacts: null
+        persistedArtifacts: { pdfId: 123 }
       }
     })
     const button = requireDefined(
@@ -1252,6 +1276,16 @@ describe('ReportEditorPage draft-driven workflow', () => {
     expect(completion.text()).toContain('Die Dokumentation wurde erfolgreich abgeschlossen')
     expect(completion.text()).toContain('final gespeichert (Version 1).')
     expect(completion.get('a').attributes('to')).toBe('/reporting/42/finalized')
+    expect(wrapper.text()).toContain('Warnung zu Bericht 99')
+    const panel = wrapper.getComponent({ name: 'ReportArtifactsPanel' })
+    expect(panel.props('artifacts')).toMatchObject({ pdfId: 123 })
+
+    hoisted.flowRef.current.patientExaminationId = 43
+    await flushPromises()
+    expect(wrapper.find('[data-testid="documentation-created"]').exists()).toBe(false)
+    expect(wrapper.text()).not.toContain('Warnung zu Bericht 99')
+    expect(panel.props('artifacts')).toBeNull()
+    expect(button.attributes('disabled')).toBeDefined()
   })
 
   it('does not announce documentation completion when final saving fails', async () => {
@@ -1430,14 +1464,7 @@ describe('ReportEditorPage draft-driven workflow', () => {
   ])('rejects malformed historical report identity without activating it: %j', async (invalid) => {
     const wrapper = mountPage()
     await flushPromises()
-    hoisted.axiosApi.get.mockImplementation((url: string) =>
-      Promise.resolve({
-        data:
-          url === 'patient-examination-reports/?patient_examination_id=42'
-            ? [{ id: 88, version: 1, status: 'draft', ...invalid }]
-            : []
-      })
-    )
+    serveHistory({ ...historyRow, ...invalid })
     const button = requireDefined(
       wrapper.findAll('button').find((entry) => entry.text().includes('Letzten Bericht laden')),
       'the report-refresh button'
@@ -1448,25 +1475,97 @@ describe('ReportEditorPage draft-driven workflow', () => {
     expect(wrapper.text()).toContain('Die Berichtsliste enthält einen ungültigen Eintrag.')
   })
 
+  it.each(['Manuell korrigiert', ''])('preserves restored manual text %j on initial load', async (text) => {
+    const flow = hoisted.flowRef.current
+    flow.setRenderedReportText(text, 'manual')
+    serveHistory({ ...historyRow, renderedText: 'Ältere Fassung' })
+    const wrapper = mountPage()
+    await flushPromises()
+    expect(flow.renderedReportText).toBe(text)
+    expect(flow.activeReportId).toBe(88)
+    expect(wrapper.text()).toContain('Der aktuelle Berichtstext wurde beibehalten.')
+  })
+
+  it.each([undefined, 43, '42'])('rejects history scoped to examination %j', async (patientExaminationId) => {
+    serveHistory({ ...historyRow, patientExaminationId, renderedText: 'Fremder Text' })
+    const wrapper = mountPage()
+    await flushPromises()
+    expect(hoisted.flowRef.current.activeReportId).toBeNull()
+    expect(hoisted.flowRef.current.renderedReportText).toBe('')
+    expect(wrapper.find('[data-testid="historical-report-read-only"]').exists()).toBe(false)
+    expect(wrapper.text()).toContain('ungültigen Eintrag')
+  })
+
+  it.each([
+    { id: 89 }, { patientExaminationId: 43 }, { version: 3 }, { status: 'final' },
+    { templateName: 'other' }, { templateHash: 'other' }, { renderedText: undefined }
+  ])('rejects mismatched report details %j before activating any content', async (change) => {
+    serveHistory(historyRow, { ...historyRow, renderedText: 'Falsche Fassung', ...change })
+    const wrapper = mountPage()
+    await flushPromises()
+    expect(hoisted.flowRef.current.activeReportId).toBeNull()
+    expect(hoisted.flowRef.current.renderedReportText).toBe('')
+    expect(wrapper.find('.alert-danger').exists()).toBe(true)
+  })
+
+  it('saves against the restored report and version even when another report is newer', async () => {
+    const flow = hoisted.flowRef.current
+    flow.activeReportId = 88
+    flow.setRenderedReportText('Korrektur', 'manual')
+    serveHistory([
+      { ...historyRow, id: 89, version: 5, renderedText: 'Anderer Bericht' },
+      { ...historyRow, renderedText: 'Vorversion' }
+    ])
+    const wrapper = mountPage()
+    await flushPromises()
+    expect(flow.activeReportId).toBe(88)
+    hoisted.axiosApi.post.mockResolvedValueOnce({
+      data: {
+        report: { ...historyRow, version: 3 },
+        created: false,
+        warnings: [],
+        historyContext: null,
+        persistedArtifacts: null
+      }
+    })
+    expect(await savedReportText(wrapper)).toBe('Korrektur')
+    expect(hoisted.axiosApi.post.mock.calls[0][1]).toMatchObject({ reportId: 88, expectedVersion: 2 })
+  })
+
+  it.each([
+    { rows: [] },
+    { rows: [{ ...historyRow, id: 89, renderedText: 'Anderer Bericht' }] },
+    { rows: [{ ...historyRow, patientExaminationId: 43, renderedText: 'Fremder Text' }] }
+  ])('blocks saving a restored report without its verified version (%#)', async ({ rows }) => {
+    hoisted.flowRef.current.activeReportId = 88
+    serveHistory(rows)
+    const wrapper = mountPage()
+    await flushPromises()
+    const save = requireDefined(
+      wrapper.findAll('button').find((entry) => entry.text().includes('Final speichern')),
+      'the final-save button'
+    )
+    expect(save.attributes('disabled')).toBeDefined()
+    expect(hoisted.flowRef.current.activeReportId).toBe(88)
+  })
+
+  it('keeps a report without a template name read-only', async () => {
+    serveHistory({ ...historyRow, templateName: '', renderedText: 'Ohne Vorlage' })
+    const wrapper = mountPage()
+    await flushPromises()
+    expect(hoisted.flowRef.current.activeReportId).toBeNull()
+    expect(hoisted.flowRef.current.renderedReportText).toBe('')
+    expect(wrapper.find('[data-testid="historical-report-read-only"]').exists()).toBe(true)
+  })
+
   it('does not activate a historical report when its template is unavailable', async () => {
     const wrapper = mountPage()
     await flushPromises()
-    hoisted.templateControls.selectTemplateByName.mockResolvedValueOnce(null)
-    hoisted.axiosApi.get.mockImplementation((url: string) => {
-      if (url === 'patient-examination-reports/?patient_examination_id=42') {
-        return Promise.resolve({
-          data: [
-            {
-              id: 99,
-              status: 'draft',
-              version: 3,
-              templateName: 'withdrawn_template',
-              renderedText: 'Historischer Berichtstext'
-            }
-          ]
-        })
-      }
-      return Promise.resolve({ data: [] })
+    serveHistory({
+      ...historyRow,
+      version: 3,
+      templateName: 'withdrawn_template',
+      renderedText: 'Historischer Berichtstext'
     })
 
     const refreshButton = requireDefined(
@@ -1494,27 +1593,10 @@ describe('ReportEditorPage draft-driven workflow', () => {
   it('preserves the AI draft until a matching historical report is explicitly loaded', async () => {
     const flow = hoisted.flowRef.current
     flow.setRenderedReportText('Entwurf', 'manual', 'clinical')
-    const defaultGet = hoisted.axiosApi.get.getMockImplementation()
-    hoisted.axiosApi.get.mockImplementation((url: string, ...args: unknown[]) => {
-      if (url === 'patient-examination-reports/?patient_examination_id=42') {
-        return Promise.resolve({
-          data: [
-            {
-              id: 88,
-              status: 'draft',
-              version: 2,
-              templateName: 'star_upper_gi_main',
-              knowledgeBaseModule: 'report_template_examples',
-              knowledgeBaseVersion: '1.0.0',
-              templateVersion: '1',
-              templateHash: 'hash-1',
-              dtypesRecord: { patientInterventions: ['sample'] },
-              renderedText: 'Kompatibler historischer Berichtstext'
-            }
-          ]
-        })
-      }
-      return defaultGet?.(url, ...args) as unknown
+    serveHistory({
+      ...historyRow,
+      dtypesRecord: { patientInterventions: ['sample'] },
+      renderedText: 'Kompatibler historischer Berichtstext'
     })
     const wrapper = mountPage()
     await flushPromises()
@@ -1542,28 +1624,7 @@ describe('ReportEditorPage draft-driven workflow', () => {
   it('loads historical report text from the report detail when the list omits it', async () => {
     const wrapper = mountPage()
     await flushPromises()
-    hoisted.axiosApi.get.mockImplementation((url: string) => {
-      if (url === 'patient-examination-reports/?patient_examination_id=42') {
-        return Promise.resolve({
-          data: [
-            {
-              id: 88,
-              status: 'draft',
-              version: 2,
-              templateName: 'star_upper_gi_main',
-              knowledgeBaseModule: 'report_template_examples',
-              knowledgeBaseVersion: '1.0.0',
-              templateVersion: '1',
-              templateHash: 'hash-1'
-            }
-          ]
-        })
-      }
-      if (url === 'patient-examination-reports/88') {
-        return Promise.resolve({ data: { renderedText: 'Berichtstext aus dem Detail.' } })
-      }
-      return Promise.resolve({ data: [] })
-    })
+    serveHistory(historyRow, { ...historyRow, renderedText: 'Berichtstext aus dem Detail.' })
 
     const refreshButton = requireDefined(
       wrapper.findAll('button').find((button) => button.text().includes('Letzten Bericht laden')),
@@ -1581,25 +1642,11 @@ describe('ReportEditorPage draft-driven workflow', () => {
   it('does not activate same-name historical text from a different template revision', async () => {
     const wrapper = mountPage()
     await flushPromises()
-    hoisted.axiosApi.get.mockImplementation((url: string) => {
-      if (url === 'patient-examination-reports/?patient_examination_id=42') {
-        return Promise.resolve({
-          data: [
-            {
-              id: 99,
-              status: 'draft',
-              version: 3,
-              templateName: 'star_upper_gi_main',
-              knowledgeBaseModule: 'report_template_examples',
-              knowledgeBaseVersion: '1.0.0',
-              templateVersion: '1',
-              templateHash: 'different-hash',
-              renderedText: 'Text aus einer anderen Vorlagenrevision'
-            }
-          ]
-        })
-      }
-      return Promise.resolve({ data: [] })
+    serveHistory({
+      ...historyRow,
+      version: 3,
+      templateHash: 'different-hash',
+      renderedText: 'Text aus einer anderen Vorlagenrevision'
     })
 
     const refreshButton = requireDefined(

@@ -176,7 +176,7 @@ def references() -> tuple[dict[Path, list[str]], dict[Path, list[str]]]:
             if not isinstance(model_field, models.FileField):
                 continue
             for pk, name in (
-                model.objects.exclude(**{model_field.name: ""})
+                model._default_manager.exclude(**{model_field.name: ""})
                 .values_list("pk", model_field.name)
                 .iterator()
             ):

@@ -1,9 +1,9 @@
 schema_version: '1.0'
 id: encrypted_model_weights_inference
 name: Encrypted Model Weights Inference
-description: Ensure AI inference loads application-encrypted model weights through the authenticated
-  storage boundary without exposing persistent plaintext, while preserving actionable failure diagnostics
-  and production-safe cleanup behavior.
+description: Ensure AI inference loads application-encrypted model weights through the authenticated storage
+  boundary without exposing persistent plaintext, while preserving actionable failure diagnostics and
+  production-safe cleanup behavior.
 owners:
 - endoreg-db maintainers
 - lx-annotate maintainers
@@ -42,13 +42,14 @@ definition_of_done:
     timeout_seconds: 600
   assessment:
     status: not_assessed
+    evidence: []
 - id: storage_aware_model_loading
   category: functionality
   title: Inference loads weights through authenticated scoped decryption
   acceptance:
   - The prediction pipeline opens ModelMeta.weights through the configured storage backend and uses the
-    existing scoped plaintext materialization abstraction rather than passing model_meta.weights.path to
-    Safetensors, PyTorch, Lightning, or another model loader.
+    existing scoped plaintext materialization abstraction rather than passing model_meta.weights.path
+    to Safetensors, PyTorch, Lightning, or another model loader.
   - The plaintext path remains valid for the complete model-loading operation, including GPU-to-CPU retry,
     and is released only after the loader no longer needs the file.
   - Safetensors, PyTorch checkpoint, stub-weight, output-class inference, and label-mapping behavior operate
@@ -60,7 +61,15 @@ definition_of_done:
       entry point on CPU and, where available, GPU with CPU fallback.
     timeout_seconds: 1200
   assessment:
-    status: not_assessed
+    status: in_progress
+    evidence:
+    - kind: code
+      reference: /home/admin/endoreg-db/endoreg_db/services/video_files/_ai.py _predict_video_pipeline
+    note: Inference code uses _materialized_prediction_weights for the whole load, CPU fallback and prediction.
+      New endoreg-db tests run against real LXENC01 ciphertext. A full model load from encrypted weights
+      was not run.
+    assessed_by: claude-backlog-20261216
+    assessed_at: '2026-12-16T13:43:29.368138Z'
 - id: plaintext_lifecycle_security
   category: security
   title: Temporary plaintext is bounded, protected, and reliably removed
@@ -78,7 +87,14 @@ definition_of_done:
       malformed-header, loader-error, and cancellation cases while checking structured non-secret logs.
     timeout_seconds: 1200
   assessment:
-    status: not_assessed
+    status: in_progress
+    evidence:
+    - kind: test
+      reference: '/home/admin/endoreg-db/tests/utils/test_encrypted_prediction_weights.py: 6 passed'
+    note: Permissions 0600, cleanup after loader failure, and wrong-key, tampered and truncated rejection
+      are tested. Cancellation, worker termination and plaintext-at-rest input are not.
+    assessed_by: claude-backlog-20261216
+    assessed_at: '2026-12-16T13:43:31.341135Z'
 - id: encrypted_weights_regression_tests
   category: testing
   title: Regression tests reproduce the ciphertext-path defect and prove the fix
@@ -96,7 +112,13 @@ definition_of_done:
       inference acceptance lane with filesystem cleanup assertions enabled.
     timeout_seconds: 1800
   assessment:
-    status: not_assessed
+    status: in_progress
+    evidence:
+    - kind: test
+      reference: '/home/admin/endoreg-db/tests/utils/test_encrypted_prediction_weights.py: 6 passed'
+    note: 'Still missing: unsupported plaintext format and GPU load failure followed by CPU retry.'
+    assessed_by: claude-backlog-20261216
+    assessed_at: '2026-12-16T13:43:33.413723Z'
 - id: inference_failure_observability
   category: operations
   title: Operators can distinguish decryption, format, resource, and loader failures
@@ -111,23 +133,25 @@ definition_of_done:
   required: true
   verification:
     kind: manual
-    instructions: Trigger each classified failure on a production-like host and correlate the history entry,
-      structured service logs, queue health, key preflight, resource state, and temporary-file inventory.
+    instructions: Trigger each classified failure on a production-like host and correlate the history
+      entry, structured service logs, queue health, key preflight, resource state, and temporary-file
+      inventory.
     timeout_seconds: 1800
   assessment:
     status: not_assessed
+    evidence: []
 - id: release_and_operator_documentation
   category: documentation
   title: Release acceptance and operator guidance cover encrypted model loading
   acceptance:
-  - English documentation explains that model filename extensions describe decrypted content and that an
-    LXENC01 on-disk header is expected, not evidence of corruption by itself.
+  - English documentation explains that model filename extensions describe decrypted content and that
+    an LXENC01 on-disk header is expected, not evidence of corruption by itself.
   - The runbook provides read-only checks for file ownership, encrypted header, key preflight, inference
-    worker queue, storage pressure, and classified errors without instructing operators to decrypt or copy
-    weights manually.
-  - Production acceptance records the exact lx-annotate, endoreg-db, LuxNix, Safetensors, and PyTorch versions,
-    target host, model identity and ciphertext digest, focused test results, and a successful encrypted-weight
-    inference while preserving the deployment-source-hygiene gate.
+    worker queue, storage pressure, and classified errors without instructing operators to decrypt or
+    copy weights manually.
+  - Production acceptance records the exact lx-annotate, endoreg-db, LuxNix, Safetensors, and PyTorch
+    versions, target host, model identity and ciphertext digest, focused test results, and a successful
+    encrypted-weight inference while preserving the deployment-source-hygiene gate.
   required: true
   verification:
     kind: manual
@@ -136,3 +160,4 @@ definition_of_done:
     timeout_seconds: 1800
   assessment:
     status: not_assessed
+    evidence: []

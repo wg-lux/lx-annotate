@@ -24,7 +24,7 @@ entrypoints:
     purpose: "Isolated runtime and database fixtures"
   - name: "context regressions"
     file: "system/test_structure_manifests.py"
-    purpose: "Validator schema and graph tests"
+    purpose: "Validator schema, graph tests and local commit checks"
 dependencies:
   internal: ["lx_annotate","scripts","frontend"]
   external: ["pytest","pytest-django","pytest-postgresql"]
