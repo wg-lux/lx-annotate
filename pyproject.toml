@@ -98,6 +98,7 @@ include = [
 ]
 
 [tool.hatch.build.targets.wheel]
+core-metadata-version = "2.4"
 packages = ["lx_annotate", "lx_annotate_assets"]
 
 [tool.hatch.build.hooks.custom]
@@ -107,6 +108,7 @@ path = "hatch_build.py"
 "staticfiles" = "lx_annotate/staticfiles"
 
 [tool.hatch.build.targets.sdist]
+core-metadata-version = "2.4"
 include = [
   "/README.md",
   "/manage.py",
