@@ -74,7 +74,10 @@ def _generate_ultrashort_mp4(path: Path) -> None:
 def _configure_isolated_runtime(monkeypatch, settings, tmp_path: Path):
     from endoreg_db.utils.paths import clear_runtime_paths_cache, get_runtime_paths
 
-    monkeypatch.setenv("LX_RUNTIME_ROOT", str(tmp_path / "runtime"))
+    # Production mode rejects a missing runtime root.
+    runtime_root = tmp_path / "runtime"
+    runtime_root.mkdir()
+    monkeypatch.setenv("LX_RUNTIME_ROOT", str(runtime_root))
     clear_runtime_paths_cache()
     paths = get_runtime_paths()
     paths.ensure_directories()
