@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import asyncio
 import faulthandler
+import os
 import subprocess
 import sys
 import threading
@@ -34,6 +35,8 @@ def test_cancelled_sync_requests_do_not_freeze_asgi(
             ],
             capture_output=True,
             text=True,
+            # The project itself is not installed in CI, so the child needs its root.
+            env={**os.environ, "PYTHONPATH": str(Path(__file__).resolve().parents[2])},
             timeout=15,
             check=False,
         )
