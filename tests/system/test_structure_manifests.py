@@ -200,12 +200,11 @@ def test_cli_exit_status(source_tree: Path) -> None:
 
 def test_gates_run_full_graph() -> None:
     hooks = yaml.safe_load((ROOT / ".pre-commit-config.yaml").read_text())
-    hook = next(
-        hook
-        for repo in hooks["repos"]
-        for hook in repo["hooks"]
-        if hook["id"] == "structure-manifests"
-    )
+    entries = {hook["id"]: hook for repo in hooks["repos"] for hook in repo["hooks"]}
+    for name in ("pytest", "api-contracts"):
+        assert entries[name]["entry"].split()[:3] == ["pytest", "-n", "0"]
+    assert "--no-file-parallelism" in entries["frontend-vitest"]["entry"].split()
+    hook = entries["structure-manifests"]
     assert hook["entry"] == "python scripts/lint_structure.py"
     assert hook["pass_filenames"] is False
     assert hook["always_run"] is True

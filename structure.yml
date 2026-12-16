@@ -10,6 +10,9 @@ boundaries:
   - "Do not edit clinical data, secrets, generated bundles, or installed dependencies as source."
   - "Context metadata must not change application runtime or imply production approval."
 entrypoints:
+  - name: "local commit checks"
+    file: ".pre-commit-config.yaml"
+    purpose: "Run backend and frontend test suites serially to limit memory use."
   - name: "application package"
     file: "package.nix"
     purpose: "Install the verified wheel and collect public assets without production settings or checkout data"
