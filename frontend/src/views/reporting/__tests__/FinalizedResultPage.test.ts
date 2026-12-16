@@ -3,6 +3,7 @@ import { reactive } from 'vue'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { useStudyVocabularyStore } from '@/stores/studyVocabularyStore'
 
+import { r } from '@/api/axiosInstance'
 import { endpoints } from '@/types/api/endpoints'
 import FinalizedResultPage from '../FinalizedResultPage.vue'
 
@@ -30,9 +31,9 @@ vi.mock('@/stores/reportingFlowStore', () => ({
 enableAutoUnmount(afterEach)
 
 describe('FinalizedResultPage', () => {
-  const pdfViewUrl = `/endoreg-api/${endpoints.media.pdfStream(12)}?type=raw`
-  const pdfDownloadUrl = `/endoreg-api/${endpoints.media.pdfStream(12)}?type=raw&download=1`
-  const patientTimelineUrl = `/endoreg-api/${endpoints.media.patientTimeline(9)}`
+  const pdfViewUrl = `${r(endpoints.media.pdfStream(12))}?type=raw`
+  const pdfDownloadUrl = `${r(endpoints.media.pdfStream(12))}?type=raw&download=1`
+  const patientTimelineUrl = r(endpoints.media.patientTimeline(9))
 
   beforeEach(() => {
     vi.clearAllMocks()
@@ -72,7 +73,7 @@ describe('FinalizedResultPage', () => {
 
     expect(setActiveReportId).not.toHaveBeenCalled()
     expect(axiosGet).toHaveBeenCalledWith(
-      `/endoreg-api/${endpoints.report.patientExaminationReportById(88)}`
+      r(endpoints.report.patientExaminationReportById(88))
     )
     expect(wrapper.text()).toContain('Der abgeschlossene Bericht wurde geladen.')
     expect(wrapper.text()).toContain('Abgeschlossen')

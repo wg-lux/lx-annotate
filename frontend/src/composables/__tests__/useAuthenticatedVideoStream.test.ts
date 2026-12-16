@@ -322,8 +322,9 @@ describe('useAuthenticatedVideoStream', () => {
     await vi.advanceTimersByTimeAsync(2999)
     expect(hlsMock.instances).toHaveLength(0)
     await vi.advanceTimersByTimeAsync(1)
-    await flushPromises()
-    expect(requireHostVm(wrapper).playbackMode).toBe('hls')
+    await vi.waitFor(() => {
+      expect(requireHostVm(wrapper).playbackMode).toBe('hls')
+    })
     wrapper.unmount()
   })
 
