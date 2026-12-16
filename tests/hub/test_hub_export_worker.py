@@ -19,7 +19,7 @@ from cryptography.hazmat.primitives import serialization
 from cryptography.hazmat.primitives.asymmetric.x25519 import X25519PrivateKey
 from django.core.files.base import ContentFile
 from django.test import TestCase, override_settings
-from endoreg_db.exceptions import MediaOperationDeferred
+from endoreg_db.exceptions import InsufficientStorageError, MediaOperationDeferred
 from endoreg_db.models import Center, NetworkNode, RawPdfFile
 from endoreg_db.services.media.state import update_media_state
 from endoreg_db.services.video_storage.contracts import VideoStorageNormalizationError
@@ -165,6 +165,57 @@ class HubExportWorkerTests(TestCase):
                 media_role="processed",
                 envelope_json="x" * (4 * 1024 + 1),
             )
+
+    @patch("lx_annotate.hub.hub_export_worker.requests.post")
+    def test_transient_local_upload_failures_stay_retryable(
+        self, post_mock: MagicMock
+    ) -> None:
+        for error in (
+            MediaOperationDeferred("Exclusive writer is active"),
+            InsufficientStorageError("Insufficient disk space"),
+            TimeoutError("Timed out waiting for advisory lock"),
+        ):
+            with self.subTest(error=type(error).__name__):
+                OutboundHubTransferJob.objects.filter(pk=self.job.pk).update(
+                    local_status=OutboundHubTransferJob.LocalStatus.QUEUED,
+                    failure_class="",
+                    retry_count=0,
+                    remote_transfer_id="",
+                )
+                self.job.refresh_from_db()
+                post_mock.reset_mock()
+                post_mock.return_value = MagicMock(
+                    status_code=201,
+                    json=MagicMock(
+                        return_value=hub_transfer_status_payload(
+                            job=self.job,
+                            source_node_key=self.site_node.node_key,
+                            remote_transfer_id="remote-transient",
+                            transfer_status="awaiting_media",
+                            processing_decision="pending",
+                        )
+                    ),
+                )
+                with patch(
+                    "lx_annotate.hub.hub_export_worker._prepare_media_envelope",
+                    side_effect=error,
+                ):
+                    result = run_outbound_transfer_job(
+                        outbound_job_id=str(self.job.pk),
+                        source_node_key=self.site_node.node_key,
+                        source_secret="test-node-secret",
+                    )
+
+                result.refresh_from_db()
+                self.assertEqual(
+                    result.local_status, OutboundHubTransferJob.LocalStatus.FAILED
+                )
+                self.assertEqual(
+                    result.failure_class, HubExportFailureClass.TRANSIENT_RETRY
+                )
+                self.assertEqual(result.retry_count, 1)
+                self.assertIn(str(error), result.last_error)
+                post_mock.assert_called_once()  # Registered, media never sent.
 
     def test_preparation_failures_are_persisted_without_network_or_identity_change(
         self,
