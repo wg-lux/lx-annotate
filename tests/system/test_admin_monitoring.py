@@ -552,3 +552,16 @@ def test_site_probe_failure_is_local(healthy, monkeypatch):
         runtime, "time", SimpleNamespace(monotonic=lambda: 1, sleep=lambda _: None)
     )
     assert [c.status for c in service.site_resources()] == ["ok", "unknown", "unknown"]
+
+
+def test_readiness_redacts_database_failure(monkeypatch):
+    from lx_annotate.management.commands import monitoring_status
+
+    def unavailable():
+        raise OperationalError("private connection details")
+
+    monkeypatch.setattr(monitoring_status, "diagnostic_connection", unavailable)
+    with pytest.raises(CommandError) as error:
+        call_command("monitoring_status", "--ready")
+    assert error.value.returncode == 2
+    assert str(error.value) == "Dependency unavailable (database)"
