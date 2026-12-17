@@ -139,6 +139,7 @@ describe('Sidebar linked routes', () => {
       '/berichtsvorlagen',
       '/import',
       '/export',
+      '/scientific-exports',
       '/hub-export'
     ])
 

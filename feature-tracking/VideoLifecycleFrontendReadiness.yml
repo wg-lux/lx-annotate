@@ -575,10 +575,9 @@ definition_of_done:
     - kind: test
       reference: '2026-11-30 codex-wasm-rust-8cf41d: Rust WebAssembly validates segment ranges and frame
         timestamps and calculates signed frame offsets. All 1868 Vitest tests passed across 210 files.
-        Firefox loaded the Vite module and verified exact irregular timestamps, frame stepping and
-        invalid-duration rejection. The Nix frontend package built successfully and its embedded
-        WebAssembly passed range and offset smoke checks. Application and Vitest type checks, ESLint
-        and rustfmt passed.'
+        Firefox loaded the Vite module and verified exact irregular timestamps, frame stepping and invalid-duration
+        rejection. The Nix frontend package built successfully and its embedded WebAssembly passed range
+        and offset smoke checks. Application and Vitest type checks, ESLint and rustfmt passed.'
     assessed_by: codex-pts-frontend-20261111
     assessed_at: '2026-11-11T12:44:12.882697Z'
 - id: segment_annotation_continuity
@@ -808,3 +807,39 @@ definition_of_done:
       remain outstanding.
     assessed_by: codex-model-loading-20261012
     assessed_at: '2026-10-12T11:53:00Z'
+- id: activation_science
+  category: functionality
+  title: Explore activation statistics across verified pages for a selected recording
+  acceptance:
+  - The scientific exports page accepts local CSV, TSV and JSON tables without uploading records. Bar,
+    histogram, box and scatter plots report exclusions and export standalone SVG, PNG and selected plotting
+    data. Reject malformed files and report undefined aggregates explicitly.
+  - On demand, validate every page for the same source, timing contract and video generation before rendering
+    aggregate statistics. Show excluded counts, preserve zeroes and discard stale results.
+  - Mode comparisons, energy and duration summaries and selectable scatter points use mapped events only.
+    Users can inspect the values and navigate to verified start times with a keyboard.
+  - Exercise multi-page completion, invalid later pages, cancellation and empty coverage. Review the shared
+    visualization with the local activation export separately from clinical video matching.
+  required: true
+  verification:
+    kind: manual
+    instructions: Run ElectricalActivationLane.test.ts, type checks and browser interaction checks.
+    timeout_seconds: 300
+  assessment:
+    status: in_progress
+    evidence:
+    - kind: test
+      reference: ScientificExplorer.test.ts and ElectricalActivationLane.test.ts, 26 passed. Includes
+        empty coverage, stale pages, recording conflict, zeroes, missing fields, quantiles and seek. Application
+        and Vitest Vue type checks and focused ESLint passed.
+    - kind: review
+      reference: Standalone Chromium run of ScientificExports.vue with 868 observations reproduced 46465
+        J for all four plots, exported 12 SVG, PNG and JSON files and opened original CSV. Live authenticated
+        video workflow unverified.
+    - kind: test
+      reference: npm --prefix frontend run test:unit -- --run --no-file-parallelism passed 2119 tests
+        across 221 files with lld available. SidebarComponent.routes.test.ts includes /scientific-exports
+        and verifies lazy module loading. Full frontend typecheck and lint, Pyright and typegen:check
+        passed.
+    assessed_by: codex-tb-7a913
+    assessed_at: '2026-12-17T13:41:59.109545Z'
