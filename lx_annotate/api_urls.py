@@ -17,6 +17,7 @@ from lx_annotate.views.ai_dataset_splits import (
     dataset_split_plans,
 )
 from lx_annotate.views.anonymization_overview import (
+    AnonymizationRejectionView,
     LifecycleAnonymizationOverviewView,
     LifecycleUploadJobDismissView,
     LifecycleUploadJobRetryView,
@@ -209,6 +210,11 @@ urlpatterns = [
         "anonymization/upload-jobs/<uuid:job_id>/dismiss/",
         LifecycleUploadJobDismissView.as_view(),
         name="anonymization_upload_job_dismiss",
+    ),
+    path(
+        "anonymization/rejections/<str:media_type>/<int:file_id>/",
+        AnonymizationRejectionView.as_view(),
+        name="anonymization_rejection",
     ),
     path(
         "anonymization/items/overview/",

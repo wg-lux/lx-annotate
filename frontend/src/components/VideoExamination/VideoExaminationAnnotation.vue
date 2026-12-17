@@ -506,6 +506,7 @@
                     :selection-mode="canMutateSelectedSegments"
                     @seek="handleTimelineSeek"
                     @play-pause="handlePlayPause"
+                    @pause-for-step="pauseForStep"
                     @segment-select="handleSegmentSelect"
                     @segment-label-change="handleSegmentLabelChange"
                     @segment-resize="handleSegmentResize"
@@ -1353,13 +1354,6 @@ function canViewProcessedVideo(videoId: number): boolean {
   return status !== 'in_progress'
 }
 
-function canAnnotateSegments(videoId: number): boolean {
-  return (
-    getVideoOverviewItem(videoId)?.anonymizationStatus === 'validated' ||
-    isAnnotationFinished(videoId)
-  )
-}
-
 function isAnnotationFinished(videoId: number): boolean {
   return getVideoSegmentAnnotationStatus(videoId) === 'validated'
 }
@@ -1905,6 +1899,7 @@ const selectedPostValidationRebuildDetails = computed(() => {
 const canBlackenOutsideSegments = computed(
   () =>
     selectedVideoId.value !== null &&
+    canAnnotateSelectedVideo.value &&
     hasValidatedOutsideSegments(selectedVideoId.value) &&
     !outsideBlackeningRequestVideoIds.value.has(selectedVideoId.value)
 )
@@ -2135,7 +2130,7 @@ const canMutateSelectedSegments = computed(() => {
   if (selectedVideoId.value === null || labelContextBlocked.value) {
     return false
   }
-  if (!canViewProcessedVideo(selectedVideoId.value)) {
+  if (!canAnnotateSelectedVideo.value) {
     return false
   }
   if (fpsNormalizationVideoId.value !== null) {
@@ -2148,14 +2143,7 @@ const canMutateSelectedSegments = computed(() => {
     return false
   }
 
-  const videoId = selectedVideoId.value
-  const segmentAnnotationStatus = getVideoSegmentAnnotationStatus(videoId)
-  if (segmentAnnotationStatus === 'validated') {
-    return hasSegmentEditOverride.value
-  }
-
-  const anonymizationItem = getVideoOverviewItem(videoId)
-  return anonymizationItem?.anonymizationStatus === 'validated'
+  return !isAnnotationFinished(selectedVideoId.value) || hasSegmentEditOverride.value
 })
 
 type ReadonlyPredictionModelMeta = Readonly<PredictionModelMeta>
@@ -2298,6 +2286,14 @@ const timelineSegmentsForSelectedVideo = computed<Segment[]>(() => {
   }
 
   return rawSegments.value.filter((s) => s.videoID === selectedVideoId.value)
+})
+
+watch(timelineSegmentsForSelectedVideo, (segments, previous) => {
+  const id = selectedSegmentId.value
+  if (id !== null && id > 0 && previous.some((segment) => segment.id === id) &&
+      !segments.some((segment) => segment.id === id)) {
+    selectedSegmentId.value = null
+  }
 })
 
 const reportSegment = computed(() => timelineSegmentsForSelectedVideo.value.find(
@@ -2584,26 +2580,27 @@ async function loadSegmentValidationSummary(videoId: number): Promise<void> {
   }
 }
 
-async function loadVideoSegments(): Promise<void> {
-  if (selectedVideoId.value === null) {
-    return
+async function loadVideoSegments(): Promise<boolean> {
+  const videoId = selectedVideoId.value
+  const loadSerial = selectedVideoLoadSerial
+  const sourceKind = segmentSourceMode.value
+  if (videoId === null || !canViewProcessedVideo(videoId) || fpsNormalizationVideoId.value !== null) {
+    return false
   }
-  if (!canViewProcessedVideo(selectedVideoId.value)) {
-    return
-  }
-  if (fpsNormalizationVideoId.value !== null) {
-    return
-  }
-
+  const isCurrent = () =>
+    isCurrentSelectedVideoLoad(videoId, loadSerial) && segmentSourceMode.value === sourceKind
   try {
-    const videoId = selectedVideoId.value
-    await videoStore.fetchAllSegments(videoId, true, {
-      sourceKind: segmentSourceMode.value
-    })
-    await loadSegmentValidationSummary(videoId)
+    const loaded = await videoStore.fetchAllSegments(videoId, true, { sourceKind })
+    if (!isCurrent()) return false
+    if (loaded) {
+      await loadSegmentValidationSummary(videoId)
+      return isCurrent()
+    }
   } catch {
-    showErrorMessage('Fehler beim Laden der Videosegmente.')
+    if (!isCurrent()) return false
   }
+  showErrorMessage('Fehler beim Laden der Videosegmente.')
+  return false
 }
 
 const handleSegmentSourceChange = async (): Promise<void> => {
@@ -2647,6 +2644,12 @@ const handleTimeUpdate = (): void => {
 const handleTimelineSeek = (...args: unknown[]): void => {
   const [time] = args as [number]
   seekToTime(time)
+}
+
+const pauseForStep = (): void => {
+  videoRef.value?.pause()
+  cancelPlaybackUiUpdate()
+  onVideoPause()
 }
 
 // Play/pause handler for Timeline
@@ -2741,11 +2744,18 @@ const handleCreateSegment = async (...args: unknown[]): Promise<void> => {
       )
       return
     }
-    if (selectedVideoId.value) {
-      await videoStore.createSegment(selectedVideoId.value, event.label, event.start, event.end)
+    const videoId = selectedVideoId.value
+    if (videoId) {
+      const loadSerial = selectedVideoLoadSerial
+      const created = await videoStore.createSegment(videoId, event.label, event.start, event.end)
+      if (!isCurrentSelectedVideoLoad(videoId, loadSerial)) return
+      if (!created) {
+        showErrorMessage(videoStore.errorMessage || 'Segment konnte nicht erstellt werden.', 'danger')
+        return
+      }
       segmentValidationSummaryByVideoId.value = {
         ...segmentValidationSummaryByVideoId.value,
-        [selectedVideoId.value]: {
+        [videoId]: {
           validationComplete: false,
           validatedOutsideSegmentCount: 0
         }
@@ -3646,12 +3656,15 @@ const blackenOutsideSegmentsForSelectedVideo = async (): Promise<void> => {
   }
 }
 
+function checkSegmentMutationAllowed(): boolean {
+  if (canMutateSelectedSegments.value) return true
+  showErrorMessage(getSegmentMutationBlockedMessage())
+  return false
+}
+
 const saveSegmentChanges = async (): Promise<void> => {
   clearSuccessMessage()
-  if (!canMutateSelectedSegments.value) {
-    showErrorMessage(getSegmentMutationBlockedMessage())
-    return
-  }
+  if (!checkSegmentMutationAllowed()) return
   if (segmentSourceMode.value === 'prediction') {
     await importPredictionSegmentsToCorrection()
     return
@@ -3674,36 +3687,29 @@ const saveSegmentChanges = async (): Promise<void> => {
   }
 }
 
-const discardSegmentChanges = (): void => {
-  if (!canMutateSelectedSegments.value) {
-    showErrorMessage(getSegmentMutationBlockedMessage())
-    return
+const discardSegmentChanges = async (): Promise<void> => {
+  if (!checkSegmentMutationAllowed()) return
+  if (await loadVideoSegments()) {
+    showSuccessMessage(segmentSourceMode.value === 'prediction'
+      ? 'Lokale Änderungen an KI-Vorhersagen verworfen'
+      : 'Lokale Änderungen verworfen')
   }
-  if (segmentSourceMode.value === 'prediction') {
-    void loadVideoSegments()
-    showSuccessMessage('Lokale Änderungen an KI-Vorhersagen verworfen')
-    return
-  }
-  // simplest version: reload from backend
-  if (!selectedVideoId.value) {
-    return
-  }
-  void videoStore.fetchVideoSegments(selectedVideoId.value)
-  showSuccessMessage('Lokale Änderungen verworfen')
+}
+
+function canImportPredictionSegments(): boolean {
+  if (!checkSegmentMutationAllowed()) return false
+  if (timelineSegmentsForSelectedVideo.value.length) return true
+  showErrorMessage('Keine KI-Segmente zum Übernehmen vorhanden')
+  return false
 }
 
 const importPredictionSegmentsToCorrection = async (): Promise<void> => {
-  if (!selectedVideoId.value) {
+  const videoId = selectedVideoId.value
+  const loadSerial = selectedVideoLoadSerial
+  if (!videoId || isImportingPredictionSegments.value) {
     return
   }
-  if (!canMutateSelectedSegments.value) {
-    showErrorMessage(getSegmentMutationBlockedMessage())
-    return
-  }
-  if (timelineSegmentsForSelectedVideo.value.length === 0) {
-    showErrorMessage('Keine KI-Segmente zum Übernehmen vorhanden')
-    return
-  }
+  if (!canImportPredictionSegments()) return
 
   isImportingPredictionSegments.value = true
   try {
@@ -3719,15 +3725,17 @@ const importPredictionSegmentsToCorrection = async (): Promise<void> => {
     }
 
     await axiosInstance.post(
-      r(endpoints.media.videoSegmentsImportPredictions(selectedVideoId.value)),
+      r(endpoints.media.videoSegmentsImportPredictions(videoId)),
       payload
     )
 
+    if (!isCurrentSelectedVideoLoad(videoId, loadSerial) || segmentSourceMode.value !== 'prediction') return
     segmentSourceMode.value = 'prediction_correction'
-    await loadVideoSegments()
-    showSuccessMessage('KI-Vorhersagen wurden als separater Korrektur-Track übernommen')
+    if (await loadVideoSegments()) {
+      showSuccessMessage('KI-Vorhersagen wurden als separater Korrektur-Track übernommen')
+    }
   } catch (error: unknown) {
-    await guarded(rejectedUnknown(error))
+    if (isCurrentSelectedVideoLoad(videoId, loadSerial)) await guarded(rejectedUnknown(error))
   } finally {
     isImportingPredictionSegments.value = false
   }
@@ -3937,6 +3945,14 @@ const getStatusText = (status: string): string => {
 const isVideoValidated = (videoId: number): boolean => {
   const item = getVideoOverviewItem(videoId)
   return item?.anonymizationStatus === 'validated'
+}
+
+// A finished annotation stays editable while its anonymization is post-processed,
+// but never while the anonymization itself awaits approval.
+function canAnnotateSegments(videoId: number): boolean {
+  if (isVideoValidated(videoId)) return true
+  return isAnnotationFinished(videoId) &&
+    getVideoOverviewItem(videoId)?.anonymizationPhase !== 'awaiting_validation'
 }
 
 // Fire loader whenever selectedVideoId changes programmatically.

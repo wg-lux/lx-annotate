@@ -244,3 +244,38 @@ def test_standalone_environment_is_shell_compatible_and_fails_closed(tmp_path):
         "DJANGO_SETTINGS_MODULE=lx_annotate.settings.settings_dev",
     ):
         assert load(f"{local}\n{override}\n").returncode != 0
+
+
+def test_web_admits_recovery_at_asgi_import_only() -> None:
+    """Stop Daphne at application import, before opening a listener or database."""
+    env = os.environ.copy()
+    env.pop("PYTEST_CURRENT_TEST", None)
+    probe = """
+import sys
+from lx_annotate import cli
+from endoreg_db.services.runtime.startup_reconciliation import should_run_startup_reconciliation
+
+class CheckAdmission:
+    def find_spec(self, fullname, *args):
+        if fullname == "lx_annotate.asgi":
+            assert should_run_startup_reconciliation()
+            raise SystemExit(0)
+
+sys.meta_path.insert(0, CheckAdmission())
+original = sys.argv
+try:
+    cli.web(["--port", "8001"])
+finally:
+    assert sys.argv is original
+    assert not should_run_startup_reconciliation()
+    assert not should_run_startup_reconciliation(["lx-annotate-manage", "migrate"])
+    assert not should_run_startup_reconciliation(["lx-annotate-worker", "worker"])
+raise AssertionError("Daphne did not load the application")
+"""
+    subprocess.run(
+        [sys.executable, "-c", probe],
+        cwd=REPO_ROOT,
+        env=env,
+        timeout=30,
+        check=True,
+    )

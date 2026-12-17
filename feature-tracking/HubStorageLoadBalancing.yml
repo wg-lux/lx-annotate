@@ -136,6 +136,8 @@ definition_of_done:
   category: functionality
   title: Operators can understand and safely control storage balancing
   acceptance:
+  - Overlapping dispatch attempts for one control receipt publish once while the owner is live.
+    Timeout or worker loss permits at-least-once retry without losing the durable intent.
   - An authenticated hub view exposes node identity, health freshness, usable and reserved capacity, utilization,
     drain state, current placements, queued rotations, failures, and policy version without exposing secrets
     or patient data.
@@ -172,9 +174,18 @@ definition_of_done:
       reference: Global-admin work cancellation uses the public immutable endoreg cancellation receipt,
         atomically compensates pre-copy reservation/target state, records AuditLedger attribution, and
         is exposed with explicit confirmation in AdministrationPage. The overview lists exact cancellability.
+    - kind: test
+      reference: tests/hub/test_tasks.py test_dispatch_excludes_parallel_delivery_and_recovers_after_rollback
+        verifies contention across two PostgreSQL sessions and successful replay after a rollback.
+        On 2026-12-17 all 21 task tests passed in the joint 75-test serial run. This does not
+        verify live broker crash recovery.
+    - kind: code
+      reference: lx_annotate/tasks.py dispatch_storage_operator_control_receipt_task takes a nonblocking
+        PostgreSQL advisory lock per receipt until commit. A broker failure keeps the attempt pending.
+        A crash after publication and before commit can still replay the same intent.
     - kind: code
       reference: Endoreg-db migration 0071 persists versioned pause/resume/reconcile/rebalance/retry intents;
-        LX-Annotate migration 0005 persists the local dispatch outbox. Permission-gated API/UI controls
+        EndoReg DB owns StorageOperatorDispatchReceipt after LX-Annotate migration 0016. Permission-gated API/UI controls
         create attributable receipts before broker submission, and the bounded dispatcher recovers pending
         delivery. Retry contributes its receipt identity to deterministic planning so it requires a fresh
         work item, reservation, placement, and rotation instead of reopening failed state. This latest
@@ -246,6 +257,8 @@ definition_of_done:
     rollback, and hub restart converge idempotently or enter an explicit failed or LOST state with evidence.
   - Automatic recovery never guesses a canonical copy, rewrites clinical timeline coordinates, or removes
     the previous or only valid master.
+  - With a recovery limit of one, five older refused rotations cannot hide the next eligible
+    rotation. Retain at most four refusal diagnostics per dispatch slot and leave rows unchanged.
   required: true
   verification:
     kind: manual
@@ -255,6 +268,10 @@ definition_of_done:
   assessment:
     status: in_progress
     evidence:
+    - kind: test
+      reference: tests/hub/test_storage_recovery.py::test_recovery_scans_past_refusals_without_expanding_dispatch_budget
+      note: 'Assessor codex-lx-storage-55ac, 2026-12-17. All 17 tests in tests/hub/test_storage_recovery.py
+        passed with PostgreSQL and -n 0. Ordered streaming can scan all refused rows in one run.'
     - kind: command
       reference: Lux storage/deployment lane 55 passed; live cross-repository envelope suite 3 passed.
     note: Persisted transfer evidence, exact replay, envelope verification, atomic commit, lease-aware

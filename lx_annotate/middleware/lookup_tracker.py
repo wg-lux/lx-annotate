@@ -55,11 +55,12 @@ class KnowledgeBaseLookupTrackerLoggingMiddleware(MiddlewareMixin):
 
     def _flush_summary(self, request: HttpRequest) -> None:
         trackers = consume_runtime_lookup_trackers()
-        if not trackers:
-            return
-        for kb in trackers:
-            self._log_tracker(request, kb)
-            self._reset_tracker(kb)
+        try:
+            for kb in trackers:
+                self._log_tracker(request, kb)
+        finally:
+            for kb in trackers:
+                self._reset_tracker(kb)
 
     def _log_tracker(self, request: HttpRequest, kb: KnowledgeBase) -> None:
         summary = kb.get_lookup_tracker_summary()

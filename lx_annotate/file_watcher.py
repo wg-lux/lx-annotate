@@ -433,7 +433,7 @@ class AutoProcessingHandler(FileSystemEventHandler):
         with self.files_lock:
             self.in_flight_files.discard(file_path)
 
-    def _submit_file(self, file_path: str) -> None:
+    def _submit_file(self, file_path: str) -> bool:
         path_key = str(Path(file_path))
 
         if not self._ensure_processing_slot(path_key):
@@ -441,10 +441,11 @@ class AutoProcessingHandler(FileSystemEventHandler):
                 "Skipping already queued or processing path: %s",
                 watcher_path_reference_text(Path(path_key)),
             )
-            return
+            return False
 
         try:
             self.executor.submit(self._process_file, path_key)
+            return True
         except Exception:
             self._release_processing_slot(path_key)
             raise
@@ -709,11 +710,12 @@ class FileWatcherService:
                 self.handler, str(self.pseudonymized_dir), recursive=True
             )
             self.observer.start()
+            # Run discovery here so startup observes errors. Imports stay queued.
+            self._process_existing_files()
             logger.info("File watcher service started successfully")
             logger.info("Monitoring: %s", self.video_dir)
             logger.info("Monitoring: %s", self.report_dir)
             logger.info("Monitoring: %s", self.pseudonymized_dir)
-            self.handler.executor.submit(self._process_existing_files)
 
             try:
                 while True:
@@ -723,7 +725,7 @@ class FileWatcherService:
             except KeyboardInterrupt:
                 logger.info("Received shutdown signal")
         except Exception as exc:
-            logger.error("Error starting file watcher service: %s", exc, exc_info=True)
+            logger.error("File watcher service failed: %s", type(exc).__name__)
             raise
         finally:
             self.stop()
@@ -752,7 +754,7 @@ class FileWatcherService:
             return self._process_existing_files()
         except Exception as exc:
             logger.error(
-                "Error processing existing watcher files: %s", exc, exc_info=True
+                "Error processing existing watcher files: %s", type(exc).__name__
             )
             raise
         finally:
@@ -827,18 +829,14 @@ class FileWatcherService:
         submitted_count = 0
         for directory, extensions, file_kind in self._intake_groups():
             for candidate in self._iter_unprocessed_files(directory, extensions):
-                if submitted_count == 0:
-                    logger.info("Processing existing files...")
+                if not self.handler._submit_file(str(candidate)):
+                    continue
                 logger.info(
-                    "Processing existing %s: %s",
+                    "Submitted existing %s: %s",
                     file_kind,
                     watcher_path_reference_text(candidate),
                 )
-                self.handler._submit_file(str(candidate))
                 submitted_count += 1
-
-        if submitted_count:
-            logger.info("Existing files processing completed")
 
         return submitted_count
 

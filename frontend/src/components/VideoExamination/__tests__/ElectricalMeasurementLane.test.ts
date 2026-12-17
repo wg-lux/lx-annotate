@@ -58,6 +58,7 @@ function page(first: number, statuses: string[], next: number | null) {
     data: {
       videoId: 7,
       measurementId: 11,
+      timelineVersion: 'pts_v1',
       alignment: { algorithm: 'electrical_frame_window_v1', generationContentHash: HASH, measurementSourceSha256: 'e'.repeat(64), status: 'incomplete' },
       range: { firstFrame: first, frameCount: statuses.length, totalFrameCount: 5, nextFirstFrame: next },
       frames: statuses.map((status, offset) => frame(first + offset, status))
@@ -110,6 +111,20 @@ describe('ElectricalMeasurementLane', () => {
     expect(wrapper.find('[data-test="electrical-plot"]').exists()).toBe(false)
   })
 
+  it('keeps a page-ending gap provisional until the next timestamp arrives', async () => {
+    let finish!: (value: ReturnType<typeof page>) => void
+    get.mockResolvedValueOnce({ data: overview() })
+      .mockResolvedValueOnce(page(0, ['complete', 'complete', 'sample_gap'], 3))
+      .mockImplementationOnce(() => new Promise((resolve) => { finish = resolve }))
+    const wrapper = mountLane()
+    await flushPromises()
+    expect(wrapper.get('[data-test="electrical-progress"]').text()).toContain('3 / 5')
+    expect(wrapper.find('[data-test="electrical-plot"]').exists()).toBe(false)
+    finish(page(3, ['complete', 'complete'], null))
+    await flushPromises()
+    expect(wrapper.get('[data-test="electrical-gap"]').attributes('width')).toBe('100')
+  })
+
   it('pages through bounded ranges and renders gaps without bridging lines', async () => {
     get
       .mockResolvedValueOnce({ data: overview() })
@@ -135,9 +150,12 @@ describe('ElectricalMeasurementLane', () => {
     expect(wrapper.text()).toContain('W')
   })
 
-  it.each(['pagination', 'generation', 'measurement', 'channel', 'nonfinite', 'frame order'])(
+  it.each(['pagination', 'generation', 'measurement', 'channel', 'nonfinite', 'frame order', 'unit', 'algorithm', 'total'])(
     'rejects inconsistent %s without retaining plotted data', async (kind) => {
       const response = page(0, ['complete', 'complete', 'complete'], 3)
+      if (kind === 'unit') response.data.frames[0].channels[0].unit = 'V'
+      if (kind === 'algorithm') response.data.alignment.algorithm = 'unknown'
+      if (kind === 'total') response.data.range.totalFrameCount = 6
       if (kind === 'pagination') response.data.range.nextFirstFrame = 0
       if (kind === 'generation') response.data.alignment.generationContentHash = 'c'.repeat(64)
       if (kind === 'measurement') response.data.alignment.measurementSourceSha256 = 'c'.repeat(64)
@@ -160,7 +178,9 @@ describe('ElectricalMeasurementLane', () => {
     const first = page(0, ['complete', 'complete', 'complete'], 3)
     const last = page(3, ['complete', 'complete'], null)
     for (const response of [first, last]) {
-      for (const item of response.data.frames) item.channels[0].channelId = 'u'
+      for (const item of response.data.frames) {
+        Object.assign(item.channels[0], { channelId: 'u', quantity: 'voltage_rms', unit: 'V' })
+      }
     }
     get.mockResolvedValueOnce(first).mockResolvedValueOnce(last)
     await wrapper.get('[data-test="electrical-channel-select"]').setValue('u')

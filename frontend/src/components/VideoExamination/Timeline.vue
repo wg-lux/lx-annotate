@@ -537,7 +537,7 @@ const props = defineProps<{
 
 const emit = defineEmits<{
   (e: 'seek' | 'segment-select', value: number): void
-  (e: 'play-pause'): void
+  (e: 'play-pause' | 'pause-for-step'): void
   (e: 'segment-edit' | 'segment-delete', segment: Segment): void
   (e: 'segment-label-change', segmentId: number, label: string, labelId: number | null): void
   (e: 'segment-create', data: { label: string; start: number; end: number }): void
@@ -620,21 +620,27 @@ const outsideVideoEnd = computed(() => {
 
 // Computed properties
 const duration = computed((): number => props.video?.duration || 0)
-const frameStepPending = ref(false)
-const frameNavigationUnavailable = ref(false)
+const pendingStep = ref<AbortController | null>(null)
 const frameNavigationVideoId = computed(() => videoStore.currentVideo?.id ?? null)
 const canStepFrame = computed(
   () =>
     Boolean(props.video) &&
     duration.value > 0 &&
     frameNavigationVideoId.value !== null &&
-    !frameStepPending.value &&
-    !frameNavigationUnavailable.value
+    !pendingStep.value
 )
 
-watch(frameNavigationVideoId, () => {
-  frameNavigationUnavailable.value = false
-})
+// Read after awaits, where the playhead or selected video may have changed.
+const canStepFrameNow = (): boolean => canStepFrame.value
+
+function cancelFrameStep(): void {
+  pendingStep.value?.abort()
+  pendingStep.value = null
+}
+
+watch(frameNavigationVideoId, cancelFrameStep, { flush: 'sync' })
+watch(() => props.currentTime, cancelFrameStep)
+onUnmounted(cancelFrameStep)
 
 // Protected playhead calculation
 const playheadPosition = computed((): number => {
@@ -1213,28 +1219,38 @@ const deleteSelectedSegment = (): void => {
   emit('segment-delete', segmentToDelete)
 }
 
+// Pause playback first; the playhead or selected video may change meanwhile.
+const pauseBeforeStep = async (videoId: number): Promise<boolean> => {
+  if (!props.isPlaying) return true
+  emit('pause-for-step')
+  await nextTick()
+  return !isUnmounted && frameNavigationVideoId.value === videoId && canStepFrameNow()
+}
+
 const stepFrame = async (direction: -1 | 1): Promise<void> => {
   const videoId = frameNavigationVideoId.value
   if (!canStepFrame.value || videoId === null) {
     return
   }
-  frameStepPending.value = true
+  if (!(await pauseBeforeStep(videoId))) return
+  const step = new AbortController()
+  pendingStep.value = step
   try {
     const nextTimestamp = await videoStore.resolveAdjacentFrameTimestamp(
       videoId,
       props.currentTime ?? 0,
-      direction
+      direction,
+      step.signal
     )
-    if (frameNavigationVideoId.value === videoId && nextTimestamp !== null) {
+    if (!step.signal.aborted && nextTimestamp !== null) {
       emit('seek', nextTimestamp)
     }
   } catch (error) {
-    if (frameNavigationVideoId.value !== videoId) return
-    frameNavigationUnavailable.value = true
+    if (step.signal.aborted) return
     logger.error('frame-navigation.failed', error)
-    toast.error({ text: 'Framegenaue Navigation ist für dieses Video nicht verfügbar.' })
+    toast.error({ text: 'Frame konnte nicht geladen werden. Bitte erneut versuchen.' })
   } finally {
-    frameStepPending.value = false
+    if (pendingStep.value === step) pendingStep.value = null
   }
 }
 

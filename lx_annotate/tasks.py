@@ -127,57 +127,65 @@ def dispatch_storage_operator_control_receipt_task(
     from uuid import UUID
 
     from celery import chain
-    from django.db import transaction
+    from django.db import connection, transaction
     from django.utils import timezone
     from endoreg_db.models import StorageOperatorControlReceipt
 
     from .models import StorageOperatorDispatchReceipt
 
     receipt = StorageOperatorControlReceipt.objects.get(
-        pk=UUID(str(operator_receipt_id)),
+        pk=UUID(str(operator_receipt_id))
     )
+    failure: Exception | None = None
     with transaction.atomic():
-        dispatch, _created = (
-            StorageOperatorDispatchReceipt.objects.select_for_update().get_or_create(
-                operator_receipt_id=receipt.pk,
-                defaults={
-                    "action": str(receipt.action),
-                    "control_version": int(receipt.control_version),
-                },
+        # Serialize publication even before the outbox row exists. A worker
+        # crash releases the lock and permits replay of the same receipt.
+        with connection.cursor() as cursor:
+            cursor.execute(
+                "SELECT pg_try_advisory_xact_lock(%s)",
+                [int.from_bytes(receipt.pk.bytes[:8], signed=True)],
             )
+            if not cursor.fetchone()[0]:
+                return False
+        dispatch, _ = StorageOperatorDispatchReceipt.objects.get_or_create(
+            operator_receipt_id=receipt.pk,
+            defaults={
+                "action": str(receipt.action),
+                "control_version": int(receipt.control_version),
+            },
         )
-        if dispatch.action != str(receipt.action) or dispatch.control_version != int(
+        action = str(receipt.action)
+        if dispatch.action != action or dispatch.control_version != int(
             receipt.control_version,
         ):
             raise RuntimeError("operator dispatch identity does not match its receipt")
         if dispatch.status == StorageOperatorDispatchReceipt.Status.DISPATCHED:
             return False
+
         dispatch.attempt_count += 1
-        dispatch.last_error = ""
-        dispatch.save(update_fields=["attempt_count", "last_error"])
-
-    action = str(receipt.action)
-    try:
-        if action == "reconcile":
-            reconcile_storage_inventories_task.delay(str(receipt.pk))
-        elif action in {"rebalance", "retry"}:
-            chain(
-                sync_storage_node_telemetry_task.si(),
-                reconcile_storage_balancing_task.si(),
-            ).delay()
-        elif action not in {"pause", "resume"}:
-            raise RuntimeError("unknown storage operator action")
-    except Exception as exc:
-        StorageOperatorDispatchReceipt.objects.filter(pk=dispatch.pk).update(
-            last_error=f"{type(exc).__name__}: {exc}"[:255],
+        try:
+            if action == "reconcile":
+                reconcile_storage_inventories_task.delay(str(receipt.pk))
+            elif action in {"rebalance", "retry"}:
+                chain(
+                    sync_storage_node_telemetry_task.si(),
+                    reconcile_storage_balancing_task.si(),
+                ).delay()
+            elif action not in {"pause", "resume"}:
+                raise RuntimeError("unknown storage operator action")
+        except Exception as exc:
+            # Commit the pending attempt and diagnostic before propagating.
+            dispatch.last_error = f"{type(exc).__name__}: {exc}"[:255]
+            failure = exc
+        else:
+            dispatch.status = StorageOperatorDispatchReceipt.Status.DISPATCHED
+            dispatch.dispatched_at = timezone.now()
+            dispatch.last_error = ""
+        dispatch.save(
+            update_fields=["attempt_count", "last_error", "status", "dispatched_at"],
         )
-        raise
-
-    StorageOperatorDispatchReceipt.objects.filter(pk=dispatch.pk).update(
-        status=StorageOperatorDispatchReceipt.Status.DISPATCHED,
-        dispatched_at=timezone.now(),
-        last_error="",
-    )
+    if failure is not None:
+        raise failure
     return True
 
 

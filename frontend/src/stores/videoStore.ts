@@ -1526,15 +1526,17 @@ export const useVideoStore = defineStore('video', () => {
   async function resolveAdjacentFrameTimestamp(
     videoId: number,
     timestamp: number,
-    direction: FrameStepDirection
+    direction: FrameStepDirection,
+    signal?: AbortSignal
   ): Promise<number | null> {
-    return resolveFrameOffsetTimestamp(videoId, timestamp, direction)
+    return resolveFrameOffsetTimestamp(videoId, timestamp, direction, signal)
   }
 
   async function resolveFrameOffsetTimestamp(
     videoId: number,
     timestamp: number,
-    offset: number
+    offset: number,
+    signal?: AbortSignal
   ): Promise<number | null> {
     requirePresentationTimestamp(timestamp)
     requireFrameOffset(offset)
@@ -1544,6 +1546,7 @@ export const useVideoStore = defineStore('video', () => {
     const response: AxiosResponse<unknown> = await axiosInstance.get(
       r(endpoints.media.videoFrameNeighborhood(videoId)),
       {
+        signal,
         params: { timestamp, radius: Math.max(FRAME_NEIGHBORHOOD_RADIUS, Math.abs(offset)) },
         suppressErrorToast: true
       } as AxiosRequestConfig & { suppressErrorToast: true }

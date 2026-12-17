@@ -102,7 +102,7 @@
 </template>
 
 <script setup lang="ts">
-import { computed, onMounted, ref } from 'vue'
+import { computed, onMounted, ref, watch, onWatcherCleanup } from 'vue'
 import { useStudyVocabularyStore } from '@/stores/studyVocabularyStore'
 import {
   fetchPatientTimeline,
@@ -174,24 +174,35 @@ function formatDate(value: string | null): string {
   return Number.isNaN(date.getTime()) ? 'Datum nicht verfügbar' : date.toLocaleDateString('de-DE')
 }
 
-onMounted(async () => {
-  void vocabulary.load()
+onMounted(() => { void vocabulary.load() })
+watch(() => props.patientId, loadDocuments, { immediate: true })
+
+async function loadDocuments(patientId: number) {
+  let current = true
+  const isCurrent = () => current
+  onWatcherCleanup(() => { current = false })
+  loading.value = true
+  error.value = ''
+  timeline.value = null
+  cases.value = []
   try {
     const [timelineResult, caseResult] = await Promise.all([
-      fetchPatientTimeline(props.patientId),
-      fetchPatientCases({ patientId: props.patientId })
+      fetchPatientTimeline(patientId),
+      fetchPatientCases({ patientId })
     ])
+    if (!isCurrent()) return
     timeline.value = timelineResult
     cases.value = caseResult
   } catch (caught: unknown) {
+    if (!isCurrent()) return
     error.value =
       caught instanceof Error && caught.message
         ? caught.message
         : 'Dokumente konnten nicht geladen werden.'
   } finally {
-    loading.value = false
+    if (isCurrent()) loading.value = false
   }
-})
+}
 </script>
 
 <style scoped>

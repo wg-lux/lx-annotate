@@ -122,6 +122,10 @@ def _redispatch_outbound_job(
         if other_generation_blocks_dispatch(job):
             return False
         locked = OutboundHubTransferJob.objects.select_for_update().get(pk=job.pk)
+        # A concurrent retry may have queued the job since reconciliation.
+        # Never turn that stale failure into a second dispatch.
+        if locked.local_status != job.local_status:
+            return False
         source_node_key = locked.source_node_key or source_node_key
         if require_stale and not _is_stale(locked):
             return False

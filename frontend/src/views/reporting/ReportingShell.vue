@@ -552,8 +552,8 @@
           :busy="busy"
           :selected-id="selectedEvidence?.id"
           @inspect="inspectSuggestion"
-          @accept="acceptSuggestion"
-          @reject="reject"
+          @accept="decideSuggestion"
+          @reject="decideSuggestion"
           @retry="reload"
           @add="addFindingFromRail"
           @clear="selectedSuggestionId = null"
@@ -4098,9 +4098,22 @@ function inspectSuggestion(candidate: FindingRecommendation, row: FindingStatusR
   selectedReferenceFindingKey.value = row.normalizedKey
   selectedSuggestionId.value = candidate.id
 }
-function acceptSuggestion(candidate: FindingRecommendation, row: FindingStatusRow) {
-  if (canAddFindingFromRail(row))
-    void accept(candidate, (localId) => addFindingFromRail(row, localId))
+// The suggestion to inspect after the one at index is decided.
+function neighbourSuggestion(index: number) {
+  return suggestions.value.at(index + 1) ?? (index > 0 ? suggestions.value.at(index - 1) : undefined)
+}
+async function decideSuggestion(candidate: FindingRecommendation, row?: FindingStatusRow) {
+  if (busy.value || (row && !canAddFindingFromRail(row))) return
+  const selected = selectedSuggestionId.value
+  const index = suggestions.value.findIndex((item) => item.candidate.id === candidate.id)
+  if (index < 0) return
+  const next = neighbourSuggestion(index)
+  const confirmed = row
+    ? await accept(candidate, (localId) => addFindingFromRail(row, localId))
+    : await reject(candidate)
+  if (!confirmed || selected !== selectedSuggestionId.value) return
+  if (next) inspectSuggestion(next.candidate, next.row)
+  else selectedSuggestionId.value = null
 }
 </script>
 <style scoped>

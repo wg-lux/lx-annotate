@@ -13,6 +13,7 @@ from endoreg_db.models import Center, NetworkNode, RawPdfFile
 
 from lx_annotate.hub.hub_export_reconciliation import (
     _is_stale,
+    _redispatch_outbound_job,
     is_retryable_outbound_failure,
     reconcile_outbound_transfer_job,
     recover_stale_outbound_transfer_jobs,
@@ -323,6 +324,15 @@ class HubExportReconciliationTests(TestCase):
                 source_secret="super-secret",
             )
 
+        # A second reconciler still holds the failure observed before this retry.
+        with self.captureOnCommitCallbacks(execute=True):
+            self.assertFalse(
+                _redispatch_outbound_job(
+                    retryable,
+                    source_node_key=self.site_node.node_key,
+                    require_stale=False,
+                )
+            )
         retryable.refresh_from_db()
         exhausted.refresh_from_db()
         self.assertEqual(summary["redispatched"], 1)

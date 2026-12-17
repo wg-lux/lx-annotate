@@ -285,4 +285,20 @@ def test_lookup_tracker_middleware_tracks_request(tmp_path, monkeypatch):
     assert dummy_kb.reset_called
 
 
+def test_failed_summary_resets_all_registered_trackers(monkeypatch, rf):
+    def fail_summary():
+        raise RuntimeError("summary unavailable")
+
+    first, second = DummyKnowledgeBase(), DummyKnowledgeBase()
+    monkeypatch.setattr(first, "get_lookup_tracker_summary", fail_summary)
+    register_runtime_lookup_tracker(first)
+    register_runtime_lookup_tracker(second)
+    middleware = KnowledgeBaseLookupTrackerLoggingMiddleware(lambda r: HttpResponse())
+
+    with pytest.raises(RuntimeError, match="summary unavailable"):
+        middleware.process_response(rf.get("/demo"), HttpResponse())
+
+    assert first.reset_called and second.reset_called
+
+
 # pyright: reportArgumentType=false

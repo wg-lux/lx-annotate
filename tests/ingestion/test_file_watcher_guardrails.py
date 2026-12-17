@@ -1,6 +1,9 @@
 from __future__ import annotations
 
 import builtins
+import os
+import subprocess
+import sys
 import tempfile
 from pathlib import Path
 from types import SimpleNamespace
@@ -155,6 +158,25 @@ def test_acceptance_intake_to_vault_handoff(intake_dir, mock_storage):
     vault_file = Path(mock_storage.path(saved_name))
     assert vault_file.exists()
     assert plaintext not in vault_file.read_bytes()
+
+
+def test_watcher_script_reports_dry_run(tmp_path):
+    script = Path(__file__).resolve().parents[2] / "scripts/start_filewatcher.sh"
+    result = subprocess.run(
+        [str(script), "test"],
+        cwd=tmp_path,
+        env={
+            **os.environ,
+            "PATH": f"{Path(sys.executable).parent}{os.pathsep}{os.environ['PATH']}",
+            "DJANGO_SETTINGS_MODULE": "lx_annotate.settings.settings_test",
+            "LX_RUNTIME_ROOT": str(tmp_path),
+        },
+        capture_output=True,
+        text=True,
+        timeout=60,
+    )
+    assert result.returncode == 0, result.stderr
+    assert "File watcher dry-run completed" in result.stdout
 
 
 def test_acceptance_watcher_runs_without_http_context():

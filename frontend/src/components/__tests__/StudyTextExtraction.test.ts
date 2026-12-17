@@ -75,6 +75,36 @@ describe('study text extraction', () => {
     expect(api.load).toHaveBeenCalledTimes(2)
   })
 
+  it('advances only after approval and preserves the next reviewer selection', async () => {
+    const next = { ...suggestion(), instance: 'fe9b02e0-421a-547b-9363-c3304b2c87e2' }
+    const gap = { ...suggestion('uncertain'), instance: 'fe9b02e0-421a-547b-9363-c3304b2c87e3' }
+    api.load.mockResolvedValueOnce([suggestion(), gap, next])
+      .mockResolvedValueOnce([{ ...suggestion(), approved: true }, gap, next])
+    const wrapper = mount(StudyTextExtraction, {
+      attachTo: document.body, props: { cohortId: 5, saved: true, metadata: metadata() }
+    })
+    try {
+      await wrapper.get('[data-test="load-study-text-suggestions"]').trigger('click')
+      await flushPromises()
+      const target = wrapper.get('#suggestion-' + next.instance)
+      await target.get('input').setValue(false)
+      const approve = wrapper.get('[data-test="approve-study-text-suggestion"]')
+      api.approve.mockRejectedValueOnce(new Error('failed'))
+      await approve.trigger('click')
+      await flushPromises()
+      expect(document.activeElement).not.toBe(target.element)
+      expect(wrapper.emitted('approved')).toBeUndefined()
+      await approve.trigger('click')
+      await flushPromises()
+      expect(document.activeElement).toBe(target.element)
+      expect(target.get<HTMLInputElement>('input').element.checked).toBe(false)
+      expect(wrapper.emitted('approved')).toHaveLength(1)
+      expect(api.approve).toHaveBeenCalledTimes(2)
+    } finally {
+      wrapper.unmount()
+    }
+  })
+
   it.each(['absent', 'uncertain'] as const)('never approves %s mentions', async (presence) => {
     api.load.mockResolvedValue([suggestion(presence)])
     const wrapper = mount(StudyTextExtraction, { props: { cohortId: 5, saved: true, metadata: metadata() } })

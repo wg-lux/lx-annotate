@@ -3,7 +3,6 @@ import axios from 'axios'
 import { endpoints } from '@/types/api/endpoints'
 import { r } from '@/api/axiosInstance'
 import { createRuntimeLogger } from '@/utils/runtimeLogger'
-import { formatSnippet } from '@/utils/formatSnippet'
 
 const logger = createRuntimeLogger('annotation-stats')
 
@@ -126,7 +125,7 @@ function parseExaminationStats(value: unknown): AnnotationSourceStats {
   for (const row of rows) {
     if (!isRecord(row)) {
       throw new TypeError(
-        `Patient examination list contains an invalid status row: row is not an object (snippet: ${formatSnippet(row)})`
+        'Patient examination list contains an invalid status row: row is not an object'
       )
     }
     const status = row.status
@@ -136,7 +135,7 @@ function parseExaminationStats(value: unknown): AnnotationSourceStats {
     }
     if (!isExaminationStatus(status)) {
       throw new TypeError(
-        `Patient examination list contains an invalid status row: expected status in ["pending","in_progress","completed","draft"], got ${formatSnippet(status)}`
+        'Patient examination list contains an invalid status row: expected pending, in_progress, completed or draft'
       )
     }
     counts[status] += 1

@@ -70,7 +70,7 @@ install_dependencies() {
         uv sync
     elif command -v pip &> /dev/null; then
         print_status "Using pip to install dependencies"
-        pip install watchdog>=3.0.0
+        pip install 'watchdog>=3.0.0'
     else
         print_error "Neither uv nor pip found. Please install dependencies manually."
         exit 1
@@ -99,29 +99,7 @@ test_watcher() {
     bootstrap_path_env
     bootstrap_pythonpath
     
-    # Test packaged watcher command path
-    python manage.py run_filewatcher --dry-run --log-level INFO > /dev/null 2>&1
-    local exit_code=$?
-    
-    if [ $exit_code -eq 0 ]; then
-        print_status "File watcher test passed"
-    else
-        # Try alternative test
-        python -c "
-import os, sys
-sys.path.insert(0, '.')
-os.environ['DJANGO_SETTINGS_MODULE'] = 'lx_annotate.settings.settings_dev'
-import django
-django.setup()
-print('Django setup successful')
-"
-        if [ $? -eq 0 ]; then
-            print_status "File watcher test passed (Django setup validated)"
-        else
-            print_error "File watcher test failed"
-            exit 1
-        fi
-    fi
+    python manage.py run_filewatcher --dry-run --log-level INFO
 }
 
 # Install systemd service
@@ -260,7 +238,7 @@ main() {
             echo "  status    - Show service status"
             echo "  logs      - Show service logs (follow mode)"
             echo "  dev       - Start in development mode (foreground)"
-            echo "  test      - Test file watcher imports and configuration"
+            echo "  test      - Check watcher imports without starting the observer"
             echo ""
             echo "Examples:"
             echo "  $0 setup          # Complete setup"

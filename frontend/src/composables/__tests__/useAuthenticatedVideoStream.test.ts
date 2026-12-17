@@ -361,6 +361,39 @@ describe('useAuthenticatedVideoStream', () => {
     expect(hlsMock.instances).toHaveLength(0)
   })
 
+  it.each([
+    { status: 503, data: '{}', headers: { 'retry-after': '2' } },
+    { status: 200, data: '', headers: { 'content-type': 'application/vnd.apple.mpegurl' } }
+  ])('recovers after a transient playlist response ($status)', async (response) => {
+    vi.useFakeTimers()
+    axiosMock.get.mockResolvedValueOnce(response)
+    const wrapper = mountHost()
+    await flushPromises()
+    expect(requireHostVm(wrapper).playbackMode).toBe('preparing')
+    expect(hlsMock.instances).toHaveLength(0)
+    await vi.advanceTimersByTimeAsync(2000)
+    await flushPromises()
+    expect(requireHostVm(wrapper).playbackMode).toBe('hls')
+  })
+
+  it('stops after one retry of a broken playlist without playing it', async () => {
+    vi.useFakeTimers()
+    axiosMock.get.mockResolvedValue({
+      status: 200,
+      data: '#EXTM3U-broken',
+      headers: { 'content-type': 'application/vnd.apple.mpegurl' }
+    })
+    const fatal = vi.fn()
+    mountHost(fatal)
+    await flushPromises()
+    await vi.advanceTimersByTimeAsync(5000)
+    expect(axiosMock.get).toHaveBeenCalledTimes(2)
+    expect(fatal).toHaveBeenCalledWith(
+      expect.objectContaining({ reason: 'hls_playlist_invalid_response' })
+    )
+    expect(hlsMock.instances).toHaveLength(0)
+  })
+
   it('cancels preparation waiting when the target changes or unmounts', async () => {
     vi.useFakeTimers()
     axiosMock.get.mockResolvedValue({ status: 202, data: '{}', headers: { 'retry-after': '3' } })

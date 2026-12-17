@@ -29,23 +29,41 @@ const getPatientExaminationIdFromRow = (row: PatientFindingLike): number | null 
 
 export function useFindingSelectors() {
   const patientFindingStore = usePatientFindingStore()
-  const catalogState = useFindingCatalogState()
-
-  const catalogFindings = computed<readonly Finding[]>(() => catalogState.findings.value)
-  const loading = computed(() => catalogState.loading.value || patientFindingStore.loading)
+  const findings = ref<Finding[]>([])
+  const catalogFindings = computed<readonly Finding[]>(() => findings.value)
+  const findingsById = computed(() => new Map(findings.value.map((row) => [row.id, row])))
+  const catalogLoading = ref(false)
+  const loading = computed(() => catalogLoading.value || patientFindingStore.loading)
+  const attachedIds = new Map<number, number[]>()
+  let loadedKey: string | null = null
+  let generation = 0
+  const current = (request: number) => request === generation
 
   const ensureCatalogLoaded = async (
     examinationId: number | null | undefined,
     context?: FindingsCatalogContext
   ): Promise<readonly Finding[]> => {
-    if (!examinationId) {
-      return []
+    const key = examinationId ? findingCatalogContextKey(examinationId, context) : null
+    if (key && key === loadedKey) return findings.value
+
+    const request = ++generation
+    loadedKey = null
+    findings.value = []
+    catalogLoading.value = Boolean(examinationId)
+    if (!examinationId) return []
+    try {
+      const rows = await findingsApi.getExaminationFindings(examinationId, context)
+      if (!current(request)) return []
+      findings.value = rows
+      loadedKey = key
+      return rows
+    } catch (error: unknown) {
+      if (!current(request)) return []
+      logger.error('catalog-load-failed', error)
+      throw error
+    } finally {
+      if (current(request)) catalogLoading.value = false
     }
-    const contextKey = findingCatalogContextKey(examinationId, context)
-    if (catalogState.contextKey.value !== contextKey) {
-      await catalogState.fetchFindings(examinationId, context)
-    }
-    return catalogState.findings.value
   }
 
   const ensurePatientFindingsLoaded = async (
@@ -59,7 +77,7 @@ export function useFindingSelectors() {
   }
 
   const getFindingById = (findingId: number): Finding | undefined =>
-    catalogState.findingsById.value.get(findingId)
+    findingsById.value.get(findingId)
 
   const getFindingNameById = (findingId: number, fallbackName?: string): string => {
     if (fallbackName) {
@@ -85,14 +103,11 @@ export function useFindingSelectors() {
       .filter((findingId): findingId is number => findingId !== null)
 
     if (ids.length > 0) {
-      catalogState.patientFindingIdsByPatientExamination.value.set(
-        patientExaminationId,
-        Array.from(new Set(ids))
-      )
+      attachedIds.set(patientExaminationId, Array.from(new Set(ids)))
       return ids
     }
 
-    return catalogState.patientFindingIdsByPatientExamination.value.get(patientExaminationId) ?? []
+    return attachedIds.get(patientExaminationId) ?? []
   }
 
   const isFindingAttached = (
@@ -109,50 +124,6 @@ export function useFindingSelectors() {
     getFindingNameById,
     getAttachedFindingIds,
     isFindingAttached
-  }
-}
-
-const catalogFindingsState = ref<Finding[]>([])
-const catalogFindingsByIdState = ref<Map<number, Finding>>(new Map())
-const catalogContextKeyState = ref<string | null>(null)
-const patientFindingIdsByPatientExaminationState = ref<Map<number, number[]>>(new Map())
-const catalogLoadingState = ref(false)
-const catalogErrorState = ref<string | null>(null)
-
-function useFindingCatalogState() {
-  const fetchFindings = async (
-    examinationId: number,
-    context?: FindingsCatalogContext
-  ): Promise<readonly Finding[]> => {
-    try {
-      catalogLoadingState.value = true
-      catalogErrorState.value = null
-      const nextFindings = await findingsApi.getExaminationFindings(examinationId, context)
-      catalogFindingsState.value = nextFindings
-      catalogContextKeyState.value = findingCatalogContextKey(examinationId, context)
-      catalogFindingsByIdState.value = new Map(
-        nextFindings.map((finding) => [finding.id, finding] as const)
-      )
-      return catalogFindingsState.value
-    } catch (error: unknown) {
-      catalogContextKeyState.value = null
-      const message = error instanceof Error ? error.message : 'Unknown findings error'
-      catalogErrorState.value = `Fehler beim Laden der Befunde: ${message}`
-      logger.error('catalog-load-failed', error)
-      return []
-    } finally {
-      catalogLoadingState.value = false
-    }
-  }
-
-  return {
-    findings: catalogFindingsState,
-    findingsById: catalogFindingsByIdState,
-    contextKey: catalogContextKeyState,
-    patientFindingIdsByPatientExamination: patientFindingIdsByPatientExaminationState,
-    loading: catalogLoadingState,
-    error: catalogErrorState,
-    fetchFindings
   }
 }
 

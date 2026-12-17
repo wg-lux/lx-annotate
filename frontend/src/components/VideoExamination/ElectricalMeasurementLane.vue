@@ -115,11 +115,12 @@
 </template>
 
 <script setup lang="ts">
-import { computed, onBeforeUnmount, ref, watch } from 'vue'
+import { computed, onBeforeUnmount, ref, shallowRef, watch } from 'vue'
 import axios from 'axios'
 import {
   fetchElectricalAlignedFrames,
   fetchElectricalMeasurements,
+  isSupportedElectricalProtocol,
   type ElectricalFrameWindow,
   type ElectricalMeasurementsOverview
 } from '@/api/electricalMeasurementsApi'
@@ -142,7 +143,7 @@ const PLOT_HEIGHT = 60
 const overview = ref<ElectricalMeasurementsOverview | null>(null)
 const measurementId = ref<number | null>(null)
 const channelId = ref<string | null>(null)
-const frames = ref<ElectricalFrameWindow[]>([])
+const frames = shallowRef<ElectricalFrameWindow[]>([])
 const loadingOverview = ref(false)
 const loadingFrames = ref(false)
 const error = ref('')
@@ -184,12 +185,13 @@ const ineligibilityMessage = computed(
 )
 const showPlot = computed(
   () =>
+    frames.value.length > 0 &&
     !loadingOverview.value &&
     !error.value &&
     overview.value?.electricalMatchingEligible === true &&
     selectedChannel.value !== null
 )
-const loadedFrameCount = computed(() => frames.value.length)
+const loadedFrameCount = ref(0)
 const tracks = computed(() =>
   buildElectricalTracks(frames.value, channelId.value ?? '', props.duration)
 )
@@ -252,27 +254,31 @@ function abort(): void {
 const frameRequest = computed(() => {
   const current = overview.value
   const measurement = selectedMeasurement.value
-  const channel = channelId.value
-  if (!current?.electricalMatchingEligible || !current.generationContentHash || !measurement || !channel) return null
+  const channel = selectedChannel.value
+  if (!current?.electricalMatchingEligible || !current.generationContentHash || !current.totalFrameCount || !measurement || !channel) return null
   return {
     videoId: props.videoId,
     measurementId: measurement.id,
     measurementSourceSha256: measurement.sourceSha256,
     generationContentHash: current.generationContentHash,
     frameCount: current.maxFramesPerRequest,
-    channelId: channel
+    totalFrameCount: current.totalFrameCount,
+    channel
   }
 })
 
 async function loadFrames(): Promise<void> {
   abort()
   frames.value = []
+  loadedFrameCount.value = 0
   const request = frameRequest.value
   if (!request) return
   error.value = ''
   const own = new AbortController()
   controller = own
   loadingFrames.value = true
+  // A page-ending gap has no known end until the next PTS arrives.
+  const aligned: ElectricalFrameWindow[] = []
   let firstFrame: number | null = 0
   try {
     while (firstFrame !== null) {
@@ -281,9 +287,11 @@ async function loadFrames(): Promise<void> {
         own.signal
       )
       if (own.signal.aborted) return
-      frames.value = [...frames.value, ...page.frames]
+      for (const frame of page.frames) aligned.push(frame)
+      loadedFrameCount.value = aligned.length
       firstFrame = page.range.nextFirstFrame
     }
+    frames.value = aligned
   } catch (caught: unknown) {
     if (own.signal.aborted) return
     frames.value = []
@@ -294,6 +302,15 @@ async function loadFrames(): Promise<void> {
       controller = null
     }
   }
+}
+
+function requireSupportedTimeline(data: ElectricalMeasurementsOverview): void {
+  if (!data.electricalMatchingEligible || !data.measurements.length) return
+  if (
+    !isSupportedElectricalProtocol(data.timelineVersion, data.algorithm) ||
+    !data.generationContentHash || !Number.isSafeInteger(data.totalFrameCount) ||
+    (data.totalFrameCount ?? 0) <= 0
+  ) throw new TypeError('Unexpected electrical measurement timeline')
 }
 
 async function reload(): Promise<void> {
@@ -309,6 +326,7 @@ async function reload(): Promise<void> {
   try {
     const data = await fetchElectricalMeasurements(videoId, own.signal)
     if (own.signal.aborted) return
+    requireSupportedTimeline(data)
     overview.value = data
     const latest = data.measurements.at(-1) ?? null
     measurementId.value = latest?.id ?? null

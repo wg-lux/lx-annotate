@@ -62,6 +62,9 @@
 
       <!-- Main Content When Data is Available -->
       <template v-if="currentItem">
+        <div v-if="previouslyRejected" class="alert alert-warning" role="status">
+          Diese Datei wurde bereits abgelehnt. Bitte prüfen Sie die Anonymisierung erneut.
+        </div>
         <!-- Content Type Indicator -->
         <div class="row mb-3">
           <div class="col-12">
@@ -720,17 +723,19 @@
           <div class="col-12 d-flex justify-content-between">
             <button
               class="btn btn-secondary"
-              :disabled="isApproving"
+              :disabled="actionPending"
               @click="skipItem"
             >
               Überspringen
             </button>
-            <div class="d-flex gap-2">
-              <!-- Correction Button - for videos and PDFs -->
+            <div class="d-flex flex-wrap gap-2">
+              <span v-if="rejecting" class="align-self-center" role="status">
+                Datei korrigieren oder dauerhaft löschen?
+              </span>
               <button
                 v-if="currentItem && (isVideo || isPdf)"
                 class="btn btn-warning position-relative"
-                :disabled="isApproving"
+                :disabled="actionPending"
                 :title="
                   isVideo
                     ? 'Video-Korrektur: Maskierung, Frame-Entfernung, etc.'
@@ -751,16 +756,28 @@
               </button>
 
               <button
-                class="btn btn-danger me-2"
-                :disabled="isApproving"
-                @click="rejectItem"
+                v-if="rejecting"
+                class="btn btn-danger"
+                :disabled="actionPending || !deletionTarget"
+                @click="deleteRejectedFile"
               >
-                Ablehnen
+                {{ isDeleting ? 'Wird gelöscht…' : 'Dauerhaft löschen' }}
+              </button>
+              <span v-if="rejecting && !deletionTarget" class="align-self-center" role="alert">
+                Datei nicht eindeutig verfügbar oder noch in Verarbeitung. Bitte Übersicht prüfen.
+              </span>
+              <button
+                :class="rejecting ? 'btn btn-secondary' : 'btn btn-danger me-2'"
+                :disabled="actionPending"
+                @click="rejecting = !rejecting"
+              >
+                {{ rejecting ? 'Abbrechen' : 'Ablehnen' }}
               </button>
 
               <button
+                v-if="!rejecting"
                 class="btn btn-success"
-                :disabled="isApproving || !canApprove"
+                :disabled="actionPending || !canApprove"
                 :title="approvalBlockReason"
                 @click="approveItem"
               >
@@ -873,7 +890,7 @@ import AnonymizationPdfPreview from './AnonymizationPdfPreview.vue'
 import FindingSuggestionReview from './FindingSuggestionReview.vue'
 import { ref, computed, watch, onMounted, onBeforeUnmount } from 'vue'
 import { useRouter } from 'vue-router'
-import { useAnonymizationStore, type SensitiveMeta } from '@/stores/anonymizationStore'
+import { canUseImportAction, isUploadJobActive, useAnonymizationStore, type FileItem, type SensitiveMeta } from '@/stores/anonymizationStore'
 import { useToastStore } from '@/stores/toastStore'
 import { useMediaTypeStore, type MediaScope } from '@/stores/mediaTypeStore'
 import { useAuthKcStore } from '@/stores/auth_kc'
@@ -886,6 +903,7 @@ import { useStudyVocabularyStore } from '@/stores/studyVocabularyStore'
 import { createRuntimeLogger } from '@/utils/runtimeLogger'
 
 import axiosInstance, { r } from '@/api/axiosInstance'
+import { isAnonymizationProcessing, isHlsMaterializationActive } from './overviewPresentation'
 import { isAxiosError } from 'axios'
 import { endpoints } from '@/types/api/endpoints'
 import {
@@ -1323,6 +1341,10 @@ const selectedPatientExaminationIdForRouting = computed(() =>
 )
 
 const review_file_id = computed(() => resolveFileIdFromContext())
+const previouslyRejected = computed(() => anonymizationStore.overview.some(
+  file => file.id === review_file_id.value && file.mediaType === sourceMediaScope.value &&
+    file.previouslyRejected === true
+))
 
 const hasValidPatientExaminationSelection = computed(
   () =>
@@ -1952,14 +1974,12 @@ const dirty = computed(
     !shallowEqual(editedPatient.value, original.value.patient)
 )
 
-// ✅ NEW: Can save computed property
-const canSave = computed(() => {
-  // Can save if we have a current item and data is not currently being processed
-  return currentItem.value && !isApproving.value
-})
-
 // Concurrency guards
 const isApproving = ref(false)
+const rejecting = ref(false)
+const isDeleting = ref(false)
+const recordingCorrection = ref(false)
+const actionPending = computed(() => isApproving.value || isDeleting.value || recordingCorrection.value)
 let approvalViewActive = true
 onBeforeUnmount(() => {
   approvalViewActive = false
@@ -2093,13 +2113,17 @@ function clearValidationErrors() {
 // End Phase 2.2
 // ============================================================================
 
+const returnToOverview = async () => {
+  try {
+    if (!await router.push({ name: 'Anonymisierung Übersicht' })) return
+  } catch (error) {
+    logger.error('overview-navigation-failed', error)
+  }
+  toast.error({ text: 'Übersicht konnte nicht geöffnet werden.' })
+}
+
 const skipItem = async () => {
-  if (isApproving.value) {
-    return
-  }
-  if (currentItem.value) {
-    await fetchNextItem()
-  }
+  if (!actionPending.value) await returnToOverview()
 }
 
 function toPositiveInteger(value: unknown): number | null {
@@ -2410,7 +2434,7 @@ interface ApprovalContext {
 }
 
 function approvalCanStart(): boolean {
-  return Boolean(currentItem.value) && Boolean(canSave.value) && !isApproving.value
+  return Boolean(currentItem.value) && !actionPending.value && !rejecting.value
 }
 
 function approvalIsBlocked(): boolean {
@@ -2503,16 +2527,92 @@ const approveItem = async () => {
   }
 }
 
-const rejectItem = async () => {
-  if (isApproving.value) {
-    return
+type ReviewTarget = { id: number; mediaType: 'pdf' | 'video' }
+
+function reviewedFileIdentity(): ReviewTarget | null {
+  // A metadata ID or a remembered session target cannot authorize deletion.
+  const { fileId: id, mediaType } = props
+  if (!Number.isSafeInteger(id) || id <= 0 || id !== sourceFileId.value) return null
+  if (mediaType !== 'pdf' && mediaType !== 'video') return null
+  if (mediaType !== sourceMediaScope.value ||
+      isPdf.value !== (mediaType === 'pdf') || isVideo.value !== (mediaType === 'video')) return null
+  return { id, mediaType }
+}
+
+function allowsDeletion(file: FileItem): boolean {
+  return !file.importOnly && !file.quarantined && !isAnonymizationProcessing(file) &&
+    !isUploadJobActive(file) && canUseImportAction(file, 'delete') &&
+    !(file.mediaType === 'video' && anonymizationStore.isVideoReimportQueued(file.id)) &&
+    !isHlsMaterializationActive(file)
+}
+
+const deletionTarget = computed(() => {
+  const target = reviewedFileIdentity()
+  if (!target) return null
+  const matches = anonymizationStore.overview.filter(
+    file => file.id === target.id && file.mediaType === target.mediaType
+  )
+  return matches.length === 1 && allowsDeletion(matches[0]) ? target : null
+})
+
+async function recordRejection({ id, mediaType }: ReviewTarget, decision: 'correction' | 'delete'): Promise<boolean> {
+  const url = r(endpoints.anonymization.rejection(id, mediaType))
+  try {
+    const response = decision === 'delete'
+      ? await axiosInstance.delete<unknown>(url)
+      : await axiosInstance.post<unknown>(url)
+    const result = objectRecord(response.data)
+    if (result?.fileId === id && result.fileType === mediaType) return true
+  } catch {
+    toast.error({ text: 'Ablehnung konnte nicht bestätigt werden. Bitte Übersicht prüfen.' })
+    return false
   }
-  if (currentItem.value) {
-    await fetchNextItem()
+  toast.error({ text: 'Datei stimmt nicht mit der Bestätigung überein. Bitte Übersicht prüfen.' })
+  return false
+}
+
+async function rejectForCorrection(): Promise<boolean> {
+  const target = reviewedFileIdentity()
+  if (!target) {
+    toast.error({ text: 'Datei für Ablehnung konnte nicht bestimmt werden.' })
+    return false
+  }
+  const item = currentItem.value
+  recordingCorrection.value = true
+  try {
+    if (!await recordRejection(target, 'correction')) return false
+    const row = anonymizationStore.overview.find(
+      file => file.id === target.id && file.mediaType === target.mediaType
+    )
+    if (row) row.previouslyRejected = true
+    return approvalViewActive && currentItem.value === item
+  } finally {
+    recordingCorrection.value = false
+  }
+}
+
+async function deleteRejectedFile(): Promise<void> {
+  const target = deletionTarget.value
+  const item = currentItem.value
+  if (!rejecting.value || actionPending.value || !item || !target) return
+  const { id, mediaType } = target
+  if (!window.confirm(`${mediaType === 'pdf' ? 'PDF' : 'Video'} #${String(id)} dauerhaft löschen? Dies kann nicht rückgängig gemacht werden.`)) return
+
+  isDeleting.value = true
+  try {
+    if (!await recordRejection(target, 'delete')) return
+    validation_drafts.clear(mediaType, id)
+    if (!approvalViewActive || currentItem.value !== item) return
+    anonymizationStore.current = null
+    toast.success({ text: 'Datei wurde gelöscht.' })
+    await returnToOverview()
+  } finally {
+    isDeleting.value = false
   }
 }
 
 const navigateToCorrection = async () => {
+  if (actionPending.value) return
   if (!currentItem.value) {
     toast.error({ text: 'Kein Element zur Korrektur ausgewählt.' })
     return
@@ -2525,6 +2625,7 @@ const navigateToCorrection = async () => {
       return
     }
     const media_type = sourceMediaScope.value || (isVideo.value ? 'video' : 'pdf')
+    if (rejecting.value && !await rejectForCorrection()) return
     rememberValidationDraft(correctionFileId, media_type)
     await router.push({
       name: 'Anonymisierung Korrektur',

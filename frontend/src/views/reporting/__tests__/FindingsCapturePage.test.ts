@@ -392,6 +392,7 @@ function mountPage(attachTo?: HTMLElement, review?: ReturnType<typeof vi.fn>) {
     global: {
       provide: {
         ...(review ? { [classificationReviewKey as symbol]: {
+          sourceLabel: () => 'KI-Entwurf',
           suggestions: (id: string, _finding: string, name: string) =>
             id === 'finding_1' && name === 'size_mm' ? ['size_mm', 'unknown'] : [],
           busy: ref(false),
@@ -468,6 +469,40 @@ describe('FindingsCapturePage runtime draft flow', () => {
     await wrapper.get('[data-concept-kind="intervention"] button').trigger('click')
     expect(payload.patientFindings[0]?.finding).toBe('esophagus_polyp')
     wrapper.unmount()
+  })
+
+  it('moves across pages with Enter and returns to a draft-scoped bookmark without editing', async () => {
+    const flow = hoisted.flowRef.current
+    const payload = flow.currentRuntimeDraft.payload
+    payload.patientFindings = Array.from({ length: 10 }, (_, i) => ({
+      localId: String(i), finding: 'saved_' + String(i), classificationChoices: []
+    }))
+    const before = JSON.stringify(payload)
+    const wrapper = mountPage(document.body)
+    try {
+      await flushPromises()
+      const cards = wrapper.findAll('[aria-keyshortcuts="Enter B"]')
+      const last = cards[7]
+      const anchor = last.attributes('id')
+      await last.trigger('keydown', { key: 'b' })
+      expect(last.get('[aria-pressed]').attributes('aria-pressed')).toBe('true')
+      await last.get('button').trigger('keydown', { key: 'Enter' })
+      await last.trigger('keydown', { key: 'Enter', isComposing: true })
+      expect(wrapper.get('nav[aria-label="Befunderfassung"]').text()).toContain('Seite 1')
+      await last.trigger('keydown', { key: 'Enter' })
+      await flushPromises()
+      expect(wrapper.get('nav[aria-label="Befunderfassung"]').text()).toContain('Seite 2')
+      expect(document.activeElement).toBe(wrapper.get('[aria-keyshortcuts="Enter B"]').element)
+      await wrapper.get('[data-testid="finding-bookmark"]').trigger('click')
+      await flushPromises()
+      expect(document.activeElement?.id).toBe(anchor)
+      expect(JSON.stringify(payload)).toBe(before)
+      flow.patientExaminationId = 987
+      await flushPromises()
+      expect(wrapper.find('[data-testid="finding-bookmark"]').exists()).toBe(false)
+    } finally {
+      wrapper.unmount()
+    }
   })
 
   it('reveals off-page evidence and section links without changing the draft', async () => {
@@ -669,6 +704,7 @@ describe('FindingsCapturePage runtime draft flow', () => {
     await flushPromises()
 
     expect(wrapper.text()).toContain('Befunderfassung ohne Berichtsvorlage')
+    expect(hoisted.findingSelectorsRef.current.ensureCatalogLoaded).toHaveBeenCalledWith(7, undefined)
     expect(wrapper.text()).toContain('Oesophagus Polyp')
     expect(wrapper.find('[data-testid="validation-panel-stub"]').exists()).toBe(false)
     expect(hoisted.validateRuntime).not.toHaveBeenCalled()
@@ -891,6 +927,7 @@ describe('FindingsCapturePage runtime draft flow', () => {
     await flushPromises()
     const chips = wrapper.findAll('[data-testid="classification-suggestion"]')
     expect(chips).toHaveLength(1)
+    expect(chips[0].text()).toContain('KI-Entwurf')
     await chips[0].trigger('click')
     expect(flow.updateClassificationValue).not.toHaveBeenCalled()
     expect(review).toHaveBeenCalledWith('finding_1', 'esophagus_polyp', 'size_mm', 'size_mm', expect.any(Function))
@@ -1023,6 +1060,19 @@ describe('FindingsCapturePage runtime draft flow', () => {
       patientExaminationId: 42
     })
     expect(wrapper.text()).toContain('Oesophagus Polyp')
+  })
+
+  it('reloads the findings catalogue when switching cases on the same page', async () => {
+    const wrapper = mountPage()
+    await flushPromises()
+    hoisted.flowRef.current.patientExaminationId = 43
+    await flushPromises()
+    expect(hoisted.findingSelectorsRef.current.ensureCatalogLoaded).toHaveBeenLastCalledWith(7, {
+      moduleName: 'report_template_examples',
+      moduleVersion: '1.0.0',
+      patientExaminationId: 43
+    })
+    wrapper.unmount()
   })
 
   it('loads colonoscopy findings and templates when only the canonical name is persisted', async () => {

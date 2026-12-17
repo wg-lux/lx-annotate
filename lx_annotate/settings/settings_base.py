@@ -363,10 +363,6 @@ CELERY_TASK_DEFAULT_QUEUE = str(_celery_default_queue or "").strip() or "default
 CELERY_PIPELINE_QUEUE = (
     str(os.getenv("CELERY_PIPELINE_QUEUE", "pipeline") or "").strip() or "pipeline"
 )
-CELERY_FRAME_EXTRACTION_QUEUE = (
-    str(os.getenv("CELERY_FRAME_EXTRACTION_QUEUE", "frame_extraction") or "").strip()
-    or "frame_extraction"
-)
 CELERY_FFMPEG_MEDIA_QUEUE = (
     str(os.getenv("CELERY_FFMPEG_MEDIA_QUEUE", "ffmpeg_media") or "").strip()
     or "ffmpeg_media"
@@ -404,7 +400,6 @@ CELERY_TASK_QUEUES = tuple(
     for queue_name in (
         CELERY_TASK_DEFAULT_QUEUE,
         CELERY_PIPELINE_QUEUE,
-        CELERY_FRAME_EXTRACTION_QUEUE,
         CELERY_FFMPEG_MEDIA_QUEUE,
         CELERY_INFERENCE_QUEUE,
         CELERY_TRAINING_QUEUE,
@@ -445,10 +440,6 @@ CELERY_TASK_ROUTES = {
     "endoreg_db.video_post_validation_rebuild": {
         "queue": CELERY_FFMPEG_MEDIA_QUEUE,
         "routing_key": CELERY_FFMPEG_MEDIA_QUEUE,
-    },
-    "endoreg_db.frame_extraction_request": {
-        "queue": CELERY_FRAME_EXTRACTION_QUEUE,
-        "routing_key": CELERY_FRAME_EXTRACTION_QUEUE,
     },
     "endoreg_db.video_temporal_inference": {
         "queue": CELERY_INFERENCE_QUEUE,

@@ -89,6 +89,7 @@ export type AiPredictionStatus = WorkflowToken<'aiPredictionStatus'>
 
 export interface FileItem {
   id: number
+  previouslyRejected?: boolean
   filename: string
   mediaType: 'pdf' | 'video' | 'unknown'
   anonymizationStatus: AnonymizationStatus

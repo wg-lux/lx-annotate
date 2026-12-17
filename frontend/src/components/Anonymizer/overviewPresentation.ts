@@ -426,6 +426,12 @@ export const visibleHlsMaterializations = (file: FileItem) =>
       file.anonymizationStatus !== 'validated' || materialization.artifactKind === 'processed'
   )
 
+export const isHlsMaterializationActive = (file: FileItem) =>
+  visibleHlsMaterializations(file).some(
+    (materialization) =>
+      materialization.status === 'queued' || materialization.status === 'materializing'
+  )
+
 const uploadJobDeletionState = (
   uploadJob?: UploadJobOverview | null
 ): OriginalFileDeletionState | null => {

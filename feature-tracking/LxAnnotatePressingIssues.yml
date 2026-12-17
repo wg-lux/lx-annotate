@@ -17,6 +17,110 @@ source_documents:
   disposition: reference
   note: Cross-repository runtime and LuxNix deployment contract.
 definition_of_done:
+- id: web_admission
+  category: functionality
+  title: Audit 3. Admit packaged web recovery through the backend
+  acceptance:
+  - Both web aliases expose Daphne at ASGI import. Management and worker invocations remain excluded and
+    argv is restored on failure.
+  required: true
+  verification:
+    kind: manual
+    instructions: Run tests/system/test_console_scripts_contract.py and check startup using the installed
+      release.
+    timeout_seconds: 600
+  assessment:
+    status: in_progress
+    evidence:
+    - kind: command
+      reference: python -m pytest -n 0 tests/system/test_console_scripts_contract.py::test_web_admits_recovery_at_asgi_import_only
+    note: Daphne import admission and argv restoration passed in the installed EndoReg 1.9.9 environment.
+      Packaged release startup still needs verification.
+    assessed_by: codex-lx-route-f4e1
+    assessed_at: '2026-12-17T15:42:46.193234Z'
+- id: release_interface
+  category: requirements
+  title: Audit 5. Verify the installed application interface
+  acceptance:
+  - Compare each LuxNix invocation with installed console scripts and management commands. Reject absent
+    required capabilities before activation.
+  required: true
+  verification:
+    kind: manual
+    instructions: Inspect the release artifact and run the installed console and service integration tests.
+    timeout_seconds: 600
+  assessment:
+    status: in_progress
+    evidence:
+    - kind: command
+      reference: python -m pytest -n 0 tests/system/test_console_scripts_contract.py
+    note: 16 console tests passed locally. Full installed release command and capability checks remain
+      open.
+    assessed_by: codex-lx-route-f4e1
+    assessed_at: '2026-12-17T15:44:20.100597Z'
+- id: storage_replay
+  category: operations
+  title: Audit 6. Bound retries and prevent starvation
+  acceptance:
+  - Require a documented balancing use case before enablement. Concurrent dispatch and restart must preserve
+    one clinical effect per intent. Valid rows beyond refused work must progress.
+  required: true
+  verification:
+    kind: manual
+    instructions: Review hub_storage_load_balancing and run concurrent dispatch and recovery tests with
+      balancing on and off.
+    timeout_seconds: 600
+  assessment:
+    status: in_progress
+    evidence:
+    - kind: command
+      reference: python -m pytest -n 0 tests/hub/test_tasks.py
+    note: 21 dispatch tests passed including concurrent receipt delivery. See hub_storage_load_balancing
+      for recovery results and outstanding deployment checks.
+    assessed_by: codex-lx-route-f4e1
+    assessed_at: '2026-12-17T15:44:16.942347Z'
+- id: queue_retirement
+  category: testing
+  title: Audit 7. Retire the unused frame extraction queue
+  acceptance:
+  - Production settings expose no retired queue or task route. Media backfill, rendering and hub workloads
+    retain their assigned queues. Confirm legacy producers and pending messages have drained before rollout.
+  required: true
+  verification:
+    kind: manual
+    instructions: Run tests/system/test_production_celery_routing.py and review broker inventory before
+      rollout.
+    timeout_seconds: 600
+  assessment:
+    status: in_progress
+    evidence:
+    - kind: command
+      reference: python -m pytest -n 0 tests/system/test_production_celery_routing.py tests/system/test_secretspec_environment_contract.py
+    note: 23 production routing tests and four environment tests passed. Verify fleet producer retirement
+      and broker drain before enabling the release.
+    assessed_by: codex-lx-route-f4e1
+    assessed_at: '2026-12-17T15:44:15.470119Z'
+- id: envelope_interoperability
+  category: security
+  title: Audit 8. Share the envelope protocol and retain independent tests
+  acceptance:
+  - One reviewed protocol owns key derivation and authenticated encoding. Existing envelopes remain readable.
+    Wrong recipients, altered context and truncated data fail closed without plaintext staging.
+  required: true
+  verification:
+    kind: manual
+    instructions: Exercise sender and receiver fixtures against supported release pairs including interrupted
+      transfers.
+    timeout_seconds: 600
+  assessment:
+    status: in_progress
+    evidence:
+    - kind: command
+      reference: python -m pytest -n 0 tests/hub/test_hub_export_envelope.py
+    note: 11 sender tests passed including synthetic receiver interoperability. Shared derivation requires
+      a versioned backend API and dependency update.
+    assessed_by: codex-lx-route-f4e1
+    assessed_at: '2026-12-17T15:44:18.405068Z'
 - id: guarded_model_state_consumers
   category: functionality
   title: Media repair and test fixtures preserve backend model write guards
