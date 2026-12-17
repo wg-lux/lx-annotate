@@ -5,7 +5,6 @@ Development settings.
 from __future__ import annotations
 
 import os
-import secrets
 from typing import Any
 
 from lx_annotate.settings.oidc import oidc_scopes_with_center_groups
@@ -16,8 +15,6 @@ from .settings_base import *  # noqa: F403
 # Daphne supplies the WebSocket-capable development runserver for embedded analytics.
 INSTALLED_APPS = ["daphne", *base.INSTALLED_APPS]
 ASGI_APPLICATION = "lx_annotate.asgi.application"
-
-DJANGO_SALT = str(secrets.token_hex(32).encode("ascii"))
 
 REST_FRAMEWORK = base.REST_FRAMEWORK.copy()
 MIDDLEWARE = base.MIDDLEWARE.copy()

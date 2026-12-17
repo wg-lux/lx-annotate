@@ -1508,6 +1508,14 @@ describe('ReportEditorPage draft-driven workflow', () => {
     expect(wrapper.find('.alert-danger').exists()).toBe(true)
   })
 
+  it('loads the newest valid report despite an unrelated malformed older row', async () => {
+    serveHistory([{ ...historyRow, renderedText: 'Vorversion' }, null])
+    const wrapper = mountPage()
+    await flushPromises()
+    expect(hoisted.flowRef.current.activeReportId).toBe(88)
+    wrapper.unmount()
+  })
+
   it('saves against the restored report and version even when another report is newer', async () => {
     const flow = hoisted.flowRef.current
     flow.activeReportId = 88

@@ -16,6 +16,38 @@ source_documents:
   disposition: reference
   note: Test and contract verification boundaries.
 definition_of_done:
+- id: merged_review_regressions
+  category: testing
+  title: Preserve recoverable video and report state through retries and selection changes
+  acceptance:
+  - Playback and failed metadata retries preserve actionable controls and concurrent reimports post once
+    per video.
+  - Timeline edits stay in bounds, invalid lists preserve source, and exports remain linked to the originating
+    video.
+  - Only the selected report is validated, deferred receipts release prepared media, and development inherits
+    the configured identity salt.
+  required: true
+  verification:
+    kind: manual
+    instructions: Run focused frontend lifecycle, report editor, hub reconciliation and settings tests.
+    timeout_seconds: 900
+  assessment:
+    status: verified
+    evidence:
+    - kind: test
+      reference: Vitest --maxWorkers=1 anonymizationStore.identity anonymizationStore.reimport VideoBackfillRepairPanel
+        ReportEditorPage useAuthenticatedVideoStream ExportAnnotations Timeline.lifecycle Timeline.pts-navigation
+        VideoStoreOptimization AnonymizationOverviewComponent passed 268 tests in 12 files. Vue component
+        type checking and changed-file ESLint passed.
+    - kind: test
+      reference: pytest -n 0 tests/hub/test_hub_export_reconciliation.py tests/system/test_config_unit.py
+        tests/system/test_secretspec_environment_contract.py passed 66 tests and 5 subtests. tests/contracts/test_frontend_backend_api_contract.py
+        passed 15 tests. Pyright passed on both changed application modules.
+    note: Reviewed all 21 findings on merged PR 80. Preserve explicit media identity, linked-report version
+      checks, and recovery error propagation. Export jobs resume polling on reselect within the mounted
+      component. Browser and deployment acceptance remain separate.
+    assessed_by: codex-graphify-9f31d2
+    assessed_at: '2026-12-16T17:32:32.623600Z'
 - id: operator_transfer_media_repair
   category: functionality
   title: Users can recover transfer media without bypassing provenance or review

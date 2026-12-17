@@ -58,7 +58,18 @@ describe('VideoBackfillRepairPanel', () => {
     await flushPromises()
     expect(mocks.repairVideoState).toHaveBeenCalledWith(3, undefined)
     expect(mocks.resumeVideoMetadataImport).not.toHaveBeenCalled()
-    await wrapper.get('.btn-primary').trigger('click')
+    mocks.checkProcessedPlaylist.mockResolvedValue('ready')
+    await wrapper.findAll('.btn-outline-primary')[1].trigger('click')
+    await flushPromises()
+    mocks.resumeVideoMetadataImport
+      .mockResolvedValueOnce(false)
+      .mockRejectedValueOnce(new Error('offline'))
+      .mockResolvedValueOnce(true)
+    for (let attempt = 0; attempt < 3; attempt++) {
+      await wrapper.get('.btn-primary').trigger('click')
+      await flushPromises()
+    }
+    expect(wrapper.find('.btn-primary').exists()).toBe(false)
     expect(mocks.resumeVideoMetadataImport).toHaveBeenCalledWith(3, ['technical_metadata'])
   })
 

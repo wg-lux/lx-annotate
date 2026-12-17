@@ -417,6 +417,7 @@ def test_development_preserves_runtime_and_postgres_credentials(monkeypatch, tmp
     resolved = config.load_config()
     monkeypatch.setattr(settings_base, "config", resolved)
     settings = runpy.run_module("lx_annotate.settings.settings_dev")
+    assert settings["DJANGO_SALT"] == settings_base.DJANGO_SALT
     assert os.environ["LX_RUNTIME_ROOT"] == str(tmp_path)
     assert os.environ["DJANGO_SECRET_KEY_FILE"] == str(resolved.secret_key_file)
     assert os.environ["DJANGO_DB_PASSWORD_FILE"] == str(resolved.db_password_file)

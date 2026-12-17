@@ -364,6 +364,20 @@ class HubExportReconciliationTests(TestCase):
         self.assertEqual(job.failure_class, "")
         self.assertEqual(job.retry_count, 0)
 
+        prepare_mock.side_effect = None
+        with patch(
+            "lx_annotate.hub.hub_export_reconciliation.validate_envelope_receipt",
+            side_effect=MediaOperationDeferred("Receipt verification deferred"),
+        ):
+            reconcile_outbound_transfer_job(
+                outbound_job_id=str(job.pk),
+                source_node_key=self.site_node.node_key,
+                source_secret="super-secret",
+            )
+        prepare_mock.return_value.cleanup.assert_called_once_with()
+        job.refresh_from_db()
+        self.assertEqual(job.local_status, OutboundHubTransferJob.LocalStatus.UPLOADING)
+
     @override_settings(LX_ANNOTATE_HUB_EXPORT_STALE_AFTER_SECONDS=60)
     @patch("lx_annotate.hub.hub_export_reconciliation._redispatch_outbound_job")
     def test_recovery_continues_after_one_job_errors_and_reports_it(

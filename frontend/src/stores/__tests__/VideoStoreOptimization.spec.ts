@@ -140,6 +140,22 @@ describe('VideoStore Performance Optimization', () => {
     expect(axiosGet).toHaveBeenCalledTimes(5)
   })
 
+  it('does not cache a filtered timeline as complete after a malformed refresh', async () => {
+    const store = useVideoStore()
+    axiosGet
+      .mockResolvedValueOnce({ data: [] })
+      .mockResolvedValueOnce({ data: [listedVideo] })
+      .mockResolvedValueOnce({ data: [polyp] })
+      .mockResolvedValueOnce({ data: { results: null } })
+    await store.fetchAllVideos()
+    await store.fetchAllSegments(101, true, { sourceKind: 'prediction' })
+    expect(await store.fetchAllSegments(101, true)).toBe(false)
+    expect(store.segments[0].id).toBe(500)
+    axiosPost.mockResolvedValueOnce({ data: { deleted: [500] } })
+    expect(await store.deleteSegment(500)).toBe(true)
+    expect(requireVideo(store, 101).segments).toBeUndefined()
+  })
+
   it('discards a late timeline when switching to an already cached video', async () => {
     const store = useVideoStore()
     axiosGet
