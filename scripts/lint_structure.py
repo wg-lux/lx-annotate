@@ -120,7 +120,8 @@ def validate(root: Path) -> list[str]:
         label = manifest.relative_to(root).as_posix()
         base = manifest.parent
         try:
-            data = _dict(yaml.load(manifest.read_text(), Loader=ManifestLoader), label)
+            source = reference(root, label, "manifest", "file")
+            data = _dict(yaml.load(source.read_text(), Loader=ManifestLoader), label)
             missing = REQUIRED - data.keys()
             if missing:
                 raise ValueError(f"missing required keys: {', '.join(sorted(missing))}")
@@ -188,7 +189,7 @@ def validate(root: Path) -> list[str]:
             reference(base, tests.get("directory"), "tests.directory", "directory")
             _text(tests.get("command"), "tests.command")
             extra_references(data, base)
-        except (ValueError, TypeError, OSError, yaml.YAMLError, RecursionError) as exc:
+        except (ValueError, TypeError, OSError, yaml.YAMLError, RuntimeError) as exc:
             errors.append(f"{label}: {exc}")
 
     callers: dict[Path, list[Path]] = {}

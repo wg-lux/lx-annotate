@@ -647,6 +647,29 @@ class HubExportWorkerTests(TestCase):
                 )
                 self.assertNotIn("cleanup failed", self.job.last_error)
 
+    @patch("lx_annotate.hub.hub_export_worker.requests.post")
+    def test_invalid_receipt_values_are_not_persisted(self, post_mock) -> None:
+        post_mock.return_value = MagicMock(status_code=201)
+        post_mock.return_value.json.return_value = {
+            **self._remote_status(
+                transfer_status="applied",
+                processing_decision="skip_processing_preserved_state",
+            ),
+            "envelope_receipt": {"ciphertext_size": "private-receiver-value"},
+        }
+        result = run_outbound_transfer_job(
+            outbound_job_id=str(self.job.id),
+            source_node_key=self.site_node.node_key,
+            source_secret="super-secret",
+        )
+        result.refresh_from_db()
+        self.assertEqual(
+            result.failure_class, HubExportFailureClass.INTEGRITY_INCONSISTENCY
+        )
+        self.assertIn("Hub envelope receipt is invalid", result.last_error)
+        self.assertNotIn("private-receiver-value", result.last_error)
+        self.assertIsNone(result.envelope_receipt)
+
     def test_applied_status_without_validated_receipt_is_rejected(self) -> None:
         self.job.local_status = OutboundHubTransferJob.LocalStatus.REGISTERING
         self.job.save(update_fields=["local_status", "updated_at"])

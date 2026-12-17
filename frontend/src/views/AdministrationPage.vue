@@ -13,7 +13,7 @@
         class="btn btn-outline-light"
         type="button"
         :disabled="loading"
-        @click="loadAll"
+        @click="loadAll().catch(showRefreshError)"
       >
         {{ refreshLabel }}
       </button>
@@ -728,7 +728,8 @@
 
 <script setup lang="ts">
 import { RouterLink } from 'vue-router'
-import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
+import { computed, onScopeDispose, ref } from 'vue'
+import { usePolling } from '@/composables/usePolling'
 import { isAxiosError } from 'axios'
 import { fetchTerminologyBundles, type TerminologyBundleVersion } from '@/api/terminologyApi'
 import {
@@ -781,7 +782,11 @@ const storageActionPending = ref<string | null>(null)
 const storageWorkPending = ref<string | null>(null)
 const storageOperatorPending = ref<StorageOperatorControlAction | null>(null)
 const pendingChange = ref<{ user: CenterScopeUser; operation: 'assign' | 'revoke' } | null>(null)
-let refreshTimer: number | null = null
+let overviewRevision = 0
+let accessRevision = 0
+let accessPending = false
+let disposed = false
+onScopeDispose(() => { disposed = true })
 
 async function loadStudyPackages() {
   if (loadingStudyPackages.value) return
@@ -797,37 +802,58 @@ async function loadStudyPackages() {
   }
 }
 
+async function refreshOverview() {
+  const revision = ++overviewRevision
+  try {
+    const data = await fetchAdministrationOverview()
+    if (disposed || revision !== overviewRevision) return
+    overview.value = data
+    return data
+  } catch (error) {
+    if (!disposed && revision === overviewRevision) throw error
+  }
+}
+
+function showRefreshError(error: unknown) {
+  if (!disposed) {
+    errorMessage.value = administrationErrorMessage(error, 'Administration konnte nicht geladen werden.')
+  }
+}
+
 async function loadAll() {
+  if (loading.value || saving.value) return
   loading.value = true
   errorMessage.value = ''
+  const revision = accessRevision
   try {
-    overview.value = await fetchAdministrationOverview()
-    if (overview.value.effectivePermissions.centerScopeAdmin) {
+    const data = await refreshOverview()
+    if (data?.effectivePermissions.centerScopeAdmin && revision === accessRevision && !accessPending) {
       await loadAccessUsers()
     }
-  } catch (error: unknown) {
-    errorMessage.value = administrationErrorMessage(
-      error,
-      'Administration konnte nicht geladen werden.'
-    )
   } finally {
-    loading.value = false
+    if (!disposed) loading.value = false
   }
 }
 
 async function loadAccessUsers(page = accessPage.value) {
+  const revision = ++accessRevision
+  accessPending = true
   accessError.value = ''
   try {
     const data = await fetchCenterScopeUsers(page)
+    if (disposed || revision !== accessRevision) return
     accessUsers.value = data.users
     centerChoices.value = data.centers
     accessPage.value = data.page
     accessTotal.value = data.total
   } catch (error: unknown) {
+    if (disposed || revision !== accessRevision) return
     accessError.value = administrationErrorMessage(
       error,
       'Center-Zugriffe konnten nicht geladen werden.'
     )
+  } finally {
+    if (revision === accessRevision) accessPending = false
   }
 }
 
@@ -862,7 +888,7 @@ async function runStorageAction(node: StorageNodeOverview) {
       reason,
       idempotencyKey: crypto.randomUUID()
     })
-    overview.value = await fetchAdministrationOverview()
+    await refreshOverview()
   } catch (error: unknown) {
     errorMessage.value = administrationErrorMessage(
       error,
@@ -892,7 +918,7 @@ async function runStorageWorkCancellation(work: StorageBalanceWorkItem) {
       reason,
       idempotencyKey: crypto.randomUUID()
     })
-    overview.value = await fetchAdministrationOverview()
+    await refreshOverview()
   } catch (error: unknown) {
     errorMessage.value = administrationErrorMessage(
       error,
@@ -924,7 +950,7 @@ async function runStorageOperatorControl(
       idempotencyKey: crypto.randomUUID(),
       ...(work ? { workItemId: work.workItemId } : {})
     })
-    overview.value = await fetchAdministrationOverview()
+    await refreshOverview()
     if (!result.dispatchQueued) {
       errorMessage.value =
         'Storage-Aktion wurde dauerhaft gespeichert und wird nach Wiederherstellung der Queue automatisch zugestellt.'
@@ -984,7 +1010,7 @@ async function submitChange() {
     })
     cancelChange()
     await loadAccessUsers()
-    overview.value = await fetchAdministrationOverview()
+    await refreshOverview()
   } catch (error: unknown) {
     accessError.value = administrationErrorMessage(
       error,
@@ -1069,18 +1095,10 @@ const formatDate = (value: string) =>
     new Date(value)
   )
 
-onMounted(() => {
-  void loadAll()
-  refreshTimer = window.setInterval(() => {
-    if (!saving.value) {
-      void loadAll()
-    }
-  }, 30000)
-})
-onBeforeUnmount(() => {
-  if (refreshTimer !== null) {
-    window.clearInterval(refreshTimer)
-  }
+usePolling({
+  intervalMs: 30_000,
+  task: loadAll,
+  onError: showRefreshError
 })
 </script>
 

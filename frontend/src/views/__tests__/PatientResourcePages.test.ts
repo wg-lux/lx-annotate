@@ -56,6 +56,36 @@ describe('patient resource pages', () => {
     mocks.fetchCases.mockResolvedValue([])
   })
 
+  it.each(['documents', 'medication'])('resets %s on patient changes and ignores late results', async (page) => {
+    const options = {
+      props: { patientId: 7 },
+      global: { stubs: { RouterLink: RouterLinkStub } }
+    }
+    let finish!: () => void
+    const pending = new Promise<void>((resolve) => { finish = resolve })
+    const patient = (id: number) => ({ id, firstName: `Name-${String(id)}` })
+    mocks.getPatient.mockImplementation(patient)
+    mocks.getMedicalLedger.mockResolvedValue(null)
+    mocks.fetchTimeline.mockImplementation((id: number) => ({ patient: patient(id), results: [] }))
+    const wrapper = page === 'documents'
+      ? mount(PatientDocumentsPage, options)
+      : mount(PatientMedicationPage, options)
+    await flushPromises()
+    expect(wrapper.text()).toContain('Name-7')
+
+    mocks.fetchCases.mockReturnValueOnce(pending.then(() => []))
+    await wrapper.setProps({ patientId: 8 })
+    expect(wrapper.text()).not.toContain('Name-7')
+    expect(wrapper.text()).toContain('Patient #8')
+    await wrapper.setProps({ patientId: 9 })
+    await flushPromises()
+    expect(wrapper.text()).toContain('Name-9')
+    finish()
+    await flushPromises()
+    expect(wrapper.text()).toContain('Name-9')
+    expect(wrapper.text()).not.toContain('Name-8')
+  })
+
   it('shows every media occurrence and all cases sharing an examination', async () => {
     mocks.fetchTimeline.mockResolvedValue({
       patient: {

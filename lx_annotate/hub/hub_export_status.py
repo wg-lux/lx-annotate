@@ -83,10 +83,12 @@ def validate_envelope_receipt(
             envelope=prepared.envelope,
             receipt=receipt,
         )
-    except ValueError as exc:
+    except ValueError:
+        # Validation errors can contain receiver input. This message is persisted
+        # and audited by both the worker and reconciliation.
         raise RemoteTransferIntegrityError(
-            f"Hub envelope receipt mismatch: {exc}",
-        ) from exc
+            "Hub envelope receipt is invalid or does not match the envelope.",
+        ) from None
     if (
         receipt.ciphertext_sha256 != prepared.ciphertext_sha256
         or receipt.ciphertext_size != prepared.ciphertext_size

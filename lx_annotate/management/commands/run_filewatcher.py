@@ -141,4 +141,4 @@ class Command(BaseCommand):
         except KeyboardInterrupt:
             self.stdout.write(self.style.WARNING("File watcher interrupted"))
         except Exception as exc:
-            raise CommandError(str(exc)) from exc
+            raise CommandError(f"File watcher failed: {type(exc).__name__}") from None

@@ -270,9 +270,11 @@ def test_production_settings_export_hub_transfer_routes(tmp_path: Path) -> None:
         assert production_app.conf.result_backend_transport_options == {
             "visibility_timeout": 93600,
         }
-        assert "hub_transfer" in {
-            queue.name for queue in app.conf.task_queues
-        }
+        queues = {queue.name for queue in app.conf.task_queues}
+        assert "hub_transfer" in queues
+        assert "frame_extraction" not in queues
+        assert "endoreg_db.frame_extraction_request" not in app.conf.task_routes
+        assert not hasattr(settings_prod, "CELERY_FRAME_EXTRACTION_QUEUE")
 
         for task_name in (
             "endoreg_db.tasks.video_hls_materialization",

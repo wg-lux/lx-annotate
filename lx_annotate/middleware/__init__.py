@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import re
 
-PDF_STREAM_PATH_RE = re.compile(r"^/api/media/pdfs/\d+/stream/?$")
+PDF_STREAM_PATH_RE = re.compile(r"/(?:endoreg-api|api)/media/pdfs/[0-9]+/stream/?")
 
 
 class PdfStreamFrameOptionsMiddleware:
@@ -19,7 +19,7 @@ class PdfStreamFrameOptionsMiddleware:
     def __call__(self, request):
         response = self.get_response(request)
 
-        if PDF_STREAM_PATH_RE.match(request.path_info):
+        if PDF_STREAM_PATH_RE.fullmatch(request.path_info):
             response["X-Frame-Options"] = "SAMEORIGIN"
 
         return response

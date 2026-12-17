@@ -69,6 +69,12 @@ function renderRow(file: FileItem = video, technicalDetails = true) {
 }
 
 describe('AnonymizationOverviewRow', () => {
+  it('shows prior rejection in the clinical view only for a flagged row', () => {
+    expect(renderRow(video, false).text()).not.toContain('Bereits abgelehnt')
+    expect(renderRow({ ...video, previouslyRejected: true }, false).text())
+      .toContain('Bereits abgelehnt')
+  })
+
   it('offers only one failed PDF retry and honors denied reimport', async () => {
     const file = {
       ...video,

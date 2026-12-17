@@ -118,6 +118,7 @@
             @click="$emit('inspect', candidate, row)"
           >
             {{ row.label }}
+            <small class="d-block">{{ suggestionSource(candidate.source) }}</small>
             <small
               v-if="!canAddFindingFromRail(row)"
               class="d-block"
@@ -251,6 +252,7 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
 import { RouterLink, useRoute } from 'vue-router'
+import { suggestionSource } from './useFindingRecommendations'
 import type { FindingRecommendation } from '@/api/findingRecommendations'
 import type { FindingStatusFilter } from './reportingValidationPresentation'
 import { groupFindingSections, type FindingStatusRow } from './reportingFindingReference'

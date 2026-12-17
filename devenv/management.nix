@@ -17,7 +17,7 @@ let
     REPO_ROOT="''${WORKING_DIR:-${env.WORKING_DIR}}"
     cd "$REPO_ROOT"
   '';
-  staticRootSetup = ''
+  staticRootGuard = ''
     static_root="''${DJANGO_STATIC_ROOT:-$REPO_ROOT/staticfiles}"
     if [ "''${static_root%/}" = "$REPO_ROOT/static" ]; then
       echo "❌ Misconfigured DJANGO_STATIC_ROOT: $static_root"
@@ -25,7 +25,9 @@ let
       echo "   Use $REPO_ROOT/staticfiles as STATIC_ROOT and run collectstatic."
       exit 1
     fi
-
+  '';
+  staticRootSetup = ''
+    ${staticRootGuard}
     if [ -L "$static_root" ]; then
       static_root="$(readlink -f "$static_root")"
     fi
@@ -256,54 +258,12 @@ in
 
         git submodule update --init --recursive
 
-        ensure_vite_manifest_runtime() {
-          local static_root manifest entry_file asset_path
-          static_root="''${DJANGO_STATIC_ROOT:-$REPO_ROOT/staticfiles}"
-          if [ "''${static_root%/}" = "$REPO_ROOT/static" ]; then
-            echo "❌ Misconfigured DJANGO_STATIC_ROOT: $static_root"
-            echo "   DJANGO_STATIC_ROOT must not point to $REPO_ROOT/static (Vite source assets)."
-            echo "   Use $REPO_ROOT/staticfiles as STATIC_ROOT and run collectstatic."
-            return 1
-          fi
-          manifest="$static_root/.vite/manifest.json"
+        ${staticRootGuard}
+        if ! ${pythonBin} lx_annotate_assets/__init__.py --root "$static_root"; then
+          echo "Check the Vite bundle in $static_root or rebuild with devenv shell -- vue-build." >&2
+          exit 1
+        fi
 
-          if [ ! -f "$manifest" ]; then
-            echo "❌ Missing Vite manifest: $manifest"
-            echo "   Run: devenv shell -- vue-build"
-            return 1
-          fi
-
-          entry_file="$(${pythonBin} - "$manifest" <<'PY'
-import json
-import sys
-
-manifest_path = sys.argv[1]
-try:
-    with open(manifest_path, "r", encoding="utf-8") as f:
-        data = json.load(f)
-except Exception:
-    sys.exit(2)
-
-entry = data.get("src/main.ts", {}).get("file")
-if not entry:
-    sys.exit(3)
-print(entry)
-PY
-)"
-          if [ -z "$entry_file" ]; then
-            echo "❌ Vite manifest has no src/main.ts entry: $manifest"
-            return 1
-          fi
-
-          asset_path="$static_root/$entry_file"
-          if [ ! -f "$asset_path" ]; then
-            echo "❌ Vite manifest points to missing asset: $asset_path"
-            return 1
-          fi
-        }
-
-        ensure_vite_manifest_runtime || exit 1
-        
         echo "🌀 Starting Daphne using Venv Python..."
         
         if [ -z "''${DJANGO_SETTINGS_MODULE:-}" ]; then

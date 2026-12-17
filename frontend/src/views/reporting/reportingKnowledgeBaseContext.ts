@@ -36,29 +36,32 @@ const readRecord = (value: unknown): Record<string, unknown> =>
     ? (value as Record<string, unknown>)
     : {}
 
-const readNonEmptyString = (...values: unknown[]): string | null => {
-  for (const value of values) {
-    if (typeof value === 'string' && value.trim()) {
+function identitySegment(camel: unknown, snake: unknown): string {
+  const values = [camel, snake]
+    .filter((value) => value !== undefined)
+    .map((value) => {
+      if (value == null) return ''
+      if (typeof value !== 'string' || value.includes('@')) {
+        throw new Error('Ungültige Terminologiebindung der Untersuchung.')
+      }
       return value.trim()
-    }
+    })
+  if (new Set(values).size > 1) {
+    throw new Error('Widersprüchliche Terminologiebindung der Untersuchung.')
   }
-  return null
+  return values[0] ?? ''
 }
 
 export function readReportingKnowledgeBaseIdentity(
   value: unknown
 ): ReportingKnowledgeBaseIdentity | null {
   const record = readRecord(value)
-  const moduleName = readNonEmptyString(record.knowledgeBaseModule, record.knowledge_base_module)
-  const moduleVersion = readNonEmptyString(
-    record.knowledgeBaseVersion,
-    record.knowledge_base_version
-  )
-  if (!moduleName && !moduleVersion) {
-    return null
-  }
+  const moduleName = identitySegment(record.knowledgeBaseModule, record.knowledge_base_module)
+  const moduleVersion = identitySegment(record.knowledgeBaseVersion, record.knowledge_base_version)
+  // Older unbound examinations persist both fields as empty strings.
+  if (!moduleName && !moduleVersion) return null
   if (!moduleName || !moduleVersion) {
-    return null
+    throw new Error('Unvollständige Terminologiebindung der Untersuchung.')
   }
   return { moduleName, moduleVersion }
 }

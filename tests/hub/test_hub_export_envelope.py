@@ -16,6 +16,11 @@ from cryptography.hazmat.primitives.ciphers import Cipher, algorithms, modes
 from cryptography.hazmat.primitives.ciphers.aead import AESGCM
 from cryptography.hazmat.primitives.kdf.hkdf import HKDF
 from django.test import override_settings
+from endoreg_db.models import Center, NetworkNode, TransferJob
+from endoreg_db.services.hub.transfer_envelope import (
+    HubMediaEnvelopeError,
+    prepare_inbound_hub_envelope,
+)
 
 from lx_annotate.hub.hub_export_envelope import (
     HubExportEnvelopeConfig,
@@ -154,6 +159,72 @@ def test_envelope_streams_ciphertext_and_exactly_replays(tmp_path: Path) -> None
         ".ciphertext",
         ".json",
     }
+
+
+@pytest.mark.parametrize(
+    ("change", "code"),
+    [
+        ("recipient", "recipient_key_unavailable"),
+        ("context", "recipient_key_authentication_failed"),
+        ("truncated", "ciphertext_size_mismatch"),
+    ],
+)
+def test_installed_receiver_rejects_changed_export(
+    tmp_path: Path, change: str, code: str
+) -> None:
+    payload = b"synthetic processed report"
+    prepared, key, _ = _prepare(root=tmp_path, payload=payload)
+    metadata = prepared.envelope
+    if change == "recipient":
+        key = X25519PrivateKey.generate()
+    elif change == "context":
+        # Match the changed registration so only authenticated context can reject it.
+        metadata = metadata.model_copy(update={"transfer_key": "site-01:report:0002"})
+    else:
+        with prepared.ciphertext_path.open("r+b") as output:
+            output.truncate(len(payload) - 1)
+
+    job = TransferJob(
+        transfer_key=metadata.transfer_key,
+        source_node=NetworkNode(node_key="site-01"),
+        target_node=NetworkNode(node_key="hub-01"),
+        source_center=Center(center_key="center-01"),
+        resource_kind="report",
+        resource_hash="report-resource-01",
+        transfer_mode="metadata_and_processed_media",
+        resource_rows={
+            "raw_pdf_state": {
+                "processed_file_sha256": hashlib.sha256(payload).hexdigest()
+            }
+        },
+    )
+    private_path = tmp_path / "recipient.pem"
+    private_path.touch(mode=0o600)
+    private_path.write_bytes(
+        key.private_bytes(
+            serialization.Encoding.PEM,
+            serialization.PrivateFormat.PKCS8,
+            serialization.NoEncryption(),
+        )
+    )
+    with (
+        override_settings(
+            ENDOREG_HUB_TRANSFER_RECIPIENT_PRIVATE_KEY_FILES=(str(private_path),),
+            ENDOREG_HUB_TRANSFER_REQUIRE_ROOT_OWNED_PRIVATE_KEYS=False,
+        ),
+        prepared.ciphertext_path.open("rb") as source,
+        pytest.raises(HubMediaEnvelopeError) as rejected,
+        prepare_inbound_hub_envelope(
+            transfer_job=job,
+            ciphertext_stream=source,
+            ciphertext_size=prepared.ciphertext_path.stat().st_size,
+            staged_ciphertext_sha256=prepared.ciphertext_sha256,
+            envelope_json=metadata.model_dump_json(),
+            media_role="processed",
+        ),
+    ):
+        pytest.fail("Receiver exposed a plaintext stream before rejecting the export")
+    assert rejected.value.rejection_code == code
 
 
 def test_replay_rejects_changed_source(tmp_path: Path) -> None:

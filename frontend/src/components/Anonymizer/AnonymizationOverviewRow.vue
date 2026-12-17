@@ -12,6 +12,9 @@
         ></i>
         <div class="filename-details">
           <span class="fw-medium filename-text">{{ getFileDisplayName(file) }}</span>
+          <div v-if="file.previouslyRejected === true" class="small fw-bold text-danger">
+            Bereits abgelehnt – bitte erneut prüfen
+          </div>
           <div
             v-if="patientContext"
             class="small mt-1"

@@ -287,7 +287,11 @@ describe('ReportingShell single source of truth', () => {
       [endpoint]: {
         patientExaminationId: 314, revision: 3, knowledgeBaseModule: PINNED_MODULE,
         knowledgeBaseVersion: PINNED_VERSION, templateName: 'default_template', accepted: [],
-        candidates: [recommendation, { ...recommendation, id: 'b'.repeat(64), finding: 'outside_template' }]
+        candidates: [
+          recommendation,
+          { ...recommendation, id: 'b'.repeat(64), finding: 'outside_template' },
+          { ...recommendation, id: 'c'.repeat(64), source: 'llm', evidence: 'Befund' }
+        ]
       }
     })
     const wrapper = mountShell()
@@ -297,7 +301,7 @@ describe('ReportingShell single source of truth', () => {
     seedBrowserDraft(browserDraft({ revision: 3, verificationStatus: 'verified', persistencePolicy: 'persistable' }))
     await flushPromises()
     const scope = wrapper.get('[data-filter="suggested"]')
-    expect(scope.text()).toContain('(1)')
+    expect(scope.text()).toContain('(2)')
     await scope.trigger('click')
     await wrapper.get('.is-suggested [aria-pressed]').trigger('click')
     const inspector = wrapper.get('#reporting-clinical-inspector')
@@ -325,8 +329,11 @@ describe('ReportingShell single source of truth', () => {
       expect(flow.addFinding).not.toHaveBeenCalled()
       expect(hoisted.axiosApi.post).toHaveBeenCalledWith(endpoint, decision)
     }
-    expect(wrapper.find('.is-suggested').exists()).toBe(false)
-    expect(wrapper.find('#reporting-clinical-inspector mark').exists()).toBe(false)
+    expect(wrapper.findAll('.is-suggested')).toHaveLength(1)
+    expect(wrapper.get('.is-suggested').text()).toContain('KI-Entwurf')
+    expect(inspector.get('mark').text()).toBe('Befund')
+    expect(inspector.text()).toContain('Terminologie')
+    expect(hoisted.axiosApi.post).toHaveBeenCalledTimes(1)
   })
 
   describe('knowledge-base binding', () => {

@@ -357,7 +357,7 @@ import {
   canCancelImport,
   canRepairVideoState,
   canCheckPlayback,
-  visibleHlsMaterializations,
+  isHlsMaterializationActive,
   isAnonymizationProcessing,
   getFileDisplayName,
   getFilePatientContext,
@@ -853,12 +853,6 @@ const isProcessing = (file: FileItem) => {
     !pollingProtection.canProcessMedia.value(file.id, mediaType)
   )
 }
-
-const isHlsMaterializationActive = (file: FileItem) =>
-  visibleHlsMaterializations(file).some(
-    (materialization) =>
-      materialization.status === 'queued' || materialization.status === 'materializing'
-  )
 
 const hasActiveMonitoringState = () =>
   overviewFiles.value.some(

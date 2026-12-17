@@ -262,6 +262,41 @@ describe('AdministrationPage', () => {
     vi.useRealTimers()
   })
 
+  it('skips overlapping polls and stops refreshing after unmount', async () => {
+    let finish!: (data: typeof overview) => void
+    api.fetchOverview.mockReturnValueOnce(new Promise((resolve) => { finish = resolve }))
+    const wrapper = mount(AdministrationPage, { global: { stubs: { RouterLink: RouterLinkStub } } })
+    await vi.advanceTimersByTimeAsync(60_000)
+    expect(api.fetchOverview).toHaveBeenCalledTimes(1)
+    finish(overview)
+    await flushPromises()
+    await vi.advanceTimersByTimeAsync(30_000)
+    expect(api.fetchOverview).toHaveBeenCalledTimes(2)
+    wrapper.unmount()
+    await vi.advanceTimersByTimeAsync(30_000)
+    expect(api.fetchOverview).toHaveBeenCalledTimes(2)
+  })
+
+  it('keeps the selected access page when an older refresh finishes late', async () => {
+    const first = { page: 1, total: 26, pageSize: 25, users: [], centers: [] }
+    let finish!: (data: typeof first) => void
+    api.fetchUsers.mockResolvedValueOnce(first)
+      .mockReturnValueOnce(new Promise((resolve) => { finish = resolve }))
+      .mockResolvedValueOnce({ ...first, page: 2 })
+    const wrapper = mount(AdministrationPage, { global: { stubs: { RouterLink: RouterLinkStub } } })
+    await flushPromises()
+    await vi.advanceTimersByTimeAsync(30_000)
+    const next = wrapper.findAll('button').find((button) => button.text() === 'Weiter')
+    if (!next) throw new Error('Missing access pagination')
+    await next.trigger('click')
+    await flushPromises()
+    expect(wrapper.text()).toContain('Seite 2')
+    finish(first)
+    await flushPromises()
+    expect(wrapper.text()).toContain('Seite 2')
+    wrapper.unmount()
+  })
+
   it('shows sanitized monitoring and read-only effective roles', async () => {
     const wrapper = mount(AdministrationPage, { global: { stubs: { RouterLink: RouterLinkStub } } })
     await flushPromises()

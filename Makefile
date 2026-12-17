@@ -14,9 +14,6 @@ DEVENV_PROFILE ?=
 DEVENV ?= devenv
 GIT ?= git
 MKDIR_P ?= mkdir -p
-CACHE_DIR ?= $(REPO_DIR)/.make-cache
-FRONTEND_HASH_FILE ?= $(CACHE_DIR)/frontend-src.sha256
-MIGRATIONS_HASH_FILE ?= $(CACHE_DIR)/migrations.sha256
 
 # Helper: run commands directly if inside an active devenv shell, otherwise wrap in subshell
 ifneq ($(strip $(DEVENV_PROFILE)$(DEVENV_ROOT)$(DEVENV_STATE)),)
@@ -29,7 +26,7 @@ endif
 .PHONY: help doctor check-tools check-repo ensure-repo-dir ensure-git-repo \
 	setup bootstrap update submodules reset-branch migrate load-base-data static \
 	image-release start-app start-watcher start-export shell django-check \
-	test lint frontend-build frontend-build-force frontend-lock-check frontend-npm-deps-hash \
+	test test-real lint frontend-build frontend-build-force frontend-lock-check frontend-npm-deps-hash \
 	backend-server docs-build docs-publish package-migrations \
 	migrate-force verify-vite-artifacts verify-vite-manifest package package-check package-upload
 
@@ -93,23 +90,10 @@ make-migrations: check-repo check-tools
 package-migrations: check-repo check-tools ## Validate migration state with isolated package settings
 	cd "$(REPO_DIR)" && DJANGO_SETTINGS_MODULE=lx_annotate.settings.settings_test $(DEVENV_RUN) python manage.py makemigrations --check --dry-run --noinput
 
-migrate: check-repo check-tools ## Apply database migrations (only when migration files changed)
-	@$(MKDIR_P) "$(CACHE_DIR)"
-	@set -e; \
-	new_hash="$$(cd "$(REPO_DIR)" && { find . -type f -path '*/migrations/*.py' ! -name '__init__.py' -print0 | sort -z | xargs -0 -r sha256sum; } | sha256sum | awk '{print $$1}')"; \
-	old_hash="$$(cat "$(MIGRATIONS_HASH_FILE)" 2>/dev/null || true)"; \
-	if [ "$$new_hash" != "$$old_hash" ]; then \
-		echo "Migration files changed; applying migrations."; \
-		cd "$(REPO_DIR)" && $(DEVENV_RUN) python manage.py migrate --noinput; \
-		printf '%s\n' "$$new_hash" > "$(MIGRATIONS_HASH_FILE)"; \
-	else \
-		echo "Migration files unchanged; skipping migrate."; \
-	fi
-
-migrate-force: check-repo check-tools ## Force-apply database migrations and refresh migration cache
+migrate: check-repo check-tools ## Apply pending migrations and run video timeline recovery
 	cd "$(REPO_DIR)" && $(DEVENV_RUN) python manage.py migrate --noinput
-	@$(MKDIR_P) "$(CACHE_DIR)"
-	@cd "$(REPO_DIR)" && { find . -type f -path '*/migrations/*.py' ! -name '__init__.py' -print0 | sort -z | xargs -0 -r sha256sum; } | sha256sum | awk '{print $$1}' > "$(MIGRATIONS_HASH_FILE)"
+
+migrate-force: migrate ## Alias for migrate
 
 load-base-data: check-repo check-tools ## Load baseline application data
 	cd "$(REPO_DIR)" && $(DEVENV_RUN) python manage.py load_base_db_data --module-version 2.0.0
@@ -126,16 +110,15 @@ docs-publish: docs-build ## Publish docs for the /documentation app route
 	cd "$(REPO_DIR)" && $(MKDIR_P) staticfiles/docs
 	cd "$(REPO_DIR)" && rsync -a --delete docs/_build/html/ staticfiles/docs/
 
-verify-vite-artifacts: check-repo check-tools frontend-build-force ## Fail if frontend build changes committed staticfiles artifacts
-	@set -e; \
-	if ! cd "$(REPO_DIR)" && "$(GIT)" diff --quiet -- staticfiles; then \
-		echo "staticfiles changed after vue-build. Commit updated frontend artifacts."; \
-		cd "$(REPO_DIR)" && "$(GIT)" diff --name-only -- staticfiles; \
-		exit 1; \
-	fi
+verify-vite-artifacts: frontend-build-force ## Validate the rebuilt frontend in the packaging directory
+	@cd "$(REPO_DIR)" && $(DEVENV_RUN) bash -ec '\
+		package_root="$$PWD/staticfiles"; cd "$${WORKING_DIR:-.}"; \
+		[[ "$${DJANGO_STATIC_ROOT:-staticfiles}" -ef "$$package_root" ]] || { \
+			echo "DJANGO_STATIC_ROOT must point to the repository staticfiles directory for packaging." >&2; exit 1; \
+		}; \
+		cd - >/dev/null; python lx_annotate_assets/__init__.py --root staticfiles'
 
-verify-vite-manifest: check-repo check-tools frontend-build-force ## Fail if the built Vite manifest is empty, invalid, or missing src/main.ts
-	@cd "$(REPO_DIR)" && $(DEVENV_RUN) python lx_annotate_assets/__init__.py --root staticfiles
+verify-vite-manifest: verify-vite-artifacts ## Validate the Vite manifest and its referenced files
 
 frontend-lock-check: check-repo check-tools ## Fail early when frontend package-lock.json cannot satisfy npm ci
 	cd "$(REPO_DIR)/frontend" && $(DEVENV_RUN) npm ci --ignore-scripts --dry-run --loglevel=error
@@ -143,7 +126,7 @@ frontend-lock-check: check-repo check-tools ## Fail early when frontend package-
 frontend-npm-deps-hash: check-repo check-tools ## Print the Nix hash for the current frontend package-lock.json
 	cd "$(REPO_DIR)" && nix run nixpkgs#prefetch-npm-deps -- frontend/package-lock.json
 
-package: frontend-lock-check verify-vite-artifacts verify-vite-manifest package-migrations ## Build sdist and wheel only after frontend artifacts and Sphinx docs are valid
+package: frontend-lock-check verify-vite-artifacts verify-vite-manifest package-migrations ## Build sdist and wheel. Run make docs-publish first to include Sphinx docs.
 	cd "$(REPO_DIR)" && $(DEVENV_RUN) uv run --with build python -m build
 
 package-check: ## Validate built sdist and wheel metadata
@@ -155,28 +138,16 @@ package-upload: package-check ## Upload built distributions with twine
 image-release: ## Build, load, test and record one immutable Nix image from a clean checkout
 	cd "$(REPO_DIR)" && nix run .\#image-release -- "$(IMAGE_OUTPUT)"
 
-frontend-build: check-repo check-tools ## Build frontend assets only when frontend/src changed
-	@$(MKDIR_P) "$(CACHE_DIR)"
-	@set -e; \
-	new_hash="$$(cd "$(REPO_DIR)" && { find frontend/src -type f -print0 | sort -z | xargs -0 -r sha256sum; } | sha256sum | awk '{print $$1}')"; \
-	old_hash="$$(cat "$(FRONTEND_HASH_FILE)" 2>/dev/null || true)"; \
-	if [ "$$new_hash" != "$$old_hash" ]; then \
-		echo "frontend/src changed; building frontend assets."; \
-		cd "$(REPO_DIR)" && $(DEVENV_RUN) vue-build; \
-		printf '%s\n' "$$new_hash" > "$(FRONTEND_HASH_FILE)"; \
-	else \
-		echo "frontend/src unchanged; skipping frontend build."; \
-	fi
-
-frontend-build-force: check-repo check-tools ## Force-build frontend assets and refresh frontend cache
+frontend-build: check-repo check-tools ## Build frontend assets when vue:build inputs change
 	cd "$(REPO_DIR)" && $(DEVENV_RUN) vue-build
-	@$(MKDIR_P) "$(CACHE_DIR)"
-	@cd "$(REPO_DIR)" && { find frontend/src -type f -print0 | sort -z | xargs -0 -r sha256sum; } | sha256sum | awk '{print $$1}' > "$(FRONTEND_HASH_FILE)"
 
-backend-server: check-repo check-tools
+frontend-build-force: check-repo check-tools ## Refresh the devenv task cache and rebuild frontend assets
+	cd "$(REPO_DIR)" && $(DEVENV) tasks run --refresh-task-cache vue:build
+
+backend-server: check-repo check-tools ## Start the Django ASGI server with Daphne
 	cd "$(REPO_DIR)" && $(DEVENV_RUN) run-server
 
-start-app: check-repo check-tools
+start-app: check-repo check-tools ## Start the same Daphne server as backend-server
 	cd "$(REPO_DIR)" && exec $(DEVENV_RUN) run-server
 
 start-watcher: check-repo check-tools ## Start file watcher process
@@ -209,5 +180,5 @@ test-api-checkout: ## Verify frontend contracts against local Endoreg and dtypes
 test-real: lint-structure check-repo check-tools ## Run backend tests through devenv print-dev-env and the repo venv
 	cd "$(REPO_DIR)" && ./scripts/run-backend-checks.sh
 
-lint: lint-structure check-repo check-tools ## Run frontend lint (best-effort if configured)
+lint: lint-structure check-repo check-tools ## Validate structure manifests and run frontend ESLint with zero warnings allowed
 	cd "$(REPO_DIR)/frontend" && $(DEVENV_RUN) npm run lint

@@ -186,7 +186,10 @@ def plan_storage_balance_recovery(*, maximum: int) -> StorageBalanceRecoveryPlan
 
     from endoreg_db.models import StorageBalanceWorkItem, StorageRotation
 
-    rows = list(
+    # Limit diagnostics, not candidates. A run can scan all refused rows, but
+    # only one chunk and a bounded sample of refusals need to stay in memory.
+    refusal_limit = maximum * 4
+    rows = (
         StorageBalanceWorkItem.objects.filter(
             status="rotation_requested",
             rotation__state__in=[
@@ -204,12 +207,18 @@ def plan_storage_balance_recovery(*, maximum: int) -> StorageBalanceRecoveryPlan
             "rotation__verification_receipt",
             "cancellation_receipt",
         )
-        .order_by("updated_at", "pk")[: maximum * 4],
+        .order_by("updated_at", "pk")
+        .iterator(chunk_size=min(refusal_limit, 256))
     )
     decisions: list[StorageBalanceRecoveryDecision] = []
     redispatch_count = 0
     for row in rows:
         decision = classify_storage_balance_recovery(row)
+        if (
+            decision.disposition is StorageBalanceRecoveryDisposition.REFUSE
+            and len(decisions) - redispatch_count >= refusal_limit
+        ):
+            continue
         decisions.append(decision)
         if decision.disposition is StorageBalanceRecoveryDisposition.REDISPATCH:
             redispatch_count += 1

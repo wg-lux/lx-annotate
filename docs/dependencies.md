@@ -4,7 +4,7 @@ orphan: true
 
 # LX-Annotate dependency inventory
 
-Version 1.9.4. [Python requirements](../pyproject.toml) use the GPU extra of lx-anonymizer and binary and pool extras of psycopg. Versions and wheel availability come from [uv.lock](../uv.lock) for CPython 3.12 on Linux x86-64. A locked wheel does not establish installation success or other platform support. License labels come from matching installed distribution metadata and the [frontend lock](../frontend/package-lock.json). Open refers to declared software licenses. Weight rights require separate evidence.
+Version 1.9.5. [Python requirements](../pyproject.toml) use the GPU extra of lx-anonymizer and binary and pool extras of psycopg. Versions and wheel availability come from [uv.lock](../uv.lock) for CPython 3.12 on Linux x86-64. A locked wheel does not establish installation success or other platform support. License labels come from matching installed distribution metadata and the [frontend lock](../frontend/package-lock.json). Open refers to declared software licenses. Weight rights require separate evidence.
 
 ## Python
 

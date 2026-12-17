@@ -252,6 +252,26 @@ def llm_config(server: str | None = None, model: str | None = None) -> LlmConfig
         ) from error
 
 
+def _model_tags(config: LlmConfig) -> list[dict]:
+    models = request_json(config, "/api/tags").get("models")
+    if not isinstance(models, list) or any(
+        not isinstance(model, dict)
+        or not isinstance(model.get("name"), str)
+        or not model["name"].strip()
+        for model in models
+    ):
+        raise ReportLlmError("invalid_response", "Ungültige Modellliste.", 502)
+    return models
+
+
+def _is_remote_model(model: dict) -> bool:
+    return bool(
+        model.get("remote_host")
+        or model.get("remote_model")
+        or model["name"].endswith(":cloud")
+    )
+
+
 def list_server_models() -> list[dict]:
     """Installed Ollama models per allowlisted server; one failing server never hides the others."""
     raw = settings.REPORTING_LLM
@@ -267,20 +287,11 @@ def list_server_models() -> list[dict]:
         }
         try:
             config = llm_config(name)
-            tags = request_json(config, "/api/tags").get("models")
-            if not isinstance(tags, list):
-                raise ReportLlmError("invalid_response", "Ungültige Modellliste.", 502)
             item["models"] = sorted(
                 {
                     model["name"]
-                    for model in tags
-                    if isinstance(model, dict)
-                    and isinstance(model.get("name"), str)
-                    and not (
-                        model.get("remote_host")
-                        or model.get("remote_model")
-                        or model["name"].endswith(":cloud")
-                    )
+                    for model in _model_tags(config)
+                    if not _is_remote_model(model)
                 }
             )
             item["ready"] = True
@@ -350,26 +361,14 @@ def request_json(config: LlmConfig, path: str, payload: dict | None = None) -> d
 
 
 def check_model(config: LlmConfig) -> None:
-    result = request_json(config, "/api/tags")
-    models = result.get("models")
-    if not isinstance(models, list):
-        raise ReportLlmError(
-            "invalid_response", "Ungültige Modellliste vom LLM-Server.", 502
-        )
-    for model in models:
-        if not isinstance(model, dict):
-            continue
-        name = model.get("name")
-        expected = config.model
-        if ":" not in expected.rsplit("/", 1)[-1]:
-            expected += ":latest"
+    expected = config.model
+    if ":" not in expected.rsplit("/", 1)[-1]:
+        expected += ":latest"
+    for model in _model_tags(config):
+        name = model["name"]
         if name not in {config.model, expected}:
             continue
-        if (
-            model.get("remote_host")
-            or model.get("remote_model")
-            or str(name).endswith(":cloud")
-        ):
+        if _is_remote_model(model):
             raise ReportLlmError(
                 "remote_model",
                 "Cloud-Modelle sind für diese Berichterstellung nicht freigegeben.",

@@ -42,6 +42,9 @@ files:
   - system/test_streamlit_analytics.py
   - media_state_helpers.py
   - system/test_console_scripts_contract.py
+  - system/test_production_celery_routing.py
+  - hub/test_tasks.py
+  - hub/test_hub_export_envelope.py
   - contracts/electrical_timestamp_mapping.yml
   - contracts/test_electrical_timestamp_mapping.py
   - contracts/test_frontend_backend_api_contract.py

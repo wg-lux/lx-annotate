@@ -157,7 +157,9 @@ describe('patientStore ReportingShell boundary', () => {
 
   it('fails closed and exposes an error when a patient row is malformed', async () => {
     // Arrange
-    hoisted.get.mockResolvedValue({ data: [{ id: 9, firstName: 'Ada' }] })
+    hoisted.get.mockResolvedValue({
+      data: [{ id: 9, firstName: 'Ada', lastName: 'Beispiel', updatedAt: false }]
+    })
     const store = usePatientStore()
 
     // Act
@@ -167,6 +169,8 @@ describe('patientStore ReportingShell boundary', () => {
     expect(store.patients).toEqual([])
     expect(store.loading).toBe(false)
     expect(store.error).toContain('Patient list response does not match the expected contract')
+    expect(store.error).toContain('updatedAt must be a string')
+    expect(store.error).not.toContain('Beispiel')
     expect(hoisted.loggerError).toHaveBeenCalledWith(
       'patient-list-load-failed',
       expect.any(TypeError),

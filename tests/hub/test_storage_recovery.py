@@ -11,8 +11,10 @@ from endoreg_db.models import (
     NetworkNode,
     StorageArtifactKind,
     StorageArtifactPlacement,
+    StorageBalanceWorkItem,
     StorageNodeCapability,
     StorageNodeState,
+    StorageReservation,
 )
 from endoreg_db.services.hub.storage_balancing import (
     BalancingPolicy,
@@ -171,7 +173,7 @@ def _node(key: str, domain: str, *, draining: bool) -> StorageNodeState:
     return state
 
 
-def _policy() -> BalancingPolicy:
+def _policy(maximum: int = 1) -> BalancingPolicy:
     from datetime import timedelta
 
     return BalancingPolicy(
@@ -185,27 +187,55 @@ def _policy() -> BalancingPolicy:
         capacity_pressure_basis_points=9_000,
         capacity_target_basis_points=7_000,
         minimum_filesystem_headroom_bytes=10,
-        max_work_items=1,
+        max_work_items=maximum,
     )
+
+
+def _request_rotations(count: int) -> None:
+    source = _node("recovery-source", "rack-a", draining=True)
+    _node("recovery-target", "rack-b", draining=False)
+    for index in range(count):
+        StorageArtifactPlacement.objects.create(
+            storage_node=source,
+            artifact_key=f"artifact:recovery:{index}",
+            artifact_kind=StorageArtifactKind.SIDECAR,
+            role=StorageArtifactPlacement.Role.PRIMARY,
+            state=StorageArtifactPlacement.State.COMMITTED,
+            generation=1,
+            expected_size_bytes=42,
+            sha256="a" * 64,
+            policy_version="placement-v1",
+            committed_at=timezone.now(),
+        )
+    assert len(reconcile_storage_balancing(policy=_policy(count))) == count
+
+
+@pytest.mark.django_db
+def test_recovery_scans_past_refusals_without_expanding_dispatch_budget() -> None:
+    _request_rotations(7)
+    ordered = StorageBalanceWorkItem.objects.order_by("updated_at", "pk")
+    refused = list(ordered[:5])
+    StorageReservation.objects.filter(
+        pk__in=[row.reservation_id for row in refused]
+    ).update(
+        status=StorageReservation.Status.EXPIRED,
+    )
+    plan = plan_storage_balance_recovery(maximum=1)
+    assert plan.redispatch_ids == (ordered[5].pk,)
+    assert [decision.work_item_id for decision in plan.refused] == [
+        row.pk for row in refused[:4]
+    ]
+    assert all(
+        decision.reason == StorageBalanceRecoveryReason.RESERVATION_MISMATCH
+        for decision in plan.refused
+    )
+    assert plan_storage_balance_recovery(maximum=1) == plan
 
 
 @pytest.mark.django_db
 def test_orm_recovery_plan_excludes_persisted_cancellation() -> None:
-    source = _node("recovery-source", "rack-a", draining=True)
-    _node("recovery-target", "rack-b", draining=False)
-    StorageArtifactPlacement.objects.create(
-        storage_node=source,
-        artifact_key="artifact:recovery:1",
-        artifact_kind=StorageArtifactKind.SIDECAR,
-        role=StorageArtifactPlacement.Role.PRIMARY,
-        state=StorageArtifactPlacement.State.COMMITTED,
-        generation=1,
-        expected_size_bytes=42,
-        sha256="a" * 64,
-        policy_version="placement-v1",
-        committed_at=timezone.now(),
-    )
-    work = reconcile_storage_balancing(policy=_policy())[0]
+    _request_rotations(1)
+    work = StorageBalanceWorkItem.objects.get()
 
     initial = plan_storage_balance_recovery(maximum=1)
     assert initial.redispatch_ids == (work.pk,)

@@ -69,14 +69,11 @@ def test_runtime_operator_pause_closes_all_storage_task_admission() -> None:
     assert tasks._storage_balancing_enabled() is False
 
 
-@pytest.mark.django_db
-def test_pause_operator_receipt_dispatch_is_persisted_and_idempotent() -> None:
+def _pause_receipt():
     from endoreg_db.services.hub.storage_operator_control import (
         StorageBalancingPauseRequest,
         set_storage_balancing_paused,
     )
-
-    from lx_annotate.models import StorageOperatorDispatchReceipt
 
     receipt = set_storage_balancing_paused(
         request=StorageBalancingPauseRequest(
@@ -87,6 +84,14 @@ def test_pause_operator_receipt_dispatch_is_persisted_and_idempotent() -> None:
         ),
     )
 
+    return receipt
+
+
+@pytest.mark.django_db
+def test_pause_operator_receipt_dispatch_is_persisted_and_idempotent() -> None:
+    from lx_annotate.models import StorageOperatorDispatchReceipt
+
+    receipt = _pause_receipt()
     assert tasks.dispatch_storage_operator_control_receipt_task.run(str(receipt.pk))
     assert not tasks.dispatch_storage_operator_control_receipt_task.run(str(receipt.pk))
 
@@ -97,6 +102,40 @@ def test_pause_operator_receipt_dispatch_is_persisted_and_idempotent() -> None:
     assert dispatch.control_version == receipt.control_version
     assert dispatch.status == StorageOperatorDispatchReceipt.Status.DISPATCHED
     assert dispatch.attempt_count == 1
+
+
+@pytest.mark.django_db(transaction=True)
+def test_dispatch_excludes_parallel_delivery_and_recovers_after_rollback() -> None:
+    from concurrent.futures import ThreadPoolExecutor
+
+    from django.db import connection, transaction
+
+    from lx_annotate.models import StorageOperatorDispatchReceipt
+
+    dispatch = tasks.dispatch_storage_operator_control_receipt_task.run
+    receipt_id = str(_pause_receipt().pk)
+
+    def redeliver() -> bool:
+        try:
+            return dispatch(receipt_id)
+        finally:
+            connection.close()
+
+    with ThreadPoolExecutor(max_workers=1) as pool:
+        with transaction.atomic():
+            assert dispatch(receipt_id)
+            # Another database session must return without waiting on the
+            # uncommitted outbox insert or attempting a second dispatch.
+            assert not pool.submit(redeliver).result(timeout=5)
+            transaction.set_rollback(True)
+    assert dispatch(receipt_id)
+    assert not dispatch(receipt_id)
+    assert (
+        StorageOperatorDispatchReceipt.objects.get(
+            operator_receipt_id=receipt_id,
+        ).attempt_count
+        == 1
+    )
 
 
 def test_task_module_defers_hub_job_imports_until_execution() -> None:
