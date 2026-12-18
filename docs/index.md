@@ -18,6 +18,7 @@ For installation, choose [local development](SETUP_GUIDE.md),
 
 guides/general-documentation
 SETUP_GUIDE
+guides/settings
 agent_context
 guides/deployment-strategy
 guides/release-readiness

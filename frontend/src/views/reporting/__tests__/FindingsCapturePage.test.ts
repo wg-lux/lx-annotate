@@ -468,6 +468,52 @@ describe('FindingsCapturePage runtime draft flow', () => {
     expect(payload).toMatchObject({ patientInterventions: ['biopsy'], patientFindings: [] })
     await wrapper.get('[data-concept-kind="intervention"] button').trigger('click')
     expect(payload.patientFindings[0]?.finding).toBe('esophagus_polyp')
+    expect(hoisted.flowRef.current.setFindingIntervention).toHaveBeenCalledWith(
+      'finding_1', 'biopsy', true
+    )
+    wrapper.unmount()
+  })
+
+  it('offers catalog consequences only on the linked polyp and waits for confirmation', async () => {
+    hoisted.templateControls.annotationOnly = true
+    const flow = hoisted.flowRef.current
+    flow.selectedTemplateName = null
+    const selectors = hoisted.findingSelectorsRef.current
+    const base = selectors.catalogFindings.value[0]
+    const wound = 'colon_post_intervention_wound'
+    const names = ['colon_polyp', wound, 'post_resection_wound']
+    selectors.catalogFindings = computed(() => names.map((name, id) => ({
+      ...base, id: id + 1, name, displayName: name, classifications: []
+    })))
+    hoisted.catalog.mockImplementation((path: string) => Promise.resolve({
+      data: path.endsWith('/interventions/') ? [{
+        name: 'resection',
+        findings: ['colon_polyp'],
+        causedFindings: ['post_resection_wound', 'outside_catalog']
+      }] : []
+    }))
+    const payload = flow.currentRuntimeDraft.payload
+    payload.patientFindings = ['one', 'two'].map(localId => ({
+      localId, finding: 'colon_polyp', classificationChoices: []
+    }))
+    const wrapper = mountPage()
+    await flushPromises()
+    expect(wrapper.find('fieldset button').exists()).toBe(false)
+    payload.patientFindings[0].interventions = [{ intervention: 'resection' }]
+    await flushPromises()
+    const checkbox = wrapper.get<HTMLInputElement>('input[value="resection"]')
+    expect(checkbox.element.checked).toBe(true)
+    expect(checkbox.element.disabled).toBe(true)
+    expect(payload.patientFindings).toHaveLength(2)
+    const buttons = wrapper.findAll('fieldset button')
+    expect(buttons.map(button => button.text())).toEqual(['+ post_resection_wound', '+ ' + wound])
+    await buttons[1].trigger('click')
+    expect(payload.patientFindings[2]).toMatchObject({ finding: wound })
+    expect(flow.setFindingIntervention).not.toHaveBeenCalled()
+    payload.patientFindings[0].interventions = []
+    await flushPromises()
+    expect(wrapper.find('fieldset button').exists()).toBe(false)
+    expect(checkbox.element.checked).toBe(false)
     wrapper.unmount()
   })
 

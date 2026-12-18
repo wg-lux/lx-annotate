@@ -25,6 +25,9 @@ entrypoints:
   - name: "tasks"
     file: "devTasks/default.nix"
     purpose: "Select the tasks available through devenv tasks run"
+  - name: "local stack"
+    file: "devTasks/dev.nix"
+    purpose: "Prepare and run the loopback development stack through dev:setup and dev:start"
 dependencies:
   internal: ["scripts","nix"]
   external: ["Nix","devenv"]

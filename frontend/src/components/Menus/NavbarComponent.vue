@@ -40,6 +40,18 @@
           </nav>
         </div>
         <ul class="navbar-nav app-topbar-actions">
+          <li class="nav-item">
+            <label class="form-check form-switch d-flex align-items-center gap-2 mb-0">
+              <input
+                v-model="nightMode"
+                class="form-check-input mt-0"
+                type="checkbox"
+                role="switch"
+                aria-label="Nachtmodus"
+              />
+              <span>Nachtmodus</span>
+            </label>
+          </li>
           <li
             v-if="isAuthenticated"
             class="nav-item d-flex align-items-center"
@@ -135,7 +147,7 @@
 </template>
 
 <script setup lang="ts">
-import { computed } from 'vue'
+import { computed, onUnmounted, ref, watch } from 'vue'
 import { usePolling } from '@/composables/usePolling'
 import { useRoute } from 'vue-router'
 import { useAuthKcStore } from '@/stores/auth_kc'
@@ -150,6 +162,28 @@ const { isSidebarOpen } = defineProps<{
 const emit = defineEmits<{
   toggleSidebar: []
 }>()
+
+const nightModeKey = 'lx-annotate.night-mode'
+const nightMode = ref(false)
+try {
+  nightMode.value = localStorage.getItem(nightModeKey) === 'true'
+} catch (error) {
+  logger.error('night-mode-read-failed', error)
+}
+
+const root = document.documentElement
+root.toggleAttribute('data-night-mode', nightMode.value)
+watch(nightMode, (enabled) => {
+  root.toggleAttribute('data-night-mode', enabled)
+  try {
+    localStorage.setItem(nightModeKey, String(enabled))
+  } catch (error) {
+    logger.error('night-mode-save-failed', error)
+  }
+})
+onUnmounted(() => {
+  root.removeAttribute('data-night-mode')
+})
 
 const route = useRoute()
 const authStore = useAuthKcStore()
@@ -277,6 +311,7 @@ usePolling({
 .app-topbar-actions {
   align-items: center;
   flex-direction: row;
+  flex-wrap: wrap;
   gap: 0.5rem;
 }
 

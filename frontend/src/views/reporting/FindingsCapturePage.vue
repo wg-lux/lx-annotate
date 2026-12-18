@@ -86,17 +86,18 @@
 
     <div v-if="currentPayload && resolvedSelectedExaminationId" class="card p-3">
       <ExaminationInterventions
+        ref="interventionCatalog"
         :examination-id="resolvedSelectedExaminationId"
         :finding-label="getFindingLabel"
         with-indications
         @change="dirtySinceMount = true"
       >
-        <template #finding="{ finding: name }">
+        <template #finding="{ finding: name, intervention }">
           <button
             v-if="canAddRelatedFinding(name)"
             class="btn btn-sm btn-outline-primary ms-2 mb-0"
             type="button"
-            @click="onAddFinding(name)"
+            @click="onAddFinding(name, intervention)"
           >
             + {{ getFindingLabel(name) }}
           </button>
@@ -325,6 +326,15 @@
                         />
                         {{ interventionLabel(intervention) }}
                       </label>
+                      <button
+                        v-for="name in followUpFindings(instance)"
+                        :key="name"
+                        type="button"
+                        class="btn btn-sm btn-outline-primary"
+                        @click="onAddFinding(name)"
+                      >
+                        + {{ getFindingLabel(name) }}
+                      </button>
                     </fieldset>
                     <div class="row g-3">
                       <div
@@ -963,8 +973,21 @@ function instancesForFinding(findingName: string): ReportTemplateRuntimePatientF
   )
 }
 
+const interventionCatalog = ref<{ causedFindings?: (name: string) => string[] } | null>(null)
+
+function followUpFindings(instance: ReportTemplateRuntimePatientFindingInput) {
+  if (!instance.interventions?.length) return []
+  const candidates = new Set(instance.interventions.flatMap(
+    entry => interventionCatalog.value?.causedFindings?.(entry.intervention) ?? []
+  ))
+  // The colon wound has no causal edge in older catalogs. Offer it for review only.
+  if (instance.finding === 'colon_polyp') candidates.add('colon_post_intervention_wound')
+  return [...candidates].filter(canAddRelatedFinding)
+}
+
 function canAddRelatedFinding(name: string) {
   return captureSections.value.some((section) =>
+    section.name !== 'unresolved_existing_findings' &&
     section.findings.some((item) => item.finding === name && canAddFinding(item))
   )
 }
@@ -1247,7 +1270,7 @@ async function refreshTemplatesForExamination() {
   }
 }
 
-function onAddFinding(findingName: string) {
+function onAddFinding(findingName: string, intervention?: string) {
   clearMessages()
   const localId = flow.addFinding({ findingName })
   if (!localId) {
@@ -1255,6 +1278,7 @@ function onAddFinding(findingName: string) {
     return
   }
   dirtySinceMount.value = true
+  if (intervention) flow.setFindingIntervention(localId, intervention, true)
   flow.noteFindingAdded(getFindingDefinitionByName(findingName)?.id || 0)
   successMessage.value = `Befund "${getFindingLabel(findingName)}" wurde dem lokalen Entwurf hinzugefügt.`
 }

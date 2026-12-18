@@ -1,5 +1,6 @@
 import { flushPromises, mount } from '@vue/test-utils'
 import { reactive, ref } from 'vue'
+import { reportAiTargetKey } from '../reportBuilderContext'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { useStudyVocabularyStore } from '@/stores/studyVocabularyStore'
 
@@ -348,9 +349,10 @@ function buildFlowStoreWithMissingRequiredClassification() {
   return flow
 }
 
-function mountPage() {
+function mountPage(target = ref<HTMLElement | null>(null)) {
   return mount(ReportEditorPage, {
     global: {
+      provide: { [reportAiTargetKey as symbol]: target },
       stubs: {
         MedicalBlock: {
           template: '<div><slot /></div>'
@@ -529,6 +531,23 @@ describe('ReportEditorPage draft-driven workflow', () => {
     }
   })
 
+  it('keeps the AI toolbar beside the fixed-row editor on remount', async () => {
+    const target = ref<HTMLElement | null>(null)
+    for (const text of ['Draft', 'Paragraph\n'.repeat(100)]) {
+      hoisted.flowRef.current.setRenderedReportText(text, 'manual')
+      const wrapper = mountPage(target)
+      await flushPromises()
+      const editor = wrapper.get<HTMLTextAreaElement>('#report-rendered-text')
+      expect(editor.element.value).toBe(text)
+      expect(editor.element.rows).toBe(14)
+      expect(wrapper.get<HTMLTextAreaElement>('.report-section-note').element.rows).toBe(4)
+      expect(target.value).toBe(wrapper.get('.report-ai-actions').element)
+      expect(target.value?.nextElementSibling).toBe(editor.element)
+      wrapper.unmount()
+      expect(target.value).toBeNull()
+    }
+  })
+
   it('records an intervention without inventing a finding and supports explicit clearing', async () => {
     const flow = hoisted.flowRef.current
     flow.currentRuntimeDraft.payload.patientFindings = []
@@ -601,6 +620,7 @@ describe('ReportEditorPage draft-driven workflow', () => {
       [12, instanceIds[1]]
     ])
     expect(payload.findings[0].interventions).toEqual([intervention])
+    expect(payload.patientInterventions).toEqual(['biopsy'])
   })
 
   it('renders live section preview from the current runtime draft and saves draft findings', async () => {
@@ -1587,9 +1607,11 @@ describe('ReportEditorPage draft-driven workflow', () => {
     expect(wrapper.text()).toContain('Vorlage "withdrawn_template"')
     expect(wrapper.text()).toContain('Der Bericht wurde nicht aktiviert')
     expect(wrapper.text()).not.toContain('Der Bericht wurde geladen (Version 3)')
-    expect(wrapper.get('[data-testid="historical-report-read-only"]').text()).toContain(
-      'Historischer Bericht (nur lesbar)'
-    )
+    const history = wrapper.get<HTMLDetailsElement>('[data-testid="historical-report-read-only"] details')
+    expect(history.element.open).toBe(false)
+    expect(history.get('summary').text()).toContain('Historischer Bericht (nur lesbar)')
+    history.element.open = true
+    expect(wrapper.get('[aria-label="Historischer Berichtstext"]').attributes('readonly')).toBeDefined()
     expect(
       (wrapper.get('[aria-label="Historischer Berichtstext"]').element as HTMLTextAreaElement).value
     ).toBe('Historischer Berichtstext')

@@ -42,6 +42,7 @@
         <div
           v-if="errorMessage"
           class="alert alert-danger py-2"
+          :class="{ 'small mb-1': historicalReadOnlyReport }"
         >
           {{ errorMessage }}
         </div>
@@ -312,7 +313,7 @@
 
                 <label class="form-label">Notiz</label>
                 <textarea
-                  class="form-control"
+                  class="form-control report-section-note"
                   rows="4"
                   placeholder="Text für diesen Abschnitt"
                   :disabled="loading"
@@ -321,58 +322,6 @@
                     onSectionDraftNote(section.name, ($event.target as HTMLTextAreaElement).value)
                   "
                 />
-              </template>
-            </MedicalBlock>
-
-            <MedicalBlock
-              title="Berichtstext"
-              subtitle="Der gespeicherte Befundbericht kann frei bearbeitet werden."
-              icon="ni ni-single-copy-04"
-              icon-bg-class="bg-gradient-primary"
-              :is-complete="!flow.reportAiModel && !!renderedReportPreview.trim()"
-              :is-active="true"
-              :show-action="false"
-              :loading="loading"
-            >
-              <template #default>
-                <div
-                  v-if="flow.reportAiModel"
-                  id="report-ai-review"
-                  class="alert alert-warning py-2"
-                  role="status"
-                >
-                  <strong>KI-Entwurf · {{ flow.reportAiModel }}</strong>
-                  Bitte den gesamten Text vor der Freigabe fachlich prüfen.
-                </div>
-                <label
-                  class="form-label"
-                  for="report-rendered-text"
-                  >Berichtstext bearbeiten</label
-                >
-                <textarea
-                  id="report-rendered-text"
-                  :aria-describedby="flow.reportAiModel ? 'report-ai-review' : undefined"
-                  class="form-control report-text-editor"
-                  data-testid="report-text-editor"
-                  rows="18"
-                  :disabled="loading"
-                  :value="renderedReportPreview"
-                  @input="onRenderedReportInput(($event.target as HTMLTextAreaElement).value)"
-                />
-                <div class="d-flex justify-content-between align-items-center gap-2 mt-2">
-                  <small class="text-muted">
-                    Änderungen werden als Berichtstext gespeichert. Abschnittsnotizen bleiben
-                    separat editierbar.
-                  </small>
-                  <button
-                    class="btn btn-outline-secondary btn-sm"
-                    type="button"
-                    :disabled="loading || !reportTextManuallyEdited"
-                    @click="resetRenderedReportText"
-                  >
-                    Aus Vorlage neu erzeugen
-                  </button>
-                </div>
               </template>
             </MedicalBlock>
 
@@ -416,25 +365,54 @@
           </div>
 
           <aside class="report-preview-panel">
+            <div class="report-writing-panel">
+              <div
+                v-if="flow.reportAiModel"
+                id="report-ai-review"
+                class="alert alert-warning small p-1 mb-0"
+                role="status"
+              >
+                <strong>KI-Entwurf · {{ flow.reportAiModel }}</strong>
+                Bitte den gesamten Text vor der Freigabe fachlich prüfen.
+              </div>
+              <label
+                class="form-label mb-0"
+                for="report-rendered-text"
+                >Berichtstext bearbeiten</label
+              >
+              <div ref="reportAiTarget" class="report-ai-actions" />
+              <textarea
+                id="report-rendered-text"
+                :aria-describedby="flow.reportAiModel ? 'report-ai-review' : undefined"
+                class="form-control report-text-editor"
+                data-testid="report-text-editor"
+                rows="14"
+                :disabled="loading"
+                :value="renderedReportPreview"
+                @input="onRenderedReportInput(($event.target as HTMLTextAreaElement).value)"
+              />
+            </div>
             <div class="report-preview-card">
               <div class="report-preview-toolbar">
-                <div>
-                  <div class="small text-uppercase text-muted fw-semibold tracking-label">
-                    Vorschau
-                    <span v-if="flow.reportAiModel" class="text-warning-emphasis">
-                      · KI-Entwurf prüfen
-                    </span>
-                  </div>
-                  <h6 class="mb-0">{{ selectedTemplateDisplayName }}</h6>
-                </div>
-                <span
-                  class="report-status-pill compact"
-                  :class="canSave ? 'is-draft' : 'is-muted'"
-                >
+                <h6 class="mb-0">{{ selectedTemplateDisplayName }}</h6>
+                <span class="report-status-pill compact" :class="canSave ? 'is-draft' : 'is-muted'">
                   {{ reportWordCount }} Wörter
                 </span>
               </div>
-
+              <div class="d-flex justify-content-between align-items-center gap-2 p-2">
+                <small class="text-muted">
+                  Änderungen werden als Berichtstext gespeichert. Abschnittsnotizen bleiben
+                  separat editierbar.
+                </small>
+                <button
+                  class="btn btn-outline-secondary btn-sm mb-0"
+                  type="button"
+                  :disabled="loading || !reportTextManuallyEdited"
+                  @click="resetRenderedReportText"
+                >
+                  Aus Vorlage neu erzeugen
+                </button>
+              </div>
               <div class="report-preview-meta">
                 <div class="report-preview-fact">
                   <span class="report-preview-label">Patient</span>
@@ -495,9 +473,10 @@
                 </template>
               </fieldset>
 
-              <div class="report-preview-sheet">
+              <details class="report-preview-sheet">
+                <summary>Vorschau</summary>
                 <pre class="report-preview-text">{{ renderedReportPreview }}</pre>
-              </div>
+              </details>
 
               <div class="report-preview-footer">
                 <button
@@ -639,7 +618,8 @@
 
 <script setup lang="ts">
 import { useStudyVocabularyStore } from '@/stores/studyVocabularyStore'
-import { computed, onBeforeUnmount, onMounted, ref, shallowRef, watch } from 'vue'
+import { reportAiTargetKey } from './reportBuilderContext'
+import { computed, inject, onBeforeUnmount, onMounted, ref, shallowRef, watch } from 'vue'
 import { validate as isUuid } from 'uuid'
 import { RouterLink, useRoute, useRouter } from 'vue-router'
 import axiosInstance, { dtypesApi, r } from '@/api/axiosInstance'
@@ -692,6 +672,7 @@ import {
   type ReportingIndicationChoiceOption,
   type ReportingIndicationOption
 } from './reportingIndicationContract'
+import { examinationInterventions } from '@/views/reporting/reportingInterventionContract'
 import { isInterventionList } from './reportingRuntimeContract'
 import { useReportingKnowledgeBase } from './useReportingKnowledgeBase'
 
@@ -718,6 +699,7 @@ type EditorContext = {
   bundleKey: string
 }
 
+const reportAiTarget = inject(reportAiTargetKey, ref<HTMLElement | null>(null))
 const flow = useReportingFlowStore()
 const terminology = useTerminologyStore()
 const patientStore = usePatientStore()
@@ -1031,7 +1013,7 @@ function loadIndicationsForCurrentContext() {
 
 const currentRuntimeDraft = computed(() => flow.currentRuntimeDraft)
 const currentPayload = computed(() => currentRuntimeDraft.value?.payload || null)
-const selectedInterventions = computed(() => currentPayload.value?.patientInterventions ?? [])
+const selectedInterventions = computed(() => examinationInterventions(currentPayload.value).names)
 const findingsByName = computed(
   () => new Map(findingCatalog.value.map((finding) => [finding.name, finding]))
 )
@@ -2228,7 +2210,7 @@ function buildGeneratedReportSections() {
     },
     {
       title: flow.selectedReportLanguage === 'en' ? 'Interventions' : 'Interventionen',
-      lines: selectedInterventions.value.map(
+      lines: (selectedInterventions.value ?? []).map(
         (name) => `- ${localizedConceptLabel(coreConcepts.value?.intervention, name) || name}`
       ),
       showEmpty: false
@@ -2426,7 +2408,7 @@ function buildSaveSubmissionPayload(
     renderedText: renderedReportPreview.value,
     patientData: buildPatientDataPayload(),
     indications: normalizedIndications.value,
-    patientInterventions: currentPayload.value?.patientInterventions,
+    patientInterventions: selectedInterventions.value,
     findings,
     ...(sourceDocumentsChanged.value
       ? { sourceDocumentIds: [...selectedSourceDocuments.value] }
@@ -2710,7 +2692,7 @@ onMounted(async () => {
 
 .report-editor-layout {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) minmax(340px, 420px);
+  grid-template-columns: minmax(0, 1fr) minmax(21rem, 46%);
   gap: 1.25rem;
   align-items: start;
 }
@@ -2742,11 +2724,32 @@ onMounted(async () => {
   background: #f8fafc;
 }
 
+.report-writing-panel {
+  flex: none;
+  max-height: calc(100dvh - var(--editor-top) - 7rem);
+  overflow-y: auto;
+  background: #fff;
+  border: 1px solid #d9e0ea;
+  border-radius: 8px;
+  padding: 0.75rem;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 0.5rem;
+}
+
+.report-section-note,
 .report-text-editor {
-  min-height: 28rem;
-  resize: vertical;
-  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  field-sizing: fixed;
+  resize: none;
+  overflow-y: auto;
+  scrollbar-gutter: stable;
   line-height: 1.55;
+  height: calc(4lh + 1rem);
+}
+
+.report-text-editor {
+  height: min(calc(14lh + 1rem), 42dvh);
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
 }
 
 .section-toggle-row {
@@ -2758,7 +2761,12 @@ onMounted(async () => {
 
 .report-preview-panel {
   position: sticky;
-  top: 1rem;
+  --editor-top: calc(var(--report-header-height, 0px) + 0.5rem);
+  top: var(--editor-top);
+  display: flex;
+  flex-direction: column;
+  max-height: calc(100dvh - var(--editor-top) - 0.5rem);
+  gap: 0.5rem;
 }
 
 .report-preview-card {
@@ -2766,7 +2774,7 @@ onMounted(async () => {
   border-radius: 8px;
   background: #f7f9fc;
   box-shadow: 0 10px 24px rgba(20, 35, 60, 0.08);
-  overflow: hidden;
+  overflow-y: auto;
 }
 
 .report-preview-toolbar {
@@ -2866,7 +2874,7 @@ onMounted(async () => {
   max-height: min(68vh, 780px);
   overflow: auto;
   margin: 1rem;
-  padding: 1.25rem;
+  padding: 0.5rem;
   background: #fff;
   border: 1px solid #e3e7ee;
   border-radius: 6px;
@@ -2899,7 +2907,23 @@ onMounted(async () => {
   }
 
   .report-preview-panel {
-    position: static;
+    display: contents;
+  }
+
+  .report-writing-panel {
+    order: -2;
+    position: sticky;
+    top: var(--editor-top);
+    z-index: 2;
+    max-height: min(52dvh, calc(100dvh - var(--editor-top) - 6rem));
+    padding: 0.5rem;
+  }
+
+  .report-text-editor {
+    height: min(calc(8lh + 1rem), 24dvh);
+  }
+
+  .report-preview-card {
     order: -1;
   }
 }

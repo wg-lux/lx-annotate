@@ -10,6 +10,9 @@ boundaries:
   - "Feature YAML owns readiness; documentation is not production approval."
   - "Do not place secrets or clinical payloads in documentation."
 entrypoints:
+  - name: "Development and production settings"
+    file: "guides/settings.md"
+    purpose: "Select and verify the active Django settings module"
   - name: "Release readiness"
     file: "guides/release-readiness.md"
     purpose: "Compare ecosystem pins and reproduce the isolated release rehearsal"

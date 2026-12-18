@@ -18,6 +18,9 @@ export type ReportBuilderContext = {
   technicalDetails: Readonly<Ref<boolean>>
 }
 
+// The shell owns AI generation. The editor supplies its toolbar location while mounted.
+export const reportAiTargetKey: InjectionKey<Ref<HTMLElement | null>> = Symbol('report-ai-target')
+
 export const reportBuilderContextKey: InjectionKey<ReportBuilderContext> =
   Symbol('report-builder-context')
 

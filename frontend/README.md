@@ -2,6 +2,12 @@
 
 Vue 3 + TypeScript frontend for annotation workflows in LX-Annotate.
 
+## Night mode
+
+Use **Nachtmodus** in the top bar to dim interface colors. The browser remembers
+the switch locally. Clinical images, video, canvas pixels and printed output
+keep their original colors. The screen palette requires CSS relative RGB support.
+
 ## Architecture
 
 - Vue 3 SPA with TypeScript

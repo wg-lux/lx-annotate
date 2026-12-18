@@ -15,6 +15,9 @@ boundaries:
   - "The shared response guard rejects source identity hashes; hash-bearing study workbooks cannot be published."
   - "Lookup and knowledge-base schemas belong to lx_dtypes; never bypass scoped decryption."
 entrypoints:
+  - name: "LX-AI Jobs"
+    file: "views/lx_ai_jobs.py"
+    purpose: "Authorize submission and monitoring of center-scoped GPU Jobs through the local LuxNix socket."
   - name: "media pressure cleanup"
     file: "management/commands/reclaim_media_storage.py"
     purpose: "Coordinate guarded upload and staging reapers and report aggregate retention reasons."

@@ -49,6 +49,31 @@ describe('NavbarComponent annotation statistics status', () => {
     vi.useRealTimers()
   })
 
+  it('applies night mode globally and remembers the switch across mounts', async () => {
+    vi.spyOn(useAnnotationStatsStore(), 'fetchAnnotationStats').mockResolvedValue(undefined)
+    const key = 'lx-annotate.night-mode'
+    const root = document.documentElement
+    const selector = 'input[role="switch"][aria-label="Nachtmodus"]'
+    localStorage.removeItem(key)
+    let wrapper = mountNavbar()
+    try {
+      expect(root.hasAttribute('data-night-mode')).toBe(false)
+      await wrapper.get(selector).setValue(true)
+      expect(root.hasAttribute('data-night-mode')).toBe(true)
+      wrapper.unmount()
+      expect(root.hasAttribute('data-night-mode')).toBe(false)
+      wrapper = mountNavbar()
+      expect(wrapper.get<HTMLInputElement>(selector).element.checked).toBe(true)
+      expect(root.hasAttribute('data-night-mode')).toBe(true)
+      await wrapper.get(selector).setValue(false)
+      expect(root.hasAttribute('data-night-mode')).toBe(false)
+      expect(localStorage.getItem(key)).toBe('false')
+    } finally {
+      wrapper.unmount()
+      localStorage.removeItem(key)
+    }
+  })
+
   it('uses the same logout action as the route guard', async () => {
     fixtures.auth.isAuthenticated = true
     vi.spyOn(useAnnotationStatsStore(), 'fetchAnnotationStats').mockResolvedValue(undefined)

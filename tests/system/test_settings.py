@@ -1,10 +1,18 @@
 from __future__ import annotations
 
+import importlib
 import os
+import runpy
 import subprocess
 import sys
+from collections.abc import Callable
+from types import SimpleNamespace
+from typing import Any
 
+import pytest
 from django.conf import settings
+
+KEYCLOAK_MODULE = "endoreg_db.config.settings.keycloak"
 
 
 def test_which_settings_are_used():
@@ -74,3 +82,110 @@ def test_hub_transfer_tasks_use_their_own_queue() -> None:
             "queue": queue_name,
             "routing_key": queue_name,
         }
+
+
+@pytest.fixture
+def load_dev_settings(monkeypatch: pytest.MonkeyPatch) -> Callable[[str | None], Any]:
+    """Execute settings_dev on the isolated test base without caching the module.
+
+    settings_base is already loaded by settings_test, so the repository .env and
+    its credential files are never read here.
+    """
+    # Importing this package during a test redirects DJANGO_SETTINGS_MODULE;
+    # registering the current value makes monkeypatch restore it.
+    monkeypatch.setenv("DJANGO_SETTINGS_MODULE", settings.SETTINGS_MODULE)
+    # Enforced login must override this; monkeypatch restores the original.
+    monkeypatch.setenv("DJANGO_DEBUG", "True")
+    keycloak_package = importlib.import_module("endoreg_db.config.settings")
+    for name in tuple(os.environ):
+        if name.startswith(("KEYCLOAK_", "OIDC_")):
+            monkeypatch.delenv(name)
+    monkeypatch.setattr(
+        keycloak_package,
+        "keycloak",
+        SimpleNamespace(**runpy.run_module(KEYCLOAK_MODULE)),
+        raising=False,
+    )
+
+    def load(enforce_auth: str | None) -> Any:
+        if enforce_auth is None:
+            monkeypatch.delenv("ENFORCE_AUTH", raising=False)
+        else:
+            monkeypatch.setenv("ENFORCE_AUTH", enforce_auth)
+        values = runpy.run_module("lx_annotate.settings.settings_dev")
+        # Failed assertions print this object, so keep credentials out of it.
+        return SimpleNamespace(
+            ENFORCE_AUTH=values["ENFORCE_AUTH"],
+            DEBUG=values["DEBUG"],
+            HAS_CLIENT_SECRET=bool(values.get("OIDC_RP_CLIENT_SECRET")),
+            MIDDLEWARE=values["MIDDLEWARE"],
+            REST_FRAMEWORK=values["REST_FRAMEWORK"],
+        )
+
+    return load
+
+
+@pytest.mark.parametrize("value", ["1", "true", "True", None])
+def test_dev_settings_enforce_auth_for_true_spellings(load_dev_settings, value) -> None:
+    """Enforcement also loads without any Keycloak environment value."""
+    dev = load_dev_settings(value)
+
+    assert dev.ENFORCE_AUTH is True
+    # Both inputs to EndoReg's role-check bypass must be off.
+    assert dev.DEBUG is False
+    assert os.environ["DJANGO_DEBUG"] == "False"
+    assert dev.REST_FRAMEWORK["DEFAULT_PERMISSION_CLASSES"] == [
+        "rest_framework.permissions.IsAuthenticated",
+        "endoreg_db.authz.permissions.PolicyPermission",
+    ]
+    assert (
+        "endoreg_db.authz.auth.KeycloakJWTAuthentication"
+        in dev.REST_FRAMEWORK["DEFAULT_AUTHENTICATION_CLASSES"]
+    )
+    assert "endoreg_db.authz.middleware.LoginRequiredForAPIsMiddleware" in (
+        dev.MIDDLEWARE
+    )
+
+
+@pytest.mark.parametrize("value", ["0", "false", "False"])
+def test_dev_settings_stay_open_when_auth_is_disabled(load_dev_settings, value) -> None:
+    dev = load_dev_settings(value)
+
+    assert dev.ENFORCE_AUTH is False
+    assert dev.DEBUG is True
+    assert dev.REST_FRAMEWORK["DEFAULT_PERMISSION_CLASSES"] == [
+        "rest_framework.permissions.AllowAny",
+    ]
+
+
+def test_dev_settings_use_resolved_keycloak_secret(
+    load_dev_settings, monkeypatch
+) -> None:
+    """AppConfig reads the secret file; development login must use its result."""
+    from lx_annotate.settings import settings_base
+
+    monkeypatch.setattr(settings_base.config, "keycloak_client_secret", "")
+    assert load_dev_settings("1").HAS_CLIENT_SECRET is False
+
+    monkeypatch.setattr(settings_base.config, "keycloak_client_secret", "synthetic")
+    assert load_dev_settings("1").HAS_CLIENT_SECRET is True
+
+
+@pytest.mark.parametrize("value", ["", "ture", "2"])
+def test_dev_settings_reject_malformed_enforce_auth(load_dev_settings, value) -> None:
+    with pytest.raises(ValueError, match="ENFORCE_AUTH must be a boolean"):
+        load_dev_settings(value)
+
+
+def test_dev_settings_fail_closed_without_keycloak_integration(
+    load_dev_settings, monkeypatch
+) -> None:
+    monkeypatch.delattr("endoreg_db.config.settings.keycloak")
+    monkeypatch.setitem(sys.modules, KEYCLOAK_MODULE, None)
+
+    with pytest.raises(
+        RuntimeError, match="Development Keycloak integration failed to load"
+    ) as error:
+        load_dev_settings("1")
+
+    assert isinstance(error.value.__cause__, ImportError)

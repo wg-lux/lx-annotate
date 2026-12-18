@@ -33,6 +33,7 @@ from .settings_base import (
     STATICFILES_STORAGE,
     STORAGES,
     TEMPLATES,
+    _insecure_dev_secret_key,
     config,
 )
 
@@ -110,7 +111,11 @@ if static_root_path == vite_source_root:
 # 1. SECURITY
 DEBUG = False
 
-if SECRET_KEY.startswith("***UNSAFE") or not SECRET_KEY:
+if (
+    not SECRET_KEY
+    or SECRET_KEY.startswith("***UNSAFE")
+    or SECRET_KEY == _insecure_dev_secret_key
+):
     raise RuntimeError(
         "🚨 PRODUCTION ERROR: DJANGO_SECRET_KEY is missing/unsafe! "
         "Set DJANGO_SECRET_KEY or DJANGO_SECRET_KEY_FILE.",

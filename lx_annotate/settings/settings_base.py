@@ -189,14 +189,14 @@ else:
 SECRET_KEY = config.secret_key
 SECRET_KEY_FALLBACKS = config.secret_key_fallbacks
 
+# Publicly known, so only settings_dev may use it and settings_prod rejects it.
+# Lowercase because Django and settings_prod export every uppercase name.
+_insecure_dev_secret_key = "django-insecure-dev-only-change-me-000000000000"
+
 # Fallback Logic
 if not SECRET_KEY:
-    if _is_dev_settings or os.getenv("DJANGO_DEBUG", "").lower() in {
-        "1",
-        "true",
-        "yes",
-    }:
-        SECRET_KEY = "django-insecure-dev-only-change-me-000000000000"
+    if _is_dev_settings:
+        SECRET_KEY = _insecure_dev_secret_key
     else:
         raise RuntimeError(
             "DJANGO_SECRET_KEY is missing. Set DJANGO_SECRET_KEY or "

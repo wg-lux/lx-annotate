@@ -10,6 +10,9 @@ responsibilities:
 boundaries:
   - "Do not mutate production data or treat fixtures as deployment sources."
 entrypoints:
+  - name: "LX-AI Job API"
+    file: "api/test_lx_ai_jobs.py"
+    purpose: "Exercise training permissions, center isolation and the bounded LuxNix socket protocol."
   - name: "Study recovery rehearsal"
     file: "integration/test_release_restore.py"
     purpose: "Restore synthetic imports to a second PostgreSQL server and verify restart, provenance, replay and export"
@@ -69,3 +72,4 @@ files:
   - api/test_video_state_repair_transcode.py
   - api/test_dataset_lifecycle.py
   - system/test_identity_response_boundary.py
+  - system/test_dev_setup.py

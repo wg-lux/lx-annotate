@@ -12,7 +12,11 @@ let
   runtimeEnvironment = import ./nix/runtime-environment.nix { inherit lib; };
   configuredRuntimeRoot = secret "LX_RUNTIME_ROOT" "";
   masterKeyFile = secret "LX_ANNOTATE_MASTER_KEY_FILE" "";
-  djangoSecretKeyFile = secret "DJANGO_SECRET_KEY_FILE" "";
+  configuredSecretKeyFile = secret "DJANGO_SECRET_KEY_FILE" "";
+  djangoSecretKeyFile =
+    if configuredSecretKeyFile != "" then configuredSecretKeyFile
+    else if isDev then "${config.devenv.state}/secrets/django-signing"
+    else "";
   djangoSaltFile = secret "DJANGO_SALT_FILE" "";
   configuredDatabasePasswordFile = secret "DJANGO_DB_PASSWORD_FILE" "";
   djangoDatabasePasswordFile =

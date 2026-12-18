@@ -9,6 +9,9 @@ responsibilities:
 boundaries:
   - "Do not bypass application storage wrappers or production acceptance gates."
 entrypoints:
+  - name: "development setup"
+    file: "dev_setup.py"
+    purpose: "Provision and run the local stack without replacing credentials or databases"
   - name: "queue retirement"
     file: "check_queue_retirement.py"
     purpose: "Inspect Redis backlog and Celery worker replies without consuming application work."
