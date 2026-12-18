@@ -1744,8 +1744,9 @@ export const useVideoStore = defineStore('video', () => {
         return false
       }
 
+      const segments = normalizeSegmentList(response.data)
       timelineSource = sourceKind
-      replaceSegmentsFromBackend(normalizeSegmentList(response.data), videoId)
+      replaceSegmentsFromBackend(segments, videoId)
       return true
     } catch (error) {
       return handleSegmentFetchError(error, controller.signal)

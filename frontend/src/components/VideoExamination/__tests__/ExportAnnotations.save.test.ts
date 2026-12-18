@@ -168,6 +168,27 @@ describe('per-video export job and local save', () => {
     Reflect.deleteProperty(window, 'showDirectoryPicker')
   })
 
+  it('resumes a late export only on its original video', async () => {
+    routeGets({ jobStatuses: [job('completed')] })
+    let finish!: () => void
+    api.post.mockReturnValueOnce(new Promise((resolve) => {
+      finish = () => {
+        resolve({ data: job('queued') })
+      }
+    }))
+    const wrapper = shallowMount(ExportAnnotations, { props: { videoId: 7 } })
+    await flushPromises()
+    await wrapper.get('button.btn-success').trigger('click')
+    await wrapper.setProps({ videoId: 8 })
+    finish()
+    await vi.advanceTimersByTimeAsync(2000)
+    expect(api.get).not.toHaveBeenCalledWith(`${JOBS}${JOB_ID}/`)
+    await wrapper.setProps({ videoId: 7 })
+    await vi.advanceTimersByTimeAsync(2000)
+    expect(wrapper.find('[data-test="export-save"]').exists()).toBe(true)
+    wrapper.unmount()
+  })
+
   it('polls the started job until completed and then offers saving', async () => {
     const wrapper = await mountAndRunJob([job('running'), job('completed')])
     expect(api.post).toHaveBeenCalledWith(`${JOBS}start/`, expect.any(Object))

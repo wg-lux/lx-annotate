@@ -279,8 +279,6 @@ def _reconcile_outbound_transfer_job(
             expected_source_node_key=source_node_key,
             validated_receipt=validated_receipt,
         )
-        if prepared is not None:
-            prepared.cleanup()
     except RemoteTransferIntegrityError as exc:
         mark_outbound_job_failure(
             outbound_job,
@@ -289,8 +287,6 @@ def _reconcile_outbound_transfer_job(
             failure_class=HubExportFailureClass.INTEGRITY_INCONSISTENCY,
             retryable=False,
         )
-        if prepared is not None:
-            prepared.cleanup()
         return outbound_job
     except TRANSIENT_LOCAL_ERRORS as exc:
         if outbound_job.local_status == outbound_job.LocalStatus.COMPLETED:
@@ -314,9 +310,10 @@ def _reconcile_outbound_transfer_job(
             failure_class=HubExportFailureClass.CONFIGURATION_REJECTION,
             retryable=False,
         )
+        return outbound_job
+    finally:
         if prepared is not None:
             prepared.cleanup()
-        return outbound_job
     emit_hub_export_audit_event(
         "hub_export.reconciled",
         outbound_job=outbound_job,

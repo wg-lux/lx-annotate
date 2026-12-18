@@ -653,7 +653,7 @@ describe('useAuthenticatedVideoStream', () => {
   it('serves the validated playlist to hls.js once instead of requesting it again', async () => {
     const playlistText = '#EXTM3U\n#EXT-X-ENDLIST\n'
     axiosMock.get.mockResolvedValue({
-      data: playlistText,
+      data: '\uFEFF \n' + playlistText,
       headers: { 'content-type': 'application/vnd.apple.mpegurl' }
     })
     mountHost()

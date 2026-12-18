@@ -2339,17 +2339,16 @@ async function applyLatestReportResponse(
   if (!isEditorContextCurrent(context)) {
     return
   }
-  const items = readListPayload(responseData).map((row) =>
-    requireReportListItem(row, context.patientExaminationId)
-  )
-  const report = restoredId === null ? items[0] : items.find((item) => item.id === restoredId)
-  if (!report && flow.activeReportId !== null) {
-    throw new Error('Der verknüpfte Bericht wurde nicht gefunden. Bitte die Berichtsliste prüfen.')
-  }
-  if (!report) {
+  const items = readListPayload(responseData)
+  const index = restoredId === null ? 0 : items.findIndex((row) => readRecord(row).id === restoredId)
+  if (index < 0 || !items.length) {
+    if (flow.activeReportId !== null) {
+      throw new Error('Der verknüpfte Bericht wurde nicht gefunden. Bitte die Berichtsliste prüfen.')
+    }
     clearActiveReportForEmptyHistory()
     return
   }
+  const report = requireReportListItem(items[index], context.patientExaminationId)
   const renderedText = report.renderedText ?? (await loadReportRenderedText(report))
   if (!isEditorContextCurrent(context)) return
   requireHistoricalTemplate({ ...report, renderedText })

@@ -1109,7 +1109,7 @@ function useDragResize(el: HTMLElement, segmentId: number) {
     }
 
     if (mode === 'start') {
-      const left = Math.min(startLeft + horizontalDelta, startLeft + startWidth - 10)
+      const left = Math.max(0, Math.min(startLeft + horizontalDelta, startLeft + startWidth - 10))
       const width = startWidth + (startLeft - left)
       el.style.left = `${String(left)}px`
       el.style.width = `${String(width)}px`
@@ -1118,7 +1118,7 @@ function useDragResize(el: HTMLElement, segmentId: number) {
     }
 
     if (mode === 'end') {
-      const width = Math.max(10, startWidth + horizontalDelta)
+      const width = Math.min(trackPx() - startLeft, Math.max(10, startWidth + horizontalDelta))
       el.style.width = `${String(width)}px`
       el.style.left = `${String(startLeft)}px`
       draftStart = startLeft
@@ -1136,11 +1136,14 @@ function useDragResize(el: HTMLElement, segmentId: number) {
     }
     move(ev)
     const action = mode
-    mode = null
     el.releasePointerCapture(ev.pointerId)
     const width = trackPx()
     const segment = displayedSegments.value.find((item) => item.id === segmentId)
-    if (!segment || !width || getNumericSegmentId(segmentId) === null) return
+    if (!segment || !width || getNumericSegmentId(segmentId) === null) {
+      cancel()
+      return
+    }
+    mode = null
 
     const start = (draftStart / width) * duration.value
     const end = (draftEnd / width) * duration.value
@@ -1170,6 +1173,7 @@ function useDragResize(el: HTMLElement, segmentId: number) {
   el.addEventListener('pointercancel', cancel)
 
   return () => {
+    cancel()
     el.removeEventListener('pointerdown', down)
     el.removeEventListener('pointermove', move)
     el.removeEventListener('pointerup', up)
