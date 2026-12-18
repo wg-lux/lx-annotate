@@ -534,6 +534,91 @@ jobs:
         with:
           packages-dir: publish-dist/
 
+  propose-luxnix:
+    name: Propose the published wheel to LuxNix
+    needs: [build-distribution, publish-pypi]
+    if: ${{ github.repository == 'wg-lux/lx-annotate' && vars.LX_UNANIMOUS_GO_SHA == github.sha }}
+    runs-on: ubuntu-latest
+    environment: luxnix-promotion
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    env:
+      PACKAGE_VERSION: ${{ needs.build-distribution.outputs.package-version }}
+      PIN: modules/nixos/services/lx-annotate-local/options/runtime.nix
+    steps:
+      - *download-distributions
+      - uses: actions/checkout@v7
+        with:
+          repository: wg-lux/luxnix
+          ref: main
+          path: luxnix
+          token: ${{ secrets.LUXNIX_PROMOTION_TOKEN }}
+          persist-credentials: false
+
+      - name: Match the published wheel to tested bytes
+        run: |
+          curl --fail --silent --show-error --retry 8 --retry-all-errors --retry-delay 10 \
+            "https://pypi.org/pypi/lx-annotate/$PACKAGE_VERSION/json" -o published.json
+
+      - name: Update only the verified wheel pin
+        shell: python
+        run: |
+          import base64, hashlib, json, os, re
+          from pathlib import Path
+
+          version = os.environ["PACKAGE_VERSION"]
+          if not re.fullmatch(r"[0-9]+\.[0-9]+\.[0-9]+", version):
+              raise SystemExit("Expected a stable version")
+          name = f"lx_annotate-{version}-py3-none-any.whl"
+          proof = json.loads(Path("dist/RELEASE_EVIDENCE.json").read_text())
+          if proof["commit_sha"] != os.environ["GITHUB_SHA"] or proof["package_versions"]["lx-annotate"] != version:
+              raise SystemExit("Release identity mismatch")
+          digest = hashlib.sha256((Path("dist") / name).read_bytes()).digest()
+          artifact, = [a for a in proof["artifacts"] if a["filename"] == name]
+          wheel, = [w for w in json.loads(Path("published.json").read_text())["urls"] if w["filename"] == name]
+          if wheel["yanked"] or not (artifact["sha256"] == digest.hex() == wheel["digests"]["sha256"]):
+              raise SystemExit("Yanked wheel or digest mismatch")
+          prefix = r"https://files\.pythonhosted\.org/packages/[a-f0-9/]+/lx_annotate-"
+          suffix = r"-py3-none-any\.whl"
+          if not re.fullmatch(prefix + re.escape(version) + suffix, wheel["url"]):
+              raise SystemExit("Unexpected wheel URL")
+          pin = Path("luxnix") / os.environ["PIN"]
+          source = pin.read_text()
+          pattern = rf'url = "{prefix}([0-9]+\.[0-9]+\.[0-9]+){suffix}";(\s+)hash = "sha256-[A-Za-z0-9+/]{{43}}=";'
+          match, = re.finditer(pattern, source)
+          sri = base64.b64encode(digest).decode()
+          replacement = f'url = "{wheel["url"]}";{match[2]}hash = "sha256-{sri}";'
+          if replacement != match[0]:
+              if tuple(map(int, version.split("."))) <= tuple(map(int, match[1].split("."))):
+                  raise SystemExit("Refusing downgrade or changed release bytes")
+              pin.write_text(source[:match.start()] + replacement + source[match.end():])
+
+      - name: Open a release pull request
+        working-directory: luxnix
+        env:
+          GH_TOKEN: ${{ secrets.LUXNIX_PROMOTION_TOKEN }}
+        run: |
+          set -euo pipefail
+          if git diff --quiet -- "$PIN"; then exit 0; fi
+          branch="release/lx-annotate-$PACKAGE_VERSION"
+          title="Pin LX-Annotate $PACKAGE_VERSION"
+          gh auth setup-git
+          git switch -c "$branch"
+          git add -- "$PIN"
+          git -c 'user.name=github-actions[bot]' -c 'user.email=41898282+github-actions[bot]@users.noreply.github.com' commit -m "$title"
+          remote=$(git ls-remote --heads origin "refs/heads/$branch")
+          if [[ -n "$remote" ]]; then
+            git fetch --no-tags origin "refs/heads/$branch"
+            git diff --exit-code --quiet HEAD FETCH_HEAD
+            existing=$(gh pr list --repo wg-lux/luxnix --base main --head "$branch" --state open --json url --jq '.[].url')
+            if [[ -n "$existing" ]]; then echo "$existing"; exit 0; fi
+          else
+            git push origin "HEAD:refs/heads/$branch"
+          fi
+          gh pr create --repo wg-lux/luxnix --base main --head "$branch" --title "$title" \
+            --body "Approved source $GITHUB_SHA from $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
+
   test-testpypi-install:
     name: Install TestPyPI Build On ${{ matrix.os }}
     runs-on: ${{ matrix.os }}

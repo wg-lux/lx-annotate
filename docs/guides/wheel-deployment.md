@@ -9,6 +9,32 @@ application is built in CI as a Python wheel with frontend staticfiles included.
 - Production installs the wheel into a regular Python virtualenv.
 - Production still needs host-level binaries for media and OCR workloads.
 
+## Promote a CI wheel to LuxNix
+
+After approved stable PyPI publication, `propose-luxnix` downloads the tested
+artifact by ID and matches the commit, version and wheel digest to release
+evidence and PyPI. It opens a `release/lx-annotate-VERSION` pull request
+against `wg-lux/luxnix` main for the shared wheel URL and SHA-256. TestPyPI,
+development builds and failed publication cannot trigger promotion.
+
+Configure the protected `luxnix-promotion` environment for trusted release
+tags only. Scope its `LUXNIX_PROMOTION_TOKEN` to LuxNix contents and pull
+requests read/write. Require review on main and prevent the automation
+identity from bypassing branch protection. Keep controller credentials in
+LuxNix. If indexing or proposal creation fails after publication, retry the
+failed job with the same artifact. A different existing branch tree, changed
+release bytes or a downgrade requires investigation.
+
+Review the shared pin and any per-host overrides before merging the pin alone.
+Follow the [protected LuxNix rollout](https://github.com/wg-lux/luxnix/blob/main/docs/deployment-guide.md#release-lx-annotate-to-active-machines).
+Verify the exact plan, backup, schema compatibility and free space for the
+previous runtime before approving a full system switch. A failed preflight
+leaves the active generation in place. Failed startup or acceptance after
+activation triggers host-local wheel and generation recovery. Verify restored
+service health separately. Other successful hosts retain the release. Keep
+writers stopped on a schema mismatch and reconcile data independently.
+An open pull request or a successful publication provides no host acceptance.
+
 ## Local child packages for LX-Annotate 1.9.6
 
 Start from the local EndoReg DB 2.0.1 baseline at

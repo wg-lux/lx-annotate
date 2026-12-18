@@ -275,3 +275,73 @@ def test_release_validation_and_publication_preserve_tested_tag() -> None:
     assert "release.draft || release.prerelease" in script
     assert "updateRef" not in script
     assert "updateRelease" not in script
+
+
+def test_luxnix_proposal_is_bound_to_the_approved_pypi_wheel(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    jobs = yaml.safe_load(_workflow_text())["jobs"]
+    job = jobs["propose-luxnix"]
+    assert set(job["needs"]) == {"build-distribution", "publish-pypi"}
+    assert "vars.LX_UNANIMOUS_GO_SHA == github.sha" in job["if"]
+    assert job["environment"] == "luxnix-promotion"
+    download, checkout, _, verify, propose = job["steps"]
+    assert download == jobs["publish-pypi"]["steps"][0]
+    assert checkout["with"]["repository"] == "wg-lux/luxnix"
+    assert checkout["with"]["persist-credentials"] is False
+    assert "gh pr create" in propose["run"] and "--force" not in propose["run"]
+    subprocess.run(["bash", "-n"], input=propose["run"], text=True, check=True)
+
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setenv("GITHUB_SHA", "a" * 40)
+    monkeypatch.setenv("PACKAGE_VERSION", "1.10.0")
+    monkeypatch.setenv("PIN", job["env"]["PIN"])
+    pin = Path("luxnix") / job["env"]["PIN"]
+    pin.parent.mkdir(parents=True)
+    name = "lx_annotate-1.10.0-py3-none-any.whl"
+    url = f"https://files.pythonhosted.org/packages/ab/cd/{name}"
+    original = (
+        f'url = "{url.replace("1.10.0", "1.9.9")}";\n hash = "sha256-{"A" * 43}=";'
+    )
+    pin.write_text(original)
+    wheel = Path("dist") / name
+    wheel.parent.mkdir()
+    wheel.write_bytes(b"wheel")
+    digest = hashlib.sha256(wheel.read_bytes()).hexdigest()
+    proof = {
+        "commit_sha": "a" * 40,
+        "package_versions": {"lx-annotate": "1.10.0"},
+        "artifacts": [{"filename": name, "sha256": digest}],
+    }
+    Path("dist/RELEASE_EVIDENCE.json").write_text(json.dumps(proof))
+    entry = {
+        "filename": name,
+        "url": url,
+        "digests": {"sha256": digest},
+        "yanked": False,
+    }
+
+    def update(**changes: object) -> None:
+        Path("published.json").write_text(json.dumps({"urls": [entry | changes]}))
+        exec(verify["run"], {})
+
+    for change in (
+        {"yanked": True},
+        {"url": url + '"'},
+        {"digests": {"sha256": "0" * 64}},
+    ):
+        with pytest.raises(SystemExit):
+            update(**change)
+        assert pin.read_text() == original
+    wheel.write_bytes(b"tampered")
+    with pytest.raises(SystemExit, match="digest mismatch"):
+        update()
+    wheel.write_bytes(b"wheel")
+    update()
+    promoted = pin.read_text()
+    assert url in promoted and "A" * 43 not in promoted
+    update()
+    assert pin.read_text() == promoted
+    pin.write_text(promoted.replace("1.10.0", "1.11.0"))
+    with pytest.raises(SystemExit, match="downgrade"):
+        update()
