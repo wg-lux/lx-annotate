@@ -1,5 +1,5 @@
 version = 1
-revision = 5
+revision = 3
 requires-python = "==3.12.*"
 resolution-markers = [
     "platform_machine == 'x86_64' and sys_platform == 'linux'",
@@ -831,11 +831,6 @@ wheels = [
     { url = "https://files.pythonhosted.org/packages/c6/09/64ff51a4cf4e8bdf8423d249b32eca0676e69233009ce9cd5478ba2c9635/django_stubs-6.0.5-py3-none-any.whl", hash = "sha256:9fb9eede9b2fc47b36c3dc4a93652eb959dff45466ec4a580e4a22782192d746", size = 544132, upload-time = "2026-05-25T08:47:00.332Z" },
 ]
 
-[package.optional-dependencies]
-compatible-mypy = [
-    { name = "mypy" },
-]
-
 [[package]]
 name = "django-stubs-ext"
 version = "6.0.5"
@@ -931,7 +926,7 @@ wheels = [
 
 [[package]]
 name = "endoreg-db"
-version = "2.0.0"
+version = "2.0.1"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "celery", extra = ["redis"] },
@@ -945,16 +940,17 @@ dependencies = [
     { name = "django-extensions" },
     { name = "django-filter" },
     { name = "django-ninja" },
+    { name = "django-stubs-ext" },
     { name = "djangorestframework" },
     { name = "drf-spectacular" },
     { name = "faker" },
     { name = "googlemaps" },
     { name = "gunicorn" },
+    { name = "huggingface-hub" },
     { name = "icecream" },
     { name = "kombu" },
-    { name = "lightning-fabric" },
-    { name = "lx-ai-core", extra = ["torch"] },
-    { name = "lx-anonymizer", extra = ["gpu"] },
+    { name = "lx-ai-core" },
+    { name = "lx-anonymizer" },
     { name = "lx-dtypes" },
     { name = "lx-report-generator" },
     { name = "mozilla-django-oidc" },
@@ -964,31 +960,51 @@ dependencies = [
     { name = "pandas" },
     { name = "pillow" },
     { name = "psutil" },
+    { name = "psycopg", extra = ["binary"] },
     { name = "pydantic" },
     { name = "pyjwt" },
+    { name = "pymupdf" },
     { name = "pytesseract" },
     { name = "python-ffmpeg" },
     { name = "python-jose", extra = ["cryptography"] },
     { name = "python-magic" },
-    { name = "pytorch-lightning" },
     { name = "pyyaml" },
     { name = "regex" },
     { name = "requests" },
     { name = "safetensors" },
     { name = "scikit-learn" },
     { name = "scipy" },
-    { name = "snakemake" },
     { name = "spacy" },
-    { name = "torch" },
-    { name = "torchvision" },
     { name = "tqdm" },
-    { name = "transformers" },
     { name = "urllib3" },
     { name = "whitenoise" },
 ]
-sdist = { url = "https://files.pythonhosted.org/packages/f0/04/9e9499d1538fdde8b6ddaf4eb3ff574499c2a363a9466b627825bdb2915b/endoreg_db-2.0.0.tar.gz", hash = "sha256:6cb46bb1818d08d48f096b91a8d0203290a98aeed1cf74810b9ffc2ce2cafab2", size = 5184659, upload-time = "2026-12-16T15:32:21.121Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/50/8d/9e5aed3b5ab8afd80a3b5760c7986cff9ddb564353aa6b8c3e0e3b51a89a/endoreg_db-2.0.1.tar.gz", hash = "sha256:473ec5715f837216a7c15a0134c558abd740261c4fa0b5b7d99074dc7f5e34b4", size = 5233032, upload-time = "2026-12-18T14:52:58.077Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/db/15/326ed16cfcb43320b2de0cf89947ede8f7262bb7edc5a55142d8422d3276/endoreg_db-2.0.0-cp312-cp312-manylinux_2_17_x86_64.manylinux2014_x86_64.whl", hash = "sha256:01d47ba28974d31afbd3bcb8cb04a54c1d05669d14ef866ba0e8b7dfbfdc712d", size = 5419240, upload-time = "2026-12-16T15:32:16.185Z" },
+    { url = "https://files.pythonhosted.org/packages/95/d5/2296d461035877835950eca131f8b6596f81e0f6d12147f9c35df71928af/endoreg_db-2.0.1-cp312-cp312-manylinux_2_17_x86_64.manylinux2014_x86_64.whl", hash = "sha256:fcc521c8237f70d0403166e82e175567876f56d0df2b396d71bfdac0b1bc1f8a", size = 5726293, upload-time = "2026-12-18T14:52:55.159Z" },
+]
+
+[package.optional-dependencies]
+gpu = [
+    { name = "lx-ai-core", extra = ["torch"] },
+    { name = "lx-anonymizer", extra = ["gpu"] },
+    { name = "opencv-python" },
+    { name = "rapidocr" },
+    { name = "snakemake" },
+    { name = "torch" },
+    { name = "torchvision" },
+    { name = "transformers" },
+]
+training = [
+    { name = "lightning-fabric" },
+    { name = "lx-ai-core", extra = ["torch"] },
+    { name = "opencv-python" },
+    { name = "pytorch-lightning" },
+    { name = "rapidocr" },
+    { name = "snakemake" },
+    { name = "torch" },
+    { name = "torchvision" },
+    { name = "transformers" },
 ]
 
 [[package]]
@@ -1619,13 +1635,14 @@ dependencies = [
     { name = "django-vite" },
     { name = "djangorestframework" },
     { name = "drf-spectacular" },
-    { name = "endoreg-db" },
+    { name = "endoreg-db", extra = ["gpu", "training"] },
     { name = "gunicorn" },
     { name = "lx-anonymizer", extra = ["gpu"] },
     { name = "lx-dtypes" },
     { name = "mozilla-django-oidc" },
     { name = "numba" },
     { name = "numpy" },
+    { name = "onnxruntime-gpu" },
     { name = "pillow" },
     { name = "psycopg", extra = ["binary", "pool"] },
     { name = "pydantic" },
@@ -1703,21 +1720,22 @@ requires-dist = [
     { name = "djangorestframework", specifier = ">=3.12.4" },
     { name = "djangorestframework-types", marker = "extra == 'dev'", specifier = ">=0.9.0" },
     { name = "drf-spectacular", specifier = ">=0.28.0" },
-    { name = "endoreg-db", specifier = "==2.0.0" },
+    { name = "endoreg-db", extras = ["gpu", "training"], specifier = "==2.0.1" },
     { name = "flake8", marker = "extra == 'dev'", specifier = ">=7.3.0" },
     { name = "furo", marker = "extra == 'dev'", specifier = ">=2025.9.25" },
     { name = "furo", marker = "extra == 'docs'", specifier = ">=2025.9.25" },
     { name = "gunicorn", specifier = ">=23.0.0" },
     { name = "linkify-it-py", marker = "extra == 'dev'", specifier = ">=2.0.3" },
     { name = "linkify-it-py", marker = "extra == 'docs'", specifier = ">=2.0.3" },
-    { name = "lx-anonymizer", extras = ["gpu"], specifier = ">=1.1.3" },
-    { name = "lx-dtypes", specifier = "==0.9.3" },
+    { name = "lx-anonymizer", extras = ["gpu"], specifier = "==1.1.7" },
+    { name = "lx-dtypes", specifier = "==0.9.4" },
     { name = "mozilla-django-oidc", specifier = ">=4.0.1" },
     { name = "mypy", marker = "extra == 'dev'", specifier = ">=1.16.0" },
     { name = "myst-parser", marker = "extra == 'dev'", specifier = ">=4.0.1" },
     { name = "myst-parser", marker = "extra == 'docs'", specifier = ">=4.0.1" },
     { name = "numba", specifier = ">=0.65.1" },
     { name = "numpy", specifier = ">=1.21.0" },
+    { name = "onnxruntime-gpu", specifier = "==1.32.0" },
     { name = "pillow", specifier = ">=9.0.0" },
     { name = "pip", marker = "extra == 'dev'", specifier = ">=25.2" },
     { name = "pre-commit", marker = "extra == 'dev'", specifier = "==4.6.1" },
@@ -1760,7 +1778,7 @@ provides-extras = ["dev", "docs"]
 
 [[package]]
 name = "lx-anonymizer"
-version = "1.1.6"
+version = "1.1.7"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "certifi" },
@@ -1784,9 +1802,9 @@ dependencies = [
     { name = "spacy" },
     { name = "tesserocr" },
 ]
-sdist = { url = "https://files.pythonhosted.org/packages/be/d2/712c28b4ea424a01e6b9853211f970b3f8b881c24b9a5e5298d0755b56e1/lx_anonymizer-1.1.6.tar.gz", hash = "sha256:adadf6af5d490399cc6da3ad35499f4361a3f9294b1b895ba084654fb67eac4a", size = 16661342, upload-time = "2026-12-14T14:54:36.203Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/ab/73/61e069575655ed58bcf7da373c31a89cd784d12815a222f30cd353f2c1cc/lx_anonymizer-1.1.7.tar.gz", hash = "sha256:d470ef88794dcf0208945fccc093d72e246940e3cd018a1fb5f1025b1220f506", size = 16664699, upload-time = "2026-12-18T12:49:22.036Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/e7/12/417fd624fd09afa3325b48af316b24c0cac7901994de4a1fb5400f14ca7a/lx_anonymizer-1.1.6-cp312-abi3-manylinux_2_34_x86_64.whl", hash = "sha256:83499cd40081000781ac131701c524dd9759b07cce6774113a6d521a7834d576", size = 16647998, upload-time = "2026-12-14T14:54:31.656Z" },
+    { url = "https://files.pythonhosted.org/packages/0b/fc/e0cc552f4f67146836999f4a37a4d214bf435246a53efdc91b8d2f181a15/lx_anonymizer-1.1.7-cp312-abi3-manylinux_2_17_x86_64.manylinux2014_x86_64.whl", hash = "sha256:8ecc5b45cac29348d573547c784605b8eb3311b90cd5639605df4f957ced3590", size = 16819638, upload-time = "2026-12-18T12:49:18.057Z" },
 ]
 
 [package.optional-dependencies]
@@ -1800,35 +1818,29 @@ gpu = [
 
 [[package]]
 name = "lx-dtypes"
-version = "0.9.3"
+version = "0.9.4"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "bibtexparser" },
     { name = "defusedxml" },
     { name = "django" },
     { name = "django-ninja" },
-    { name = "django-stubs", extra = ["compatible-mypy"] },
     { name = "django-stubs-ext" },
     { name = "hl7" },
-    { name = "icecream" },
     { name = "numpy" },
     { name = "openpyxl" },
     { name = "pandas" },
-    { name = "pandas-stubs" },
-    { name = "pandera", extra = ["io", "mypy", "pandas"] },
+    { name = "pandera", extra = ["io", "pandas"] },
     { name = "platformdirs" },
     { name = "pydantic" },
-    { name = "python-ffmpeg" },
     { name = "pyyaml" },
     { name = "requests" },
-    { name = "scikit-learn" },
     { name = "scipy" },
     { name = "tomli-w" },
-    { name = "types-pyyaml" },
 ]
-sdist = { url = "https://files.pythonhosted.org/packages/87/58/80c4df1b19fe98f0a3c31b924171645eb278d2508da92c859c0adb68accb/lx_dtypes-0.9.3.tar.gz", hash = "sha256:d669e1e4c376a537597bf77c968d98a4989a3bf72d8dff3f7b2e8769c5225919", size = 1327746, upload-time = "2026-12-16T14:33:19.371Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/29/80/309c4b8178b7ddfd16fa99cb98adbb6655e7893883afb4333c6ddbe3041f/lx_dtypes-0.9.4.tar.gz", hash = "sha256:d70dfb3d8214f01f1bdd2ac768c2e14df83581c1e8bd7c7c3a53123bb5473477", size = 1329323, upload-time = "2026-12-18T12:54:00.922Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/2e/03/b6f76c54bc8591be158eb09012fa70818dc74effb2f3afd2ae3cfded1a10/lx_dtypes-0.9.3-cp312-cp312-manylinux2014_x86_64.manylinux_2_17_x86_64.whl", hash = "sha256:491cdf33dbbfa5e8607a7afe7e41662b70e3afc85ce58ce7230b32fbcee527cb", size = 3193919, upload-time = "2026-12-16T14:33:16.472Z" },
+    { url = "https://files.pythonhosted.org/packages/0b/3f/7099e8836b1310221750daaf2e810190642da6a49874fd3044b91c664e7c/lx_dtypes-0.9.4-cp312-cp312-manylinux_2_28_x86_64.whl", hash = "sha256:d1b8b69ce6d80c8147c0338901da0dab52d2593b5d8d4f7deb0eaec7c54be9d3", size = 3345001, upload-time = "2026-12-18T12:53:58.688Z" },
 ]
 
 [[package]]
@@ -2101,18 +2113,6 @@ wheels = [
 ]
 
 [[package]]
-name = "numpy-typing-compat"
-version = "20251206.2.4"
-source = { registry = "https://pypi.org/simple" }
-dependencies = [
-    { name = "numpy" },
-]
-sdist = { url = "https://files.pythonhosted.org/packages/42/5f/29fd5f29b0a5d96e2def96ecba3112fc330ecd16e8c97c2b332563c5e201/numpy_typing_compat-20251206.2.4.tar.gz", hash = "sha256:59882d23aaff054a2536da80564012cdce33487657be4d79c5925bb8705fcabc", size = 5011, upload-time = "2025-12-06T20:02:04.942Z" }
-wheels = [
-    { url = "https://files.pythonhosted.org/packages/63/7c/5c2892e6bc0628a2ccf4e938e1e2db22794657ccb374672d66e20d73839e/numpy_typing_compat-20251206.2.4-py3-none-any.whl", hash = "sha256:a82e723bd20efaa4cf2886709d4264c144f1f2b609bda83d1545113b7e47a5b5", size = 6300, upload-time = "2025-12-06T20:01:57.578Z" },
-]
-
-[[package]]
 name = "nvidia-cublas"
 version = "13.1.0.3"
 source = { registry = "https://pypi.org/simple" }
@@ -2261,7 +2261,7 @@ wheels = [
 
 [[package]]
 name = "onnxruntime-gpu"
-version = "1.26.0"
+version = "1.32.0"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "flatbuffers" },
@@ -2270,7 +2270,7 @@ dependencies = [
     { name = "protobuf" },
 ]
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/94/fd/59bee7cffaa435da44fefdeb63e29c61de4dbfa4b279852f59cd02c042ae/onnxruntime_gpu-1.26.0-cp312-cp312-manylinux_2_27_x86_64.manylinux_2_28_x86_64.whl", hash = "sha256:3c01119ed4d9449d60367fa8ccffcd02bd3fe736754284e4b198d131f54edad6", size = 276971796, upload-time = "2026-05-08T19:15:46.192Z" },
+    { url = "https://files.pythonhosted.org/packages/ce/8b/c48e90baf9b9389c4c709dae202938e03a01c7ffc792888bafcf60e9a6b6/onnxruntime_gpu-1.32.0-cp312-cp312-manylinux_2_28_x86_64.whl", hash = "sha256:09637f3e38a1addc308dec5ef825a36eeb786e9615f45ec76aa29909df5cdd36", size = 251396935, upload-time = "2026-11-13T10:44:22.067Z" },
 ]
 
 [[package]]
@@ -2310,24 +2310,6 @@ wheels = [
 ]
 
 [[package]]
-name = "optype"
-version = "0.17.1"
-source = { registry = "https://pypi.org/simple" }
-dependencies = [
-    { name = "typing-extensions" },
-]
-sdist = { url = "https://files.pythonhosted.org/packages/9b/86/e6f1f6f3487492dfcf3b7a2d4e2534d27af6ac05b364b276706906c34865/optype-0.17.1.tar.gz", hash = "sha256:07bfa32b795dea28fba8605a6288d36370d072f25183fb9c29b5a90f4b6f5638", size = 53572, upload-time = "2026-05-17T22:13:28.725Z" }
-wheels = [
-    { url = "https://files.pythonhosted.org/packages/2f/d4/c6a2b043e33f0dd012486dcebe0593585588d400175d22aad42049c88321/optype-0.17.1-py3-none-any.whl", hash = "sha256:82f2508ca31cb21e53a41648482d890fe1f5c6cb153720551af41161555adaf1", size = 65954, upload-time = "2026-05-17T22:13:27.549Z" },
-]
-
-[package.optional-dependencies]
-numpy = [
-    { name = "numpy" },
-    { name = "numpy-typing-compat" },
-]
-
-[[package]]
 name = "ordereddict"
 version = "1.1"
 source = { registry = "https://pypi.org/simple" }
@@ -2357,18 +2339,6 @@ wheels = [
 ]
 
 [[package]]
-name = "pandas-stubs"
-version = "3.0.3.260530"
-source = { registry = "https://pypi.org/simple" }
-dependencies = [
-    { name = "numpy" },
-]
-sdist = { url = "https://files.pythonhosted.org/packages/3d/aa/c41a8a0ff86fd85dbb3ec0c1f3fa488ca64a8b5f82654ae1b07d84acefe5/pandas_stubs-3.0.3.260530.tar.gz", hash = "sha256:d1efe47b2e5a312c047d7feabec5cb7a55365747983420077e9fcbe9ab74f714", size = 113183, upload-time = "2026-05-30T17:47:40.34Z" }
-wheels = [
-    { url = "https://files.pythonhosted.org/packages/0b/e0/99ec5b02203c4e9ce878bc63d8caa06ac1f891e4d63bded9a5ced70fcb4f/pandas_stubs-3.0.3.260530-py3-none-any.whl", hash = "sha256:a6277eb1c8cebf48d9b2413fcd2e9a6b4ff479c934a223c29eacbc3058c4cb55", size = 173780, upload-time = "2026-05-30T17:47:39.13Z" },
-]
-
-[[package]]
 name = "pandera"
 version = "0.30.1"
 source = { registry = "https://pypi.org/simple" }
@@ -2387,10 +2357,6 @@ wheels = [
 [package.optional-dependencies]
 io = [
     { name = "pyyaml" },
-]
-mypy = [
-    { name = "pandas-stubs" },
-    { name = "scipy-stubs" },
 ]
 pandas = [
     { name = "numpy" },
@@ -3329,18 +3295,6 @@ sdist = { url = "https://files.pythonhosted.org/packages/7a/97/5a3609c4f8d58b039
 wheels = [
     { url = "https://files.pythonhosted.org/packages/01/8e/1e35281b8ab6d5d72ebe9911edcdffa3f36b04ed9d51dec6dd140396e220/scipy-1.17.1-cp312-cp312-manylinux_2_27_x86_64.manylinux_2_28_x86_64.whl", hash = "sha256:02ae3b274fde71c5e92ac4d54bc06c42d80e399fec704383dcd99b301df37458", size = 35235890, upload-time = "2026-02-23T00:18:49.188Z" },
     { url = "https://files.pythonhosted.org/packages/65/94/7698add8f276dbab7a9de9fb6b0e02fc13ee61d51c7c3f85ac28b65e1239/scipy-1.17.1-cp312-cp312-musllinux_1_2_x86_64.whl", hash = "sha256:f590cd684941912d10becc07325a3eeb77886fe981415660d9265c4c418d0bea", size = 37625856, upload-time = "2026-02-23T00:19:00.307Z" },
-]
-
-[[package]]
-name = "scipy-stubs"
-version = "1.17.1.5"
-source = { registry = "https://pypi.org/simple" }
-dependencies = [
-    { name = "optype", extra = ["numpy"] },
-]
-sdist = { url = "https://files.pythonhosted.org/packages/02/30/7a2e621918d1317ab972f797161131f2635648ad5d92baf0695dd009e4f9/scipy_stubs-1.17.1.5.tar.gz", hash = "sha256:284b1dd1dd46107a614971d170030d310cd88b2ac6b483f85285ee0ff87720bd", size = 399933, upload-time = "2026-05-25T21:34:33.6Z" }
-wheels = [
-    { url = "https://files.pythonhosted.org/packages/e1/26/d4bc2ba3427a623f79a6c10c8f427c7a55b56eb8b3eddc369319d97f741b/scipy_stubs-1.17.1.5-py3-none-any.whl", hash = "sha256:58ebf054a86c000c72e8982e121c4ead0d3d9ba7a6c38aa5fa71b07f96a427fd", size = 607388, upload-time = "2026-05-25T21:34:32.073Z" },
 ]
 
 [[package]]

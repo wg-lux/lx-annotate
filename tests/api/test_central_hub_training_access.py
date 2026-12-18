@@ -181,6 +181,19 @@ def test_hub_read_and_training_after_raw_deletion(
         portal.centers.add(Center.objects.create(name="Other", center_key="other"))
     client = APIClient()
     client.force_authenticate(user)
+    if membership != "source":
+        denied = client.get("/api/media/videos/")
+        assert denied.status_code == 200
+        assert video.pk not in {
+            row["id"] for row in json.loads(denied.content)["results"]
+        }
+        assert client.get(f"/api/media/videos/{video.pk}/details/").status_code in (
+            403,
+            404,
+        )
+        m2m_add_relation(getattr(user, "groups")).add(
+            Group.objects.get_or_create(name="video:read:cross-center")[0]
+        )
     listing = client.get("/api/media/videos/")
     assert listing.status_code == 200, listing.content
     assert video.pk in {row["id"] for row in json.loads(listing.content)["results"]}

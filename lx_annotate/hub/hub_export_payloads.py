@@ -333,6 +333,7 @@ def _check_report_channels(data: bytes) -> None:
                 or doc.embfile_count()
                 or doc.get_toc()
                 or doc.get_ocgs()
+                or doc.metadata is None
                 or any(
                     doc.metadata.get(k)
                     for k in (

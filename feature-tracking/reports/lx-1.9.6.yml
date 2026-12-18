@@ -2,7 +2,26 @@ application: lx-annotate
 version: "1.9.6"
 decision: HOLD
 review_date: "2026-12-18"
-coordinator: codex-lx195-iris
+coordinator: codex-lx195-7f2
+release_candidate:
+  reviewed_base: b3eb339cae7dbb99e94eb306bf2a8d6dce102f7a
+  assessor: codex-lx195-7f2
+  scope: PyPI distribution only. No fleet activation or clinical approval.
+  endoreg_release: https://github.com/wg-lux/endoreg-db/actions/runs/50318508850
+  endoreg_commit: 44fdcf774e5f69fe3b3c4005f201c84f064c524b
+  linux_x86_64_cp312_pypi_sha256:
+    endoreg-db==2.0.1: fcc521c8237f70d0403166e82e175567876f56d0df2b396d71bfdac0b1bc1f8a
+    lx-anonymizer==1.1.7: 8ecc5b45cac29348d573547c784605b8eb3311b90cd5639605df4f957ced3590
+    lx-dtypes==0.9.4: d1b8b69ce6d80c8147c0338901da0dab52d2593b5d8d4f7deb0eaec7c54be9d3
+  verification: >-
+    All five EndoReg PyPI downloads matched the release artifacts. Each
+    native wheel matched all 1,148 tracked package Python files. The release
+    workflow verified the installed hub, migrations and synthetic processing.
+    The LX release workflow checks all three dependency versions at install.
+  previous_assessment: >-
+    The HOLD decision, source digests, notifications and development evidence
+    below refer to the earlier candidate with EndoReg 2.0.0. They remain part
+    of the audit history. Consult the tag workflow for final artifact digests.
 scope: Development sources with synthetic data only
 source:
   reviewed_base: 87e05a86d59a7ac574efd13d48c46f6c789bd9c1
@@ -19,6 +38,11 @@ source:
   locked_lx_dtypes: "0.9.3"
   locked_lx_anonymizer: "1.1.6"
 publication:
+  user_exception: >-
+    The release owner authorized a one-time exception to unanimity for LX 1.9.6
+    only after the corrected dependencies have been published and verified.
+    The earlier candidate and its digests below remain on hold. The exception
+    does not establish approval for deployment.
   rule: >-
     Keep LX_UNANIMOUS_GO_SHA unset until every participating agent gives
     explicit GO for the same immutable commit and reviewed artifacts.

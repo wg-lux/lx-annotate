@@ -3,38 +3,38 @@
 {
   x86_64-linux = {
     torch = {
-      url = "https://download.pytorch.org/whl/cpu/torch-2.5.1%2Bcpu-cp312-cp312-linux_x86_64.whl";
-      sha256 = "4856f9d6925121d13c2df07aa7580b767f449dfe71ae5acde9c27535d5da4840";
+      url = "https://download-r2.pytorch.org/whl/cpu/torch-2.11.0%2Bcpu-cp312-cp312-manylinux_2_28_x86_64.whl";
+      sha256 = "f82e2ae20c1545bb03997d1cc3143d94e14b800038669ee1aca45808a9acc338";
     };
     torchaudio = {
-      url = "https://download.pytorch.org/whl/cpu/torchaudio-2.5.1%2Bcpu-cp312-cp312-linux_x86_64.whl";
-      sha256 = "b7fbd9c264dcbe28efb061364c76d3770eb13ae692d2982949b583edfb9ed7f5";
+      url = "https://download-r2.pytorch.org/whl/cpu/torchaudio-2.11.0%2Bcpu-cp312-cp312-manylinux_2_28_x86_64.whl";
+      sha256 = "2354248848d06a9ae1e7a12165f800f0dda7df60ecac9fca892322b722b922c0";
     };
     torchvision = {
-      url = "https://download.pytorch.org/whl/cpu/torchvision-0.20.1%2Bcpu-cp312-cp312-linux_x86_64.whl";
-      sha256 = "5f46c7ac7f00a065cb40bfb1e1bfc4ba16a35f5d46b3fe70cca6b3cea7f822f7";
+      url = "https://download-r2.pytorch.org/whl/cpu/torchvision-0.26.0%2Bcpu-cp312-cp312-manylinux_2_28_x86_64.whl";
+      sha256 = "cf547dc0975eb40bc3249be4ccbeb736597d2c3ece305b1c4e5b7a5dd7363567";
     };
     onnxruntime-gpu = {
-      url = "https://files.pythonhosted.org/packages/7c/43/2a4e04f8dbeffad19bbcced4bcd4289bf478921518437404d6b92bdf213b/onnxruntime-1.26.0-cp312-cp312-manylinux_2_27_x86_64.manylinux_2_28_x86_64.whl";
-      sha256 = "9b6dd70599005bd1bf29779f04a91978b92b5e719c11a20068a8f8e535f725b6";
+      url = "https://files.pythonhosted.org/packages/a3/81/55845186c20cba59f614991f4065dea148e48eeb9749893768c85ce64327/onnxruntime-1.32.0-cp312-cp312-manylinux_2_28_x86_64.whl";
+      sha256 = "99e1074c4b2197accd5073052a465361be17b89c093b8ffb6e6bd8f986c52df8";
     };
   };
   aarch64-linux = {
     torch = {
-      url = "https://download.pytorch.org/whl/cpu/torch-2.5.1-cp312-cp312-manylinux_2_17_aarch64.manylinux2014_aarch64.whl";
-      sha256 = "36d1be99281b6f602d9639bd0af3ee0006e7aab16f6718d86f709d395b6f262c";
+      url = "https://download-r2.pytorch.org/whl/cpu/torch-2.11.0%2Bcpu-cp312-cp312-manylinux_2_28_aarch64.whl";
+      sha256 = "70ecb2659af6373b7c5336e692e665605b0201ea21ff51aaea47e1d75ea6b5aa";
     };
     torchaudio = {
-      url = "https://download.pytorch.org/whl/cpu/torchaudio-2.5.1-cp312-cp312-linux_aarch64.whl";
-      sha256 = "6bb65416405f40e00b20701257c16e7493bfdd7188e02e87cc5b389c31c10c2c";
+      url = "https://download-r2.pytorch.org/whl/cpu/torchaudio-2.11.0%2Bcpu-cp312-cp312-manylinux_2_28_aarch64.whl";
+      sha256 = "b9dd2c6ac144001dc6dac38b564c1de73ac26ef0c195d5037c4a94990b0e2b5a";
     };
     torchvision = {
-      url = "https://download.pytorch.org/whl/cpu/torchvision-0.20.1-cp312-cp312-linux_aarch64.whl";
-      sha256 = "9f853ba4497ac4691815ad41b523ee23cf5ba4f87b1ce869d704052e233ca8b7";
+      url = "https://download-r2.pytorch.org/whl/cpu/torchvision-0.26.0%2Bcpu-cp312-cp312-manylinux_2_28_aarch64.whl";
+      sha256 = "17f0b542331fc94230b4214c6d123f038af7330fd81019608c0d2402f3bc3079";
     };
     onnxruntime-gpu = {
-      url = "https://files.pythonhosted.org/packages/f6/a0/3f9d896a0385a36bd04345d6d0b802821a5782adde562e7e135f6bb71c73/onnxruntime-1.26.0-cp312-cp312-manylinux_2_27_aarch64.manylinux_2_28_aarch64.whl";
-      sha256 = "91f2bb870a4b9224eba0a6728c1fa7a9e552b8e59e1083c51fbbc3d013f2b5c0";
+      url = "https://files.pythonhosted.org/packages/4a/8f/1e43fb994513c7c7a9c6965272ef89d963c1bd4080993a6267bf913701d1/onnxruntime-1.32.0-cp312-cp312-manylinux_2_28_aarch64.whl";
+      sha256 = "e36c187006e7a7c8b8d6d57f1a209dd63f52430dca6c282b177718ad6b841054";
     };
   };
 }

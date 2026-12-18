@@ -5,8 +5,11 @@ import hashlib
 import importlib.util
 import io
 import json
+import re
 import tarfile
+import tomllib
 from pathlib import Path
+from urllib.parse import unquote
 
 import pytest
 
@@ -15,6 +18,25 @@ spec = importlib.util.spec_from_file_location(
 )
 release = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(release)
+
+
+@pytest.mark.parametrize("arch", ["x86_64", "aarch64"])
+def test_cpu_wheels_match_locked_runtime(arch):
+    root = Path(__file__).resolve().parents[2]
+    packages = tomllib.loads((root / "uv.lock").read_text())["package"]
+    versions = {p["name"]: p["version"] for p in packages}
+    pins = (root / "nix/cpu-wheels.nix").read_text()
+    block = pins.split(f"{arch}-linux = {{")[1].split("\n  };")[0]
+    urls = re.findall(r'url = "([^"]+)";', block)
+    expected = {"torch", "torchvision", "torchaudio", "onnxruntime-gpu"}
+    for url in urls:
+        name, version, interpreter, abi, platform = unquote(url).split("/")[-1].split("-")
+        key = "onnxruntime-gpu" if name == "onnxruntime" else name
+        expected.remove(key)
+        assert version.removesuffix("+cpu") == versions[key]
+        assert interpreter == abi == "cp312"
+        assert platform.endswith(f"_{arch}.whl")
+    assert not expected
 
 
 @pytest.mark.parametrize("tampered, images", [(False, 1), (True, 1), (False, 2)])

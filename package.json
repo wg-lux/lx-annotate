@@ -1,6 +1,6 @@
 {
   "name": "lx-annotate",
-  "version": "1.0.2",
+  "version": "1.9.6",
   "description": "A package to solve challenges in medical ai and data processing.",
   "directories": {
     "doc": "docs",

@@ -111,19 +111,6 @@
                                   name = pkgs.lib.replaceStrings [ "%2B" ] [ "+" ] (builtins.baseNameOf cpuWheels.${name}.url);
                                 }
                               );
-                          buildInputs =
-                            (old.buildInputs or [ ])
-                            ++ pkgs.lib.optionals (name == "torchaudio") [
-                              pkgs.ffmpeg_6-headless
-                              pkgs.sox
-                            ];
-                          # Torio ships alternative plugins for FFmpeg 4, 5 and 6.
-                          # Package the supported FFmpeg 6 plugin with its libraries.
-                          postInstall =
-                            (old.postInstall or "")
-                            + pkgs.lib.optionalString (name == "torchaudio") ''
-                              rm "$out/${pkgs.python312.sitePackages}/torio/lib/"*ffmpeg[45].so
-                            '';
                           preFixup =
                             (old.preFixup or "")
                             +
@@ -136,21 +123,9 @@
                                   addAutoPatchelfSearchPath "${final.torch}/${pkgs.python312.sitePackages}/torch/lib"
                                 '';
                         });
-                      cudaWheelDependencyNames = [
-                        "nvidia-cublas-cu12"
-                        "nvidia-cuda-cupti-cu12"
-                        "nvidia-cuda-nvrtc-cu12"
-                        "nvidia-cuda-runtime-cu12"
-                        "nvidia-cudnn-cu12"
-                        "nvidia-cufft-cu12"
-                        "nvidia-curand-cu12"
-                        "nvidia-cusolver-cu12"
-                        "nvidia-cusparse-cu12"
-                        "nvidia-nccl-cu12"
-                        "nvidia-nvjitlink-cu12"
-                        "nvidia-nvtx-cu12"
-                        "triton"
-                      ];
+                      cudaWheelDependencyNames = builtins.filter (
+                        name: name == "triton" || pkgs.lib.hasPrefix "cuda-" name || pkgs.lib.hasPrefix "nvidia-" name
+                      ) (builtins.attrNames prev.torch.dependencies);
                       torchWithoutCudaDependencies = prev.torch.overrideAttrs (old: {
                         passthru = (old.passthru or { }) // {
                           dependencies = builtins.removeAttrs old.passthru.dependencies cudaWheelDependencyNames;

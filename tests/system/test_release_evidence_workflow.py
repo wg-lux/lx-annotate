@@ -44,6 +44,7 @@ def test_wheel_workflow_records_and_revalidates_release_evidence() -> None:
     assert '"commit_sha": os.environ["RELEASE_COMMIT_SHA"]' in workflow
     assert '"release_assessor": os.environ["RELEASE_ACTOR"]' in workflow
     assert '"endoreg-db": version("endoreg-db")' in workflow
+    assert '"lx-anonymizer": version("lx-anonymizer")' in workflow
     assert '"lx-dtypes": version("lx-dtypes")' in workflow
     assert ".venv/bin/python - <<'PY'" in workflow
     assert "hashlib.sha256(artifact.read_bytes()).hexdigest()" in workflow
@@ -53,6 +54,7 @@ def test_wheel_workflow_records_and_revalidates_release_evidence() -> None:
         for job in ("test-artifact-install", "test-testpypi-install")
     ]
     assert steps[0] == steps[1]
+    assert "'lx-anonymizer'" in steps[0]["run"]
     assert "if" not in steps[0]
     assert "continue-on-error" not in steps[0]
     acceptance = next(

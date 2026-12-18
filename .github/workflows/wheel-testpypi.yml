@@ -197,6 +197,7 @@ jobs:
               "package_versions": {
                   "lx-annotate": os.environ["PACKAGE_VERSION"],
                   "endoreg-db": version("endoreg-db"),
+                  "lx-anonymizer": version("lx-anonymizer"),
                   "lx-dtypes": version("lx-dtypes"),
               },
               "artifacts": [
@@ -339,7 +340,7 @@ jobs:
                       "-c",
                       "import json; from importlib.metadata import version; "
                       "print(json.dumps({name: version(name) for name in "
-                      "('lx-annotate', 'endoreg-db', 'lx-dtypes')}))",
+                      "('lx-annotate', 'endoreg-db', 'lx-anonymizer', 'lx-dtypes')}))",
                   ],
                   text=True,
               )

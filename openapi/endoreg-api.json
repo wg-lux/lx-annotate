@@ -11079,9 +11079,6 @@
             "description": "No response body"
           }
         },
-        "security": [
-          {}
-        ],
         "tags": [
           "anonymization"
         ]
@@ -11123,9 +11120,6 @@
             "description": "No response body"
           }
         },
-        "security": [
-          {}
-        ],
         "tags": [
           "anonymization"
         ]
@@ -11208,7 +11202,7 @@
     },
     "/endoreg-api/anonymization/{file_id}/current/": {
       "get": {
-        "description": "Set current file for validation and return patient data",
+        "description": "Return patient data only for an unambiguous, in-scope review target.",
         "operationId": "anonymization_current_retrieve",
         "parameters": [
           {
@@ -11225,15 +11219,12 @@
             "description": "No response body"
           }
         },
-        "security": [
-          {}
-        ],
         "tags": [
           "anonymization"
         ]
       },
       "post": {
-        "description": "Set current file for validation and return patient data",
+        "description": "Return patient data only for an unambiguous, in-scope review target.",
         "operationId": "anonymization_current_create",
         "parameters": [
           {
@@ -11250,15 +11241,12 @@
             "description": "No response body"
           }
         },
-        "security": [
-          {}
-        ],
         "tags": [
           "anonymization"
         ]
       },
       "put": {
-        "description": "Set current file for validation and return patient data",
+        "description": "Return patient data only for an unambiguous, in-scope review target.",
         "operationId": "anonymization_current_update",
         "parameters": [
           {
@@ -11275,9 +11263,6 @@
             "description": "No response body"
           }
         },
-        "security": [
-          {}
-        ],
         "tags": [
           "anonymization"
         ]
@@ -11302,9 +11287,6 @@
             "description": "No response body"
           }
         },
-        "security": [
-          {}
-        ],
         "tags": [
           "anonymization"
         ]
@@ -11329,9 +11311,6 @@
             "description": "No response body"
           }
         },
-        "security": [
-          {}
-        ],
         "tags": [
           "anonymization"
         ]
@@ -11356,9 +11335,6 @@
             "description": "No response body"
           }
         },
-        "security": [
-          {}
-        ],
         "tags": [
           "anonymization"
         ]
@@ -12750,9 +12726,6 @@
             "description": "No response body"
           }
         },
-        "security": [
-          {}
-        ],
         "tags": [
           "media-management"
         ]
@@ -12765,9 +12738,6 @@
             "description": "No response body"
           }
         },
-        "security": [
-          {}
-        ],
         "tags": [
           "media-management"
         ]
@@ -12791,9 +12761,6 @@
             "description": "No response body"
           }
         },
-        "security": [
-          {}
-        ],
         "tags": [
           "media-management"
         ]
@@ -12825,9 +12792,6 @@
             "description": "No response body"
           }
         },
-        "security": [
-          {}
-        ],
         "tags": [
           "media-management"
         ]
@@ -12851,9 +12815,6 @@
             "description": "No response body"
           }
         },
-        "security": [
-          {}
-        ],
         "tags": [
           "media-management"
         ]
@@ -12868,9 +12829,6 @@
             "description": "No response body"
           }
         },
-        "security": [
-          {}
-        ],
         "tags": [
           "media-management"
         ]
@@ -12883,9 +12841,6 @@
             "description": "No response body"
           }
         },
-        "security": [
-          {}
-        ],
         "tags": [
           "media-management"
         ]
@@ -13129,7 +13084,6 @@
     },
     "/endoreg-api/media/pdfs/sensitive-metadata/": {
       "get": {
-        "description": "GET /api/media/pdfs/sensitive-metadata/\n\nlist sensitive metadata for reports only.\nReplaces legacy /api/pdf/sensitivemeta/list/",
         "operationId": "media_pdfs_sensitive_metadata_list",
         "responses": {
           "200": {
@@ -14094,7 +14048,6 @@
     },
     "/endoreg-api/media/sensitive-metadata/": {
       "get": {
-        "description": "GET /api/media/sensitive-metadata/\n\nlist all sensitive metadata (combined reports and Videos).\nSupports filtering by content_type, status, etc.\n\nQuery parameters:\n- content_type: 'pdf' | 'video' (optional)\n- verified: Filter by verification status\n- ordering: Sort field\n- search: Search in patient names",
         "operationId": "media_sensitive_metadata_retrieve",
         "responses": {
           "200": {

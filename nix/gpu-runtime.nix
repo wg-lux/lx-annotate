@@ -4,41 +4,44 @@ pkgs: final: prev:
 let
   inherit (pkgs) lib;
   site = pkgs.python312.sitePackages;
+  # CUDA 13 wheels share nvidia/cu13/lib except the independently named libraries.
   cudaComponents = {
-    nvidia-cublas-cu12 = "cublas";
-    nvidia-cuda-cupti-cu12 = "cuda_cupti";
-    nvidia-cuda-nvrtc-cu12 = "cuda_nvrtc";
-    nvidia-cuda-runtime-cu12 = "cuda_runtime";
-    nvidia-cudnn-cu12 = "cudnn";
-    nvidia-cufft-cu12 = "cufft";
-    nvidia-curand-cu12 = "curand";
-    nvidia-cusolver-cu12 = "cusolver";
-    nvidia-cusparse-cu12 = "cusparse";
-    nvidia-nccl-cu12 = "nccl";
-    nvidia-nvjitlink-cu12 = "nvjitlink";
-    nvidia-nvtx-cu12 = "nvtx";
+    nvidia-cudnn-cu13 = "cudnn";
+    nvidia-cusparselt-cu13 = "cusparselt";
+    nvidia-nccl-cu13 = "nccl";
+    nvidia-nvshmem-cu13 = "nvshmem";
   };
-  cudaNames = builtins.attrNames cudaComponents;
-  libraryPath = name: "${final.${name}}/${site}/nvidia/${cudaComponents.${name}}/lib";
+  cudaNames = builtins.filter (lib.hasPrefix "nvidia-") (
+    map (p: p.name) (builtins.fromTOML (builtins.readFile ../uv.lock)).package
+  );
+  libraryPath = name: "${final.${name}}/${site}/nvidia/${cudaComponents.${name} or "cu13"}/lib";
   cudaLibraryPaths = map libraryPath cudaNames;
-  # ELF dependencies between wheel outputs need explicit build edges. In
-  # particular cuSPARSE dynamically links nvJitLink although its wheel metadata
-  # does not declare that dependency.
   nativeDependencies = {
-    nvidia-cudnn-cu12 = [ "nvidia-cublas-cu12" ];
-    nvidia-cufft-cu12 = [ "nvidia-nvjitlink-cu12" ];
-    nvidia-cusolver-cu12 = [
-      "nvidia-cublas-cu12"
-      "nvidia-cusparse-cu12"
-      "nvidia-nvjitlink-cu12"
+    nvidia-cudnn-cu13 = [ "nvidia-cublas" ];
+    nvidia-cusolver = [
+      "nvidia-cublas"
+      "nvidia-cusparse"
+      "nvidia-nvjitlink"
     ];
-    nvidia-cusparse-cu12 = [ "nvidia-nvjitlink-cu12" ];
+    nvidia-cusparse = [ "nvidia-nvjitlink" ];
   };
   withNativeLibraries =
     name: dependencies:
     prev.${name}.overrideAttrs (old: {
       nativeBuildInputs = (old.nativeBuildInputs or [ ]) ++ [ pkgs.autoAddDriverRunpath ];
-      buildInputs = (old.buildInputs or [ ]) ++ map (dep: final.${dep}) dependencies;
+      buildInputs =
+        (old.buildInputs or [ ])
+        ++ map (dep: final.${dep}) dependencies
+        ++ lib.optional (name == "nvidia-cudnn-cu13") pkgs.zlib;
+      # Single-host CDI needs neither RDMA nor MPI/SHMEM cluster transports.
+      postInstall =
+        (old.postInstall or "")
+        + lib.optionalString (name == "nvidia-cufile") ''
+          rm "$out/${site}/nvidia/cu13/lib/libcufile_rdma.so.1"
+        ''
+        + lib.optionalString (name == "nvidia-nvshmem-cu13") ''
+          rm "$out/${site}/nvidia/nvshmem/lib/"nvshmem_{bootstrap_{mpi,pmix,shmem},transport_{ibdevx,ibgda,libfabric,ucx}}.so.3
+        '';
       # libcuda is the only intentional unresolved ELF dependency: it is supplied
       # by the selected host driver at runtime. All CUDA user-space libs must resolve.
       autoPatchelfIgnoreMissingDeps = [ "libcuda.so.1" ];
