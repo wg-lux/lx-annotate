@@ -80,7 +80,13 @@ files:
   - src/stores/studySelectionStore.ts
   - src/stores/studySetupDraftStore.ts
   - src/components/AnalyticsFrame.vue
+  - src/views/ScientificExports.vue
+  - src/components/Export/ScientificExplorer.vue
+  - src/components/Export/science.ts
+  - src/components/Export/__tests__/ScientificExplorer.test.ts
+  - src/components/VideoExamination/ActivationStatistics.vue
   - src/components/VideoExamination/ElectricalActivationLane.vue
+  - src/components/VideoExamination/ActivationStatistics.vue
   - src/components/VideoExamination/__tests__/ElectricalActivationLane.test.ts
   - src/components/AnnotationLabelSelector.vue
   - src/components/__tests__/AnnotationLabelSelector.test.ts

@@ -247,6 +247,12 @@ export function createAppRouter(history: RouterHistory = createWebHistory('/')) 
         }
       },
       {
+        path: '/scientific-exports',
+        name: 'Wissenschaftliche Exporte',
+        component: () => import('@/views/ScientificExports.vue'),
+        meta: { description: 'Lokale Tabellen auswerten und wissenschaftliche Diagramme exportieren.' }
+      },
+      {
         path: '/export',
         name: 'Export',
         component: () => import('@/views/Export.vue'),

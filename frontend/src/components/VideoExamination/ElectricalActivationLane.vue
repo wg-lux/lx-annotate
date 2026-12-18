@@ -12,6 +12,19 @@
     <select v-if="overview && overview.activationLogs.length > 1" v-model.number="logId" class="form-select form-select-sm w-auto" aria-label="Aktivierungsdatei">
       <option v-for="log in overview.activationLogs" :key="log.id" :value="log.id">Datei {{ log.id }} ({{ log.sourceFormat }})</option>
     </select>
+    <p v-if="page" class="small mb-1">{{ dateLabels[page.recordingDateMatch ?? 'unavailable'] }}</p>
+    <template v-if="request && !error">
+      <button
+        v-if="page || expanded" type="button" class="btn btn-sm btn-outline-primary my-2"
+        data-test="statistics-toggle" :aria-expanded="expanded" @click="expanded = !expanded">
+        {{ expanded ? 'Statistik schließen' : 'Statistik für alle Seiten' }}
+      </button>
+      <p v-if="analysisError" role="alert">{{ analysisError }}</p>
+      <template v-else-if="expanded">
+        <p v-if="!events" role="status">Auswertung läuft · {{ processed }} / {{ request.log.activationCount }}</p>
+        <ActivationStatistics v-else :events="events" :total="request.log.activationCount" @seek="emit('seek', $event)" />
+      </template>
+    </template>
     <template v-if="page">
       <p class="small text-muted mb-1">
         Werte gelten je Aktivierung. Sprungzeiten beziehen sich auf verifizierte Frame-Grenzen.
@@ -42,9 +55,10 @@
 </template>
 
 <script setup lang="ts">
-import { computed, ref, watch } from 'vue'
+import { computed, ref, shallowRef, watch } from 'vue'
+import ActivationStatistics, { type ActivationEvent } from './ActivationStatistics.vue'
 import {
-  fetchActivationPage, fetchActivationsOverview,
+  dateLabels, fetchActivationPage, fetchActivationsOverview,
   type ActivationCoverage, type ActivationPage, type ActivationsOverview
 } from '@/api/electricalActivationsApi'
 
@@ -106,6 +120,56 @@ watch(request, async (value, _, onCleanup) => {
     if (!controller.signal.aborted) error.value = 'Keine verifizierte Aktivierungszuordnung verfügbar. Bitte neu laden.'
   } finally {
     if (!controller.signal.aborted) loading.value = false
+  }
+})
+
+const expanded = ref(false)
+const events = shallowRef<ActivationEvent[] | null>(null)
+const processed = ref(0)
+const analysisError = ref('')
+watch([logId, revision, () => props.videoId, error], () => { expanded.value = false }, { flush: 'sync' })
+
+function appendRows(rows: ActivationEvent[], part: ActivationPage) {
+  for (const {summary,startSeconds} of part.activations) {
+    if (summary && startSeconds !== null) rows.push({
+      mode:summary.modeLabel, duration:Number(summary.durationS),power:Number(summary.averagePowerW),
+      energy:Number(summary.energyJ),start:startSeconds
+    })
+  }
+}
+function inconsistent(part: ActivationPage, initial: ActivationPage) {
+  return part.timingErrorSeconds !== initial.timingErrorSeconds ||
+          part.recordingDateMatch !== initial.recordingDateMatch ||
+          part.recordingDateMatch === 'conflict' || part.recordingDateMatch === 'no_overlap'
+}
+
+watch(expanded, async (open, _, onCleanup) => {
+  events.value = null
+  processed.value = 0
+  analysisError.value = ''
+  const source = request.value
+  const initial = page.value
+  if (!open || !source || !initial) return
+  const controller = new AbortController()
+  onCleanup(() => { controller.abort() })
+  const rows: ActivationEvent[] = []
+  try {
+    let first = 0
+    do {
+      const part: ActivationPage = first === initial.range.firstActivation ? initial :
+        await fetchActivationPage({ ...source, firstActivation: first, activationCount: 500 }, controller.signal)
+      if (controller.signal.aborted) return
+      if (inconsistent(part, initial)) {
+        analysisError.value = 'Zuordnung prüfen. Keine Auswertung bei abweichenden Aufnahme- oder Zeitangaben.'
+        return
+      }
+      appendRows(rows, part)
+      first += part.range.activationCount
+      processed.value = first
+    } while (first < source.log.activationCount)
+    events.value = rows
+  } catch {
+    if (!controller.signal.aborted) analysisError.value = 'Auswertung unvollständig. Bitte schließen und erneut öffnen.'
   }
 })
 
