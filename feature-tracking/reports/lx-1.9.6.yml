@@ -12,8 +12,9 @@ source:
     endoreg_db_prototype: 86ef9e8dfd41977a487a289523cb2737dd5e8d51
     luxnix_prototype: 734495c33dce9b8f417db55b88daba9c62c389db
     lx_anonymizer_local_anonymizer_py_sha256: bfddc22e6cd793adeccaf643463edccd9e4813f2f361e742d69b63dd1ba9fa8f
-  candidate_commit: null
-  wheel_sha256: null
+  candidate_commit: a3857cfd928edc27178cfe03d2e335954d6024b6
+  wheel_sha256: 7f4d16912322d7afcdd5d89f77a21452a4a42bf045b75f1cb57607e01e049b4c
+  sdist_sha256: 8d7eaaffbc0c73898fe3fb28b77b486d96231c07ddce4b4d25578284d1539067
   locked_endoreg_db: "2.0.0"
   locked_lx_dtypes: "0.9.3"
   locked_lx_anonymizer: "1.1.6"
@@ -42,6 +43,45 @@ publication:
     wheel: HOLD
     coordination: HOLD
 development_evidence:
+  installed_comparison:
+    assessor: codex-lx195-iris
+    environment: >-
+      CPython 3.12.16 on Linux x86-64, disposable PostgreSQL and synthetic
+      media. The sparse test directory contained no application checkout.
+      The wheel and source archive passed strict Twine checks. The installed
+      service interface and static asset checks passed. Django test settings
+      warned about static paths, the Vite manifest and an absent broker.
+    locked_result: >-
+      The first migrated run had 68 passes and 16 failures. With FFmpeg 9.0.2
+      and Tesseract 5.5.4 replacing incompatible runtime binaries, a focused
+      rerun without migrations cleared eight failures. Two video access
+      denials, two HTTP deletion denials and four PDF rotations still failed.
+      Reject the locked candidate.
+    rehearsal:
+      version: 1.9.6+rehearsal.76471a1c
+      lx_sha256: a64a960fa920fd2663b90a979179837de5eee5f60dd0ac947692afde07314062
+      endoreg_commit: 76471a1c14434cd6c62f79a00c5bfea100980824
+      endoreg_sha256: d917e8e3b982f8c78308c8020bbe8d8d54c492a4dd51cfba11948bc2fc15a01d
+      provenance: >-
+        Only the disposable project metadata changed to require
+        endoreg-db[gpu,training]==2.0.1 and label the local version.
+        All 339 non-metadata files matched the locked wheel. Replaced only
+        LX, EndoReg and the anonymizer in the isolated environment, using
+        the local anonymizer 1.1.6 digest below. Verified archive contents
+        against installed files. Both dependency checks passed for 353
+        packages. These artifacts are for local testing only.
+      result: >-
+        Using FFmpeg 9.0.2 and Tesseract 5.5.4 with migrations enabled,
+        84 tests and 27 subtests passed with 12 warnings across
+        test_hub_export_end_to_end.py, test_hub_export_worker.py,
+        test_hub_export_mtls_integration.py and test_deidentification.py.
+        The installed service interface passed separately. This does not
+        establish final index compatibility or clinical redaction accuracy.
+      access: >-
+        Three additional installed authorization regressions passed without
+        migrations, using EndoReg's django_stubs_ext setup for test helpers.
+        The source owner reported 29 focused passes. The deployed role
+        mapping remains unverified.
   integration:
     assessor: codex-lx195-iris
     identity: >-
