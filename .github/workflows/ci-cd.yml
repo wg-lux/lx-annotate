@@ -131,10 +131,12 @@ jobs:
           uv run --no-sync python -c
           'import magic; assert magic.from_buffer(b"%PDF-1.4 test payload\n", mime=True) == "application/pdf"'
 
-      - name: Validate readiness definitions and tracker policy
-        run: |
-          uv run --no-sync python feature-tracking/tracker.py validate
-          uv run --no-sync pytest -q feature-tracking/test_tracker.py
+      # Tracker should not be pushed to remote but can be validated like this.
+      
+      # - name: Validate readiness definitions and tracker policy
+      #   run: |
+      #     uv run --no-sync python feature-tracking/tracker.py validate
+      #     uv run --no-sync pytest -q feature-tracking/test_tracker.py
 
       - name: Run backend static checks
         run: |
