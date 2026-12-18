@@ -88,6 +88,7 @@ def _probe(
 ) -> subprocess.CompletedProcess[str]:
     env = _production_settings_environment(tmp_path)
     for name in (
+        "OIDC_VERIFY_SSL",
         "ENDOREG_HUB_GATEWAY_REQUIRED",
         "FFMPEG_TRANSCODE_QUALITY_MODE",
         "MODEL_TRAINING_JOB_MODE",
@@ -111,6 +112,7 @@ GATES_PROBE = """
 import json
 from django.conf import settings
 print(json.dumps({name: getattr(settings, name) for name in (
+    "OIDC_VERIFY_SSL",
     "CELERY_REQUIRE_SECURE_TRANSPORT",
     "CELERY_RUNTIME_CONFIG_STRICT",
     "ENDOREG_HUB_GATEWAY_REQUIRED",
@@ -153,6 +155,7 @@ def test_production_exports_every_setting_endoreg_db_consumes(tmp_path: Path) ->
 
 def test_site_node_keeps_role_defaults(tmp_path: Path) -> None:
     assert _gates(_probe(tmp_path, GATES_PROBE)) == {
+        "OIDC_VERIFY_SSL": True,
         "CELERY_REQUIRE_SECURE_TRANSPORT": False,
         "CELERY_RUNTIME_CONFIG_STRICT": False,
         "ENDOREG_HUB_GATEWAY_REQUIRED": False,
@@ -201,6 +204,13 @@ def test_configured_gates_reach_django_settings(tmp_path: Path) -> None:
 @pytest.mark.parametrize(
     ("name", "value"),
     [
+        ("ENFORCE_AUTH", "0"),
+        ("ENFORCE_AUTH", "unexpected"),
+        ("OIDC_VERIFY_SSL", "false"),
+        ("OIDC_VERIFY_SSL", "malformed"),
+        ("KEYCLOAK_BASE_URL", "http://localhost"),
+        ("OIDC_OP_TOKEN_ENDPOINT", "http://localhost/token"),
+        ("OIDC_OP_JWKS_ENDPOINT", "https://user@localhost/keys"),
         ("ENDOREG_HUB_GATEWAY_REQUIRED", "perhaps"),
         ("LX_ANNOTATE_HUB_EXPORT_REQUIRE_MTLS", "treu"),
         ("LX_ANNOTATE_HUB_EXPORT_REQUIRE_MTLS", ""),

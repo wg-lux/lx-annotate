@@ -310,25 +310,7 @@ jobs:
               str(python), "-m", "pip", "install",
               "--constraint", str(constraints), str(wheels[0]),
           ])
-          pip_check = subprocess.run(
-              [str(python), "-m", "pip", "check"],
-              capture_output=True,
-              text=True,
-              check=False,
-          )
-          pip_check_lines = {
-              line.strip()
-              for line in (pip_check.stdout + pip_check.stderr).splitlines()
-              if line.strip()
-          }
-          known_decord_metadata_error = {
-              "decord 0.6.0 is not supported on this platform"
-          }
-          if pip_check.returncode != 0 and pip_check_lines != known_decord_metadata_error:
-              raise SystemExit(
-                  "pip check failed with unexpected dependency errors:\n"
-                  + "\n".join(sorted(pip_check_lines))
-              )
+          subprocess.check_call([str(python), "-m", "pip", "check"])
           with tempfile.TemporaryDirectory() as temporary_dir:
               clip = str(pathlib.Path(temporary_dir) / "decode.mp4")
               subprocess.check_call([
@@ -336,13 +318,19 @@ jobs:
                   "-frames:v", "5", "-c:v", "libx264", clip,
               ])
               subprocess.check_call([str(python), "-I", "-c", """
-          import decord, sys
-          if decord.__version__ != "0.6.0":
-              raise SystemExit("unexpected decord version")
-          reader = decord.VideoReader(sys.argv[1], ctx=decord.cpu(0))
-          frames = reader.get_batch([0, 4]).asnumpy()
-          if frames.shape != (2, 96, 128, 3) or not (frames[0] != frames[1]).any():
-              raise SystemExit("decord failed to decode distinct frames")
+          import cv2, sys
+          reader = cv2.VideoCapture(sys.argv[1])
+          try:
+              for index in range(5):
+                  ok, frame = reader.read()
+                  if not ok or frame.shape != (96, 128, 3):
+                      raise SystemExit(f"OpenCV failed to decode frame {index}")
+                  if index == 0:
+                      first = frame.copy()
+              if not (first != frame).any():
+                  raise SystemExit("OpenCV returned identical first and last frames")
+          finally:
+              reader.release()
           """, clip])
           installed_versions = json.loads(
               subprocess.check_output(

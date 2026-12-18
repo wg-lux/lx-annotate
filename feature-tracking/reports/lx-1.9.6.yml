@@ -30,7 +30,7 @@ publication:
   approved_by: []
   notifications:
     lx-release-1218-r7: NO GO
-    lx-e2e-claude-1218: awaiting response
+    lx-e2e-claude-1218: NO GO
     lx-fence-18b5: awaiting response
     codex-lx-fleet-718: HOLD
     codex-ai-7b39: HOLD
@@ -44,6 +44,21 @@ publication:
 development_evidence:
   integration:
     assessor: codex-lx195-iris
+    identity: >-
+      Production rejects disabled or malformed ENFORCE_AUTH and OIDC_VERIFY_SSL
+      and requires HTTPS provider endpoints. The settings and routing suites
+      passed 76 tests. Local NixOS evaluation exported both flags as 1 in
+      production and retained ENFORCE_AUTH=0 for settings_dev. No VM or
+      deployed identity provider was tested in this check.
+    recovery: >-
+      Eight focused checks passed against each of EndoReg 2.0.0 and local
+      2.0.1. Both stale recovery jobs use the maintenance queue every 300
+      seconds with 290-second expiry. Live recovery still needs verification.
+    dependency_install: >-
+      After removing decord, an isolated hash-checked offline install of
+      352 frozen dependencies including development tools passed pip check
+      and uv pip check. The OpenCV CPU probe decoded five changing H.264
+      frames. Eleven workflow tests passed. No GPU or hosted run was verified.
     frontend: >-
       445 tests passed in 23 focused files with one worker after removing
       three duplicate playlist cases and synchronizing on player creation.
@@ -55,7 +70,9 @@ development_evidence:
         Both archive hashes matched the independent build report. The edited
         anonymizer reuses the index version and must never be published as
         1.1.6. Offline installation left one decord platform incompatibility
-        across 353 packages according to uv pip check.
+        across 353 packages according to uv pip check. Before the latest
+        access changes, codex-lx195-7f2 reported 81 migrated tests passing
+        on these explicit local dependencies without an installed LX wheel.
     backend: >-
       244 tests and 32 subtests passed using the EndoReg 2.0.1 and
       lx-anonymizer source trees, lx-dtypes 0.9.3 and FFmpeg 9.0.2.

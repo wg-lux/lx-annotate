@@ -433,13 +433,12 @@ export PATH="$VIRTUAL_ENV/bin:$PATH" DJANGO_SETTINGS_MODULE=lx_annotate.settings
 export WATCHER_ACCEPTANCE_PYTHON="$VIRTUAL_ENV/bin/python"
 uv lock --check --offline
 python -I -c 'import lx_annotate; print(lx_annotate.__file__)'
-python -I -c 'import decord; assert decord.__version__ == "0.6.0"; decord.cpu(0)'
 ```
 
-Run `uv pip check --python "$VIRTUAL_ENV/bin/python"` separately. It returned
-one platform incompatibility for decord 0.6.0. The wheel pipeline recognizes
-only this exact package issue and also probes CPU initialization. Keep this
-exception visible and require real decoding before approving any target.
+Run `uv pip check --python "$VIRTUAL_ENV/bin/python"` separately. The 1.9.5
+rehearsal reported a platform incompatibility for decord 0.6.0. For 1.9.6,
+require a clean dependency check and verify real CPU decoding with OpenCV.
+The updated probe below is independent of the historical 1.9.5 result.
 
 The workspace FFmpeg 9.0.1 failed with a GLIBC_2.43 dependency when
 launched from the candidate Python profile. Use the matched FFmpeg
@@ -460,11 +459,20 @@ WORKSPACE_PATH="$PATH"
 export PATH="$VIRTUAL_ENV/bin:$PWD/.devenv/profile/bin:$PATH"
 export GIT_WORK_TREE="$PWD"
 python -I - <<'PY'
-import io,subprocess,decord
-clip=subprocess.check_output("ffmpeg -v error -f lavfi -i testsrc=size=64x64:rate=5:duration=1 -c:v libx264 -threads 1 -pix_fmt yuv420p -movflags frag_keyframe+empty_moov -f mp4 -".split())
-reader=decord.VideoReader(io.BytesIO(clip),ctx=decord.cpu(0),num_threads=1)
-assert len(reader)==5 and reader.get_batch(range(5)).shape==(5,64,64,3)
-print(decord.__version__,len(reader))
+import cv2, subprocess, tempfile
+with tempfile.TemporaryDirectory() as directory:
+    clip = f"{directory}/probe.mp4"
+    subprocess.run(["ffmpeg", "-v", "error", "-f", "lavfi", "-i",
+                    "testsrc2=size=128x96:rate=5", "-frames:v", "5",
+                    "-c:v", "libx264", "-threads", "1", clip], check=True)
+    reader = cv2.VideoCapture(clip)
+    try:
+        frames = [reader.read() for _ in range(5)]
+        assert all(ok and frame.shape == (96, 128, 3) for ok, frame in frames)
+        assert not reader.read()[0] and (frames[0][1] != frames[-1][1]).any()
+        print(cv2.__version__, len(frames))
+    finally:
+        reader.release()
 PY
 python -I - <<'PY'
 from importlib.metadata import distribution

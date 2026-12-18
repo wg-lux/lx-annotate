@@ -14,6 +14,7 @@ let
     "DJANGO_SETTINGS_MODULE_PRODUCTION"
     "ENDOREG_DEPLOYMENT_ROLE"
     "ENFORCE_AUTH"
+    "OIDC_VERIFY_SSL"
     "LX_RUNTIME_ROOT"
     "LX_DTYPES_HOST_MODELS_MODULE"
     "LX_DTYPES_KB_REGISTRY"
@@ -104,6 +105,8 @@ in
                 "lx-annotate.service has empty required environment variables: "
                 + ", ".join(empty_environment_variables)
             )
+            assert service_environment["OIDC_VERIFY_SSL"] == "1"
+            assert service_environment["ENFORCE_AUTH"] == "0"  # settings_dev
             print("lx-annotate.service runtime environment contract passed")
 
             machine.wait_for_unit("lx-annotate.service")

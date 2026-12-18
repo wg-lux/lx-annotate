@@ -103,7 +103,7 @@ def _production_settings_environment(tmp_path: Path) -> dict[str, str]:
             "DJANGO_STATIC_ROOT": str(static_root),
             "ENDOREG_DEPLOYMENT_ROLE": "site_node",
             "ENDOREG_HUB_MODE": "false",
-            "ENFORCE_AUTH": "0",
+            "ENFORCE_AUTH": "1",
             "FFMPEG_TRANSCODE_TIMEOUT_SECONDS": "86400",
             "LX_RUNTIME_ROOT": str(data_root),
             "LX_ANNOTATE_HUB_EXPORT_AUTO_QUEUE": "false",

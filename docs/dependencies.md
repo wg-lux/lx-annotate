@@ -15,7 +15,6 @@ Version 1.9.6 candidate. [Python requirements](../pyproject.toml) use the GPU ex
 | Runtime | celery | 5.6.3 | Yes, BSD-3-Clause | Yes |
 | Runtime | cryptography | 48.0.1 | Yes, Apache-2.0 OR BSD-3-Clause | Yes |
 | Runtime | daphne | 4.2.2 | Yes, BSD | Yes |
-| Runtime | decord | 0.6.0 | Yes, Apache (version unspecified) | Yes |
 | Runtime | django-cors-headers | 4.9.0 | Yes, MIT | Yes |
 | Runtime | django-environ | 0.13.0 | Yes, MIT | Yes |
 | Runtime | django-extensions | 4.1 | Yes, MIT | Yes |

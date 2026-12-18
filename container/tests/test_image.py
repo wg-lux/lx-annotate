@@ -134,7 +134,6 @@ from torio.utils import ffmpeg_utils
 import numba
 import cv2
 import onnxruntime
-import decord
 for name, version in json.loads(sys.argv[1]).items():
     assert metadata.version(name).split('+')[0] == version, name
 gpu = sys.argv[2] == 'cuda'
@@ -146,14 +145,25 @@ assert cv2.resize(array, (4, 4)).shape == (4, 4)
 assert 'CPUExecutionProvider' in onnxruntime.get_available_providers()
 assert torchvision.ops.nms(torch.tensor([[0., 0., 1., 1.]]), torch.tensor([1.]), 0.5).tolist() == [0]
 assert numba.njit(lambda value: value + 1)(1) == 2
-with tempfile.TemporaryDirectory() as directory:
-    video = directory + '/probe.mp4'
+def check_video(directory, codec, width, height):
+    video = f'{directory}/{codec}.mp4'
     subprocess.run(['ffmpeg', '-loglevel', 'error', '-f', 'lavfi', '-i',
-                    'color=c=black:s=64x64:r=2', '-frames:v', '2', '-c:v', 'libx264',
+                    f'testsrc2=size={width}x{height}:rate=5', '-frames:v', '5', '-c:v', codec,
                     '-pix_fmt', 'yuv420p', video], check=True)
-    reader = decord.VideoReader(video)
-    assert len(reader) == 2
-    assert reader[0].asnumpy().shape == (64, 64, 3)
+    reader = cv2.VideoCapture(video)
+    try:
+        for index in range(5):
+            ok, frame = reader.read()
+            assert ok and frame.shape == (height, width, 3), (codec, index)
+            if index == 0:
+                first = frame.copy()
+        assert not reader.read()[0], codec
+        assert not np.array_equal(first, frame), codec
+    finally:
+        reader.release()
+
+with tempfile.TemporaryDirectory() as directory:
+    check_video(directory, 'libx264', 128, 96)
     if gpu:
         assert torch.cuda.is_available(), 'CUDA device/driver is required for GPU acceptance'
         device = torch.device('cuda:0')
@@ -185,11 +195,7 @@ with tempfile.TemporaryDirectory() as directory:
                          if event.get('cat') == 'Node' and 'provider' in event.get('args', {})]
         assert providers and set(providers) == {'CUDAExecutionProvider'}, providers
 
-        nvenc = directory + '/nvenc.mp4'
-        subprocess.run(['ffmpeg', '-loglevel', 'error', '-f', 'lavfi', '-i',
-                        'color=c=black:s=256x256:r=2', '-frames:v', '2', '-c:v', 'h264_nvenc',
-                        '-pix_fmt', 'yuv420p', nvenc], check=True)
-        assert len(decord.VideoReader(nvenc)) == 2
+        check_video(directory, 'h264_nvenc', 256, 256)
 """,
         json.dumps(expected),
         PROFILE,

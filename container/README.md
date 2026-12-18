@@ -186,9 +186,11 @@ Use `nix run .#image-check-cuda -- "$IMAGE_ID"` for a loaded CUDA image. Both
 checkers reject an image with a missing or mismatched runtime-profile label.
 
 An absent ID is an error, not a skipped-success test run. Tests create isolated
-credentials and data, and remove their containers and database. The CPU video
-probe uses 64x64 frames; Decord's observed 16x16 channel-padding limitation is not
-an annotation acceptance guarantee for tiny clips.
+credentials and data, and remove their containers and database. FFmpeg encodes
+a synthetic H.264 clip with libx264 at 128×96. The CUDA profile also encodes
+at 256×256 with NVENC. OpenCV must decode exactly five three-channel frames
+at the expected dimensions, with different first and last frames. Both probes
+use CPU decoding. GPU decoding and clinical annotation remain unverified.
 
 ## Replacing current wheel pins
 

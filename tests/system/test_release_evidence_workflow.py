@@ -100,7 +100,14 @@ def test_wheel_smoke_checks_digests_before_constrained_install(
     (dist / "RELEASE_EVIDENCE.json").write_text(json.dumps(evidence))
     wheel.write_bytes(b"changed")
     constraints.write_bytes(b"changed")
-    with patch("subprocess.check_call") as call, patch("subprocess.run") as run:
+
+    def reject_unsupported_wheel(command: list[str]) -> None:
+        if command[1:] == ["-m", "pip", "check"]:
+            raise subprocess.CalledProcessError(
+                1, command, output="decord 0.6.0 is not supported on this platform"
+            )
+
+    with patch("subprocess.check_call", side_effect=reject_unsupported_wheel) as call:
         with pytest.raises(SystemExit, match="constraints SHA-256 mismatch"):
             exec(script, {})
         constraints.write_bytes(b"locked")
@@ -114,10 +121,10 @@ def test_wheel_smoke_checks_digests_before_constrained_install(
             exec(script, {})
         assert all("install" not in args.args[0] for args in call.call_args_list)
         sdist.write_bytes(b"source")
-        run.return_value = subprocess.CompletedProcess([], 1, "dependency conflict", "")
-        with pytest.raises(SystemExit, match="unexpected dependency errors"):
+        with pytest.raises(subprocess.CalledProcessError) as error:
             exec(script, {})
-        assert call.call_args.args[0][1:] == [
+        assert error.value.cmd[1:] == ["-m", "pip", "check"]
+        assert call.call_args_list[-2].args[0][1:] == [
             "-m",
             "pip",
             "install",

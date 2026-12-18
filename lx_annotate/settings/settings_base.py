@@ -465,14 +465,6 @@ CELERY_TASK_ROUTES = {
         "queue": CELERY_MAINTENANCE_QUEUE,
         "routing_key": CELERY_MAINTENANCE_QUEUE,
     },
-    "endoreg_db.retry_due_model_training_runs": {
-        "queue": CELERY_MAINTENANCE_QUEUE,
-        "routing_key": CELERY_MAINTENANCE_QUEUE,
-    },
-    "endoreg_db.retry_due_upload_jobs": {
-        "queue": CELERY_MAINTENANCE_QUEUE,
-        "routing_key": CELERY_MAINTENANCE_QUEUE,
-    },
     "endoreg_db.cleanup_media_sources": {
         "queue": CELERY_MAINTENANCE_QUEUE,
         "routing_key": CELERY_MAINTENANCE_QUEUE,
@@ -578,12 +570,21 @@ CELERY_BEAT_SCHEDULE = {
         },
     },
 }
-for _job in ("upload_jobs", "model_training_runs"):
-    _task = f"endoreg_db.retry_due_{_job}"
-    CELERY_BEAT_SCHEDULE[f"retry-due-{_job.replace('_', '-')}"] = {
+for _job, _interval, _expires in (
+    ("retry_due_upload_jobs", 60.0, 55),
+    ("retry_due_model_training_runs", 60.0, 55),
+    ("recover_stale_media_recovery", 300.0, 290),
+    ("recover_stale_hls_dispatches", 300.0, 290),
+):
+    _task = f"endoreg_db.{_job}"
+    CELERY_TASK_ROUTES[_task] = {
+        "queue": CELERY_MAINTENANCE_QUEUE,
+        "routing_key": CELERY_MAINTENANCE_QUEUE,
+    }
+    CELERY_BEAT_SCHEDULE[_job.replace("_", "-")] = {
         "task": _task,
-        "schedule": 60.0,
-        "options": {**CELERY_TASK_ROUTES[_task], "expires": 55},
+        "schedule": _interval,
+        "options": {**CELERY_TASK_ROUTES[_task], "expires": _expires},
     }
 if celery_audit_ledger_integrity_beat_enabled():
     _audit_interval = get_celery_audit_ledger_integrity_interval_seconds()

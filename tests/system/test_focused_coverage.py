@@ -519,7 +519,7 @@ def test_settings_prod_import_uses_static_vite_manifest(monkeypatch, tmp_path):
     base.REST_FRAMEWORK["DEFAULT_PERMISSION_CLASSES"] = [
         "rest_framework.permissions.IsAuthenticated",
     ]
-    monkeypatch.setenv("ENFORCE_AUTH", "0")
+    monkeypatch.setenv("ENFORCE_AUTH", "1")
 
     module = _fresh_import("lx_annotate.settings.settings_prod")
 
@@ -561,7 +561,7 @@ def test_settings_prod_import_reads_luxnix_style_service_environment(
         credential.chmod(0o600)
     monkeypatch.setenv("LX_ANNOTATE_DATA_DIR", str(app_data_dir))
     monkeypatch.setenv("DJANGO_SETTINGS_MODULE", "lx_annotate.settings.settings_prod")
-    monkeypatch.setenv("ENFORCE_AUTH", "0")
+    monkeypatch.setenv("ENFORCE_AUTH", "1")
     monkeypatch.delenv("DJANGO_SECRET_KEY", raising=False)
     monkeypatch.setenv("DJANGO_SECRET_KEY_FILE", str(django_secret_file))
     monkeypatch.setenv("DJANGO_ALLOWED_HOSTS", "annotate.example.test,localhost")
