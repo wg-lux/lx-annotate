@@ -1,11 +1,14 @@
 """Submit or inspect an operator-approved Job on the local LuxNix host."""
 
+from __future__ import annotations
+
 import json
 import logging
 import socket
-from typing import Literal
+from typing import Literal, cast
 from uuid import UUID
 
+from django.contrib.auth.models import User
 from endoreg_db.services.centers.access import resolve_allowed_center_ids
 from pydantic import BaseModel, ConfigDict, PositiveInt
 from rest_framework.decorators import api_view, permission_classes
@@ -43,7 +46,7 @@ def _exchange(command: bytes) -> JobStatus:
 @permission_classes([IsAuthenticated])
 def lx_ai_job(request: Request, center_id: int, job_id: UUID) -> Response:
     submit = request.method == "POST"
-    user = request.user
+    user = cast(User, request.user)
     permission = "add" if submit else "view"
     if not user.is_active or not user.has_perm(
         f"endoreg_db.{permission}_aimodeltrainingrun"
