@@ -202,6 +202,10 @@ def test_configured_gates_reach_django_settings(tmp_path: Path) -> None:
     ("name", "value"),
     [
         ("ENDOREG_HUB_GATEWAY_REQUIRED", "perhaps"),
+        ("LX_ANNOTATE_HUB_EXPORT_REQUIRE_MTLS", "treu"),
+        ("LX_ANNOTATE_HUB_EXPORT_REQUIRE_MTLS", ""),
+        ("ENDOREG_HUB_TRANSFER_REQUIRE_MTLS", "invalid"),
+        ("ENDOREG_HUB_TRANSFER_REQUIRE_SECURE_TRANSPORT", " "),
         ("MODEL_TRAINING_JOB_MODE", "unknown"),
         ("WATCHER_CELERY_INLINE_FALLBACK_ENABLED", "true"),
     ],

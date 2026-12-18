@@ -10,6 +10,18 @@ boundaries:
   - "Feature YAML owns readiness; documentation is not production approval."
   - "Do not place secrets or clinical payloads in documentation."
 entrypoints:
+  - name: "Release readiness"
+    file: "guides/release-readiness.md"
+    purpose: "Compare ecosystem pins and reproduce the isolated release rehearsal"
+  - name: "AI readiness assessment"
+    file: "guides/ai-readiness.md"
+    purpose: "Assess clinical operation boundaries and demonstrate offline frame review"
+  - name: "De-identification evidence and limits"
+    file: "guides/deidentification.md"
+    purpose: "Synthetic benchmarks, release gates and validation requirements"
+  - name: "ecosystem threat model"
+    file: "lx-annotate-threat-model.md"
+    purpose: "Security invariants, conditional risks and isolated regression checks"
   - name: "dependency inventory"
     file: "dependencies.md"
     purpose: "Direct licenses, wheel evidence, storage impact and model weight boundaries"
@@ -27,6 +39,8 @@ dependencies:
   external: ["Sphinx","MyST"]
 submodules: []
 contracts:
+  - name: "Proposed offline operation descriptor"
+    doc: "guides/ai-operation.yml"
   - name: "frontend workflow rules for agents"
     doc: "guides/frontend-workflow-agent-contracts.md"
   - name: "frontend Rust selection and verification"
@@ -39,6 +53,8 @@ contracts:
     doc: "guides/watcher-scans.md"
   - name: "clinical boundaries"
     doc: "guides/core-concept-contract.md"
+  - name: "installed service interface"
+    doc: "guides/wheel-deployment.md"
   - name: "deployment boundaries"
     doc: "guides/deployment-strategy.md"
   - name: "hub remote access"

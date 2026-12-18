@@ -36,6 +36,16 @@ vi.mock('@/api/tableImportApi', () => ({
 }))
 const knowledgeBase = { knowledgeBaseModule: 'package', knowledgeBaseVersion: '1.0.0' }
 
+const tableResult = {
+  rows: 1,
+  created: 1,
+  replayed: 0,
+  videos: 0,
+  reports: 0,
+  eligibleExaminations: 1,
+  warnings: []
+}
+
 async function renderPage() {
   const wrapper = mount(ImportPage, {
     global: { stubs: { RouterLink: true, StudyTableMappingAssistant: true } }
@@ -85,15 +95,7 @@ describe('Import page', () => {
       mappings: [{ id: 'mapping', name: 'Mapping' }],
       centers: [{ id: 2, name: 'Center' }]
     })
-    api.table.mockResolvedValue({
-      rows: 1,
-      created: 1,
-      replayed: 0,
-      videos: 0,
-      reports: 0,
-      eligibleExaminations: 1,
-      warnings: []
-    })
+    api.table.mockResolvedValue(tableResult)
   })
 
   it('reads each batch of a dropped folder and waits for submission', async () => {
@@ -164,8 +166,19 @@ describe('Import page', () => {
     await wrapper.get('[data-test="validate-table"]').trigger('click')
     await flushPromises()
     expect(api.table).toHaveBeenLastCalledWith(17, 'mapping', 2, file, 'validate', knowledgeBase)
+    let finish!: () => void
+    api.table.mockReturnValueOnce(
+      new Promise<typeof tableResult>((resolve) => {
+        finish = () => { resolve(tableResult); }
+      })
+    )
     await wrapper.get('[data-test="import-table"]').trigger('click')
+    const cohort = wrapper.get<HTMLSelectElement>('#import-cohort')
+    expect(cohort.element.disabled).toBe(true)
+    finish()
     await flushPromises()
+    expect(cohort.element.disabled).toBe(false)
+    expect(wrapper.text()).toContain('Import abgeschlossen.')
     expect(api.table).toHaveBeenLastCalledWith(17, 'mapping', 2, file, 'import', knowledgeBase)
   })
 })

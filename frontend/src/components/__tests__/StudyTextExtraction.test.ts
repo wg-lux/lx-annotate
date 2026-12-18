@@ -68,11 +68,18 @@ describe('study text extraction', () => {
     const boxes = wrapper.findAll('input[type="checkbox"]')
     expect(boxes).toHaveLength(2)
     await boxes[1].setValue(false)
+    api.load.mockResolvedValue([{ ...suggestion(), approved: true }])
     await wrapper.get('[data-test="approve-study-text-suggestion"]').trigger('click')
     await flushPromises()
     expect(api.approve).toHaveBeenCalledWith(5, suggestion(), [suggestion().classifications[0]])
     expect(wrapper.emitted('approved')).toHaveLength(1)
     expect(api.load).toHaveBeenCalledTimes(2)
+    await wrapper.get('[data-test="load-study-text-suggestions"]').trigger('click')
+    await flushPromises()
+    expect(wrapper.find('input[type="checkbox"]').exists()).toBe(false)
+    expect(wrapper.text()).toContain('Als Befund übernommen')
+    expect(wrapper.text()).toContain('Gespeicherte Auswahl hier nicht verfügbar')
+    expect(wrapper.text()).toContain('sessil (sessil)')
   })
 
   it('advances only after approval and preserves the next reviewer selection', async () => {
@@ -100,6 +107,10 @@ describe('study text extraction', () => {
       expect(target.get<HTMLInputElement>('input').element.checked).toBe(false)
       expect(wrapper.emitted('approved')).toHaveLength(1)
       expect(api.approve).toHaveBeenCalledTimes(2)
+      api.load.mockResolvedValue([{ ...suggestion(), approved: true }, gap, next])
+      await wrapper.get('[data-test="load-study-text-suggestions"]').trigger('click')
+      await flushPromises()
+      expect(target.get<HTMLInputElement>('input').element.checked).toBe(false)
     } finally {
       wrapper.unmount()
     }

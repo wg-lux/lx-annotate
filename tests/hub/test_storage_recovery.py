@@ -15,6 +15,7 @@ from endoreg_db.models import (
     StorageNodeCapability,
     StorageNodeState,
     StorageReservation,
+    StorageRotation,
 )
 from endoreg_db.services.hub.storage_balancing import (
     BalancingPolicy,
@@ -220,8 +221,24 @@ def test_recovery_scans_past_refusals_without_expanding_dispatch_budget() -> Non
     ).update(
         status=StorageReservation.Status.EXPIRED,
     )
+
+    def snapshot():
+        return [
+            list(model.objects.order_by("pk").values())
+            for model in (
+                StorageBalanceWorkItem,
+                StorageRotation,
+                StorageReservation,
+                StorageArtifactPlacement,
+                StorageNodeState,
+            )
+        ]
+
+    expected_id = ordered[5].pk
+    before = snapshot()
     plan = plan_storage_balance_recovery(maximum=1)
-    assert plan.redispatch_ids == (ordered[5].pk,)
+    assert snapshot() == before
+    assert plan.redispatch_ids == (expected_id,)
     assert [decision.work_item_id for decision in plan.refused] == [
         row.pk for row in refused[:4]
     ]
@@ -230,6 +247,7 @@ def test_recovery_scans_past_refusals_without_expanding_dispatch_budget() -> Non
         for decision in plan.refused
     )
     assert plan_storage_balance_recovery(maximum=1) == plan
+    assert snapshot() == before
 
 
 @pytest.mark.django_db

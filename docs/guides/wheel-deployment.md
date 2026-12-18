@@ -9,6 +9,31 @@ application is built in CI as a Python wheel with frontend staticfiles included.
 - Production installs the wheel into a regular Python virtualenv.
 - Production still needs host-level binaries for media and OCR workloads.
 
+## Local child packages for LX-Annotate 1.9.6
+
+Start from the local EndoReg DB 2.0.1 baseline at
+`86ef9e8dfd41977a487a289523cb2737dd5e8d51`. Its dependency declarations
+determine which child versions to rehearse. Record the final reviewed
+revisions and wheel SHA-256 digests when pins change.
+
+1. Build and verify changed leaf packages from their local checkouts first.
+   The baseline pins `lx-dtypes==0.9.3`. A different local data-model version
+   requires a coordinated compatibility check. Give the corrected anonymizer
+   a new release version before publishing it. The published 1.1.6 and the
+   edited checkout have different PDF redaction behavior.
+2. Update EndoReg DB's exact child requirements and lock after the child
+   releases. Build EndoReg DB with its `scripts/release_wheel.sh`, verify the
+   installed wheel and publish the reviewed database package before LX.
+3. Update LX's requirements and lock to the released versions. Install the
+   candidate in isolation without sibling source overrides. Verify the wheel
+   digests, migration paths, hub access and deletion denials, PDF redaction,
+   video masking and replay before releasing LX last.
+
+For pre-release testing, install the locally built wheels by explicit path
+in a disposable environment. Verify import locations and archive hashes.
+Keep this evidence separate from the final index installation and never
+publish a same-version rehearsal build.
+
 ## Published Dependencies
 
 Use Python 3.12. Read the selected release's `pyproject.toml`, `uv.lock`
@@ -21,6 +46,41 @@ and a C linker on the builder.
 
 For container and Nix hosts, use the [headless startup guide](deployment-strategy.md#headless-startup).
 The standalone installer below targets a dedicated systemd host.
+
+## Installed service interface
+
+Use a disposable Linux environment with the candidate wheel, its resolved
+dependencies and pytest installed. The release workflow checks the installed
+application before publication. To repeat that check locally, set
+`CANDIDATE_PYTHON` to the absolute path of the candidate interpreter and
+`RELEASE_VERSION` to the expected version from release evidence.
+
+```bash
+PACKAGE_VERSION="${RELEASE_VERSION:?}" PYTEST_DISABLE_PLUGIN_AUTOLOAD=1 \
+  "${CANDIDATE_PYTHON:?}" -I -m pytest -c /dev/null -p no:cacheprovider --noconftest -q \
+  tests/system/test_console_scripts_contract.py::test_installed_service_interface
+```
+
+The check enforces the wheel’s declared EndoReg DB and LX-Dtypes requirements.
+It uses the application’s native HTTP Live Streaming (HLS) capability check
+(`hls_state_machine/hls_state_v1`) and calls the Rust reconciliation decision
+for both active and stale work without changing any job.
+
+The check resolves each public launcher through installed metadata, checks the
+executable next to the interpreter and asks the installed `lx-annotate-manage
+help --commands` for the Django registry. Keep `test_production_celery_routing.py`
+beside the probe. Its isolated production settings fixture places runtime data
+and synthetic credentials in temporary storage, including on read-only Nix
+installations. Pytest suppresses deployment readiness checks. This verifies
+command availability without running migrations or starting a server. Update
+the required commands when LuxNix units or the application CLI change.
+
+All inspected 1.9.1, 1.9.3, 1.9.4 and 1.9.5 wheels expose the same 15 console scripts.
+Their Django commands differ. The 1.9.1 wheel lacks `site_monitor` and
+`reclaim_media_storage`. The 1.9.3 wheel includes only the former. Both 1.9.4
+and 1.9.5 include these commands. The check targets the current interface. Keep units
+requiring missing commands disabled on older deployments. Compare the candidate
+digest with the reviewed pin even when the version matches.
 
 ## Host Packages
 

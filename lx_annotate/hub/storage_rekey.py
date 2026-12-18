@@ -98,6 +98,7 @@ def rekey_storage_placement(
             destination=plaintext_path,
         )
         prepared, receipt = client.prepare_and_store(
+            expected_plaintext_sha256=placement.sha256,
             source_path=plaintext_path,
             staging_directory=config.staging_directory,
             idempotency_key=_key(request.idempotency_key, "store"),

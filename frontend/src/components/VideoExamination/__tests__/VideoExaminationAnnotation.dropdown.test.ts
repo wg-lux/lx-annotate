@@ -1275,6 +1275,57 @@ describe('VideoExaminationAnnotation dropdown status display', () => {
     }
   })
 
+  it('undoes only confirmed deletes, retries failed restores and clears history across videos', async () => {
+    const wrapper = mountComponent()
+    try {
+      await flushPromises()
+      await selectVideoFromDropdown(wrapper, 'ready-for-reporting.mp4')
+      const store = useVideoStore()
+      const segment = { id: 801, videoID: 8, label: 'outside', labelID: 1, startTime: 5, endTime: 7, avgConfidence: 1 }
+      const remove = () => { wrapper.getComponent(Timeline).vm.$emit('segment-delete', segment); }
+      const undo = () => { wrapper.getComponent(Timeline).vm.$emit('undo-delete'); }
+      let finishDelete!: (result: boolean) => void
+      const deletion = vi.spyOn(store, 'deleteSegment').mockResolvedValue(true)
+      deletion.mockImplementationOnce(() => new Promise((resolve) => { finishDelete = resolve }))
+      const create = vi.spyOn(store, 'createSegment').mockResolvedValue(segment)
+      remove()
+      undo()
+      finishDelete(false)
+      await flushPromises()
+      undo()
+      expect(create).not.toHaveBeenCalled()
+
+      remove()
+      await flushPromises()
+      create.mockResolvedValueOnce(null)
+      undo()
+      undo()
+      await flushPromises()
+      expect(create).toHaveBeenCalledTimes(1)
+      expect(wrapper.text()).toContain('Segment konnte nicht erstellt werden.')
+      expect(wrapper.text()).not.toContain('Löschung rückgängig gemacht')
+      undo()
+      await flushPromises()
+      expect(create).toHaveBeenLastCalledWith(8, 'outside', 5, 7)
+      expect(wrapper.text()).toContain('Löschung rückgängig gemacht')
+      undo()
+      expect(create).toHaveBeenCalledTimes(2)
+
+      remove()
+      await flushPromises()
+      deletion.mockImplementationOnce(() => new Promise((resolve) => { finishDelete = resolve }))
+      remove()
+      await selectVideoFromDropdown(wrapper, 'already-segment-validated.mp4')
+      await selectVideoFromDropdown(wrapper, 'ready-for-reporting.mp4')
+      finishDelete(true)
+      await flushPromises()
+      undo()
+      expect(create).toHaveBeenCalledTimes(2)
+    } finally {
+      wrapper.unmount()
+    }
+  })
+
   it('preserves validation after a failed paste or a late paste from another video', async () => {
     const wrapper = mountComponent()
     await flushPromises()

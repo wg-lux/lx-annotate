@@ -537,7 +537,7 @@ const props = defineProps<{
 
 const emit = defineEmits<{
   (e: 'seek' | 'segment-select', value: number): void
-  (e: 'play-pause' | 'pause-for-step'): void
+  (e: 'play-pause' | 'pause-for-step' | 'undo-delete'): void
   (e: 'segment-edit' | 'segment-delete', segment: Segment): void
   (e: 'segment-label-change', segmentId: number, label: string, labelId: number | null): void
   (e: 'segment-create', data: { label: string; start: number; end: number }): void
@@ -570,7 +570,6 @@ const timelinePadding = 12
 const visibleRowCount = 3
 const minTimeMarkerGapPx = 88
 const clipboardSegment = ref<{ label: string; duration: number } | null>(null)
-const deletedSegments = ref<Array<{ label: string; start: number; end: number }>>([])
 const suppressNextSegmentClick = ref<boolean>(false)
 let timelineResizeObserver: ResizeObserver | null = null
 let scrollSnapTimer: number | null = null
@@ -1219,7 +1218,6 @@ const deleteSelectedSegment = (): void => {
   if (!segmentToDelete) {
     return
   }
-  rememberDeletedSegment(segmentToDelete)
   emit('segment-delete', segmentToDelete)
 }
 
@@ -1275,19 +1273,6 @@ const getSegmentRange = (
   return { label: segment.label, start, end }
 }
 
-const rememberDeletedSegment = (segment: Segment | CanonicalSegment): void => {
-  if (segment.isDraft) {
-    return
-  }
-  const range = getSegmentRange(segment)
-  const start = Math.max(0, range.start)
-  const end = Math.max(start, range.end)
-  deletedSegments.value.push({ label: range.label, start, end })
-  if (deletedSegments.value.length > 20) {
-    deletedSegments.value.shift()
-  }
-}
-
 const copySelectedSegment = (): boolean => {
   if (props.activeSegmentId == null) {
     return false
@@ -1321,18 +1306,12 @@ const pasteSegment = (): boolean => {
     return false
   }
   emit('segment-create', { label: clipboardSegment.value.label, start, end })
-  toast.success({ text: 'Segment eingefügt' })
   return true
 }
 
 const undoDelete = (): boolean => {
-  const last = deletedSegments.value.pop()
-  if (!last) {
-    toast.info({ text: 'Nichts zum Rückgängig machen' })
-    return false
-  }
-  emit('segment-create', { label: last.label, start: last.start, end: last.end })
-  toast.success({ text: 'Löschung rückgängig gemacht' })
+  if (!props.selectionMode) return false
+  emit('undo-delete')
   return true
 }
 
@@ -1451,7 +1430,6 @@ const deleteSegment = (segment: Segment | null): void => {
     return
   }
   hideContextMenu()
-  rememberDeletedSegment(segment)
   emit('segment-delete', segment)
 }
 

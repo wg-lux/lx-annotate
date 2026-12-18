@@ -311,7 +311,7 @@ Operational queue notes:
   `inference` queue.
 - `videoSegmentsBlackenOutside` dispatches
   `endoreg_db.video_post_validation_rebuild` and should be monitored on the
-  `frame_extraction` queue.
+  `ffmpeg_media` queue.
 
 ## Media: Sensitive Metadata And Case Resolution
 

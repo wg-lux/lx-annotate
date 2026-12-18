@@ -273,7 +273,8 @@ describe('ReportingShell single source of truth', () => {
       name: 'default_template', examination: 'colonoscopy', identity,
       reportSections: [{
         name: 'findings', fields: [], findings: [
-          { finding: 'lesion', required: false, multipleAllowed: true, classifications: [] }
+          { finding: 'lesion', required: false, multipleAllowed: true, classifications: [] },
+          { finding: 'polyp', required: false, multipleAllowed: true, classifications: [] }
         ]
       }]
     }])
@@ -294,7 +295,7 @@ describe('ReportingShell single source of truth', () => {
         ]
       }
     })
-    const wrapper = mountShell()
+    const wrapper = mountShell({ template: '<div data-finding-key="polyp" tabindex="0"></div>' })
     await flushPromises()
     const flow = hoisted.flowRef.current
     flow.selectedTemplateName = 'default_template'
@@ -333,6 +334,9 @@ describe('ReportingShell single source of truth', () => {
     expect(wrapper.get('.is-suggested').text()).toContain('KI-Entwurf')
     expect(inspector.get('mark').text()).toBe('Befund')
     expect(inspector.text()).toContain('Terminologie')
+    await wrapper.get('#reporting-workspace [data-finding-key="polyp"]').trigger('focusin')
+    expect(inspector.find('mark').exists()).toBe(false)
+    expect(inspector.get('.kb-focus-value').text().toLowerCase()).toContain('polyp')
     expect(hoisted.axiosApi.post).toHaveBeenCalledTimes(1)
   })
 

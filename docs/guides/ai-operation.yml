@@ -1,0 +1,60 @@
+version: 1
+mode: synthetic_only
+operation:
+  document: openapi/endoreg-api.json
+  path: /endoreg-api/patient-examination-reports/frame-candidates
+  method: GET
+  operationId: endoreg_db_views_patient_report_patient_examination_report_get_report_frame_candidates
+  query: '#/components/schemas/ReportFrameCandidatesQuery'
+  response_200_json: '#/components/schemas/ReportFrameCandidatesResponse'
+effect: read_only
+side_effects: []
+authorization:
+  enforcement: server
+  requires: [authenticated_principal, examination_in_center_scope]
+preconditions: [anonymized, anonymization_validated, no_processing_error, nonnegative_timestamp]
+idempotency: repeatable_read_without_snapshot_guarantee
+cancellation: discard_response
+recovery: reauthorize_and_refetch
+postconditions: [schema_valid, page_within_limit, suggestion_bound_to_page_or_abstained]
+review:
+  status: unverified
+  approval: clinician_before_clinical_use
+  evidence: [operationId, query_and_page_sha256, patient_examination_id]
+  selected_frame_evidence: [video_id, frame_number, timestamp]
+  provenance: [producer, producer_version, run_id]
+  # Only this small, untrusted selection comes from the model.
+  suggestion_schema:
+    $schema: https://json-schema.org/draft/2020-12/schema
+    type: object
+    unevaluatedProperties: false
+    required: [uncertainty, frame_index]
+    oneOf:
+      - properties:
+          uncertainty: {const: uncalibrated}
+          frame_index: {type: integer, minimum: 0}
+      - properties:
+          uncertainty: {const: insufficient_evidence}
+          frame_index: {type: 'null'}
+
+# Offline companion to the read operation. No live dispatch or model privileges.
+active_learning:
+  dataset_type: image
+  ai_model_type: image_multilabel_classification
+  contracts:
+    candidate: lx_dtypes.models.contracts.ai_dataset.AIDataSetActiveLearningCandidateContract
+    config: lx_dtypes.models.contracts.ai_dataset.AIDataSetActiveLearningConfigContract
+    selection: lx_dtypes.models.contracts.ai_dataset.AIDataSetActiveLearningSelectionContract
+    annotation: lx_dtypes.models.contracts.video_frame_annotations.FrameAnnotationBulkItemPayload
+  pool: [authorized_center, processed, anonymization_validated, training_fold, unlabeled]
+  round_identity: [dataset_id, split_plan_id, fold, model_meta_id, label_ids, run_id]
+  selection:
+    budget: 1
+  shortlist_status: pending_human_review
+  blind_review: true
+  training_source: human_only
+  embedding_lifetime: synthetic_round
+  evaluation: fixed_patient_holdout
+  promotion: disabled
+  cancellation: discard_uncommitted_round
+  recovery: recheck_membership_and_human_annotations

@@ -38,6 +38,7 @@ jobs:
     runs-on: ubuntu-latest
     outputs:
       package-version: ${{ steps.version.outputs.package-version }}
+      artifact-id: ${{ steps.upload.outputs.artifact-id }}
 
     steps:
       - name: Check out repository
@@ -160,10 +161,10 @@ jobs:
           tests/system/test_static_assets_contract.py
 
       - name: Build Python distribution
-        run: uv run python -m build
+        run: uv run --no-sync python -m build
 
       - name: Check distribution metadata
-        run: uv run twine check dist/*
+        run: uv run --no-sync twine check dist/*
 
       - name: Record package version
         run: printf '%s\n' "${{ steps.version.outputs.package-version }}" > dist/PACKAGE_VERSION.txt
@@ -175,6 +176,7 @@ jobs:
           RELEASE_ACTOR: ${{ github.actor }}
           RELEASE_RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
         run: |
+          uv export --frozen --no-dev --no-emit-project --no-hashes --output-file dist/constraints.txt >/dev/null
           .venv/bin/python - <<'PY'
           import hashlib
           import json
@@ -205,6 +207,7 @@ jobs:
                   }
                   for artifact in artifacts
               ],
+              "constraints_sha256": hashlib.sha256((dist / "constraints.txt").read_bytes()).hexdigest(),
               "uv_lock_sha256": hashlib.sha256(Path("uv.lock").read_bytes()).hexdigest(),
           }
           (dist / "RELEASE_EVIDENCE.json").write_text(
@@ -214,10 +217,17 @@ jobs:
           PY
 
       - name: Upload distribution artifacts
+        id: upload
         uses: actions/upload-artifact@v7
         with:
           name: python-package-distributions
           path: dist/*
+          if-no-files-found: error
+
+      - name: Require immutable artifact ID
+        env:
+          ARTIFACT_ID: ${{ steps.upload.outputs.artifact-id }}
+        run: '[[ "$ARTIFACT_ID" =~ ^[0-9]+$ ]]'
 
   test-artifact-install:
     name: Install Artifact On ${{ matrix.os }}
@@ -242,13 +252,17 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y ffmpeg tesseract-ocr tesseract-ocr-deu libgl1 libglib2.0-0 libxcb1 libmagic1 postgresql
 
-      - name: Download distribution artifacts
+      - &download-distributions
+        name: Download distribution artifacts
         uses: actions/download-artifact@v8
         with:
-          name: python-package-distributions
+          artifact-ids: ${{ needs.build-distribution.outputs.artifact-id }}
+          merge-multiple: true
+          digest-mismatch: error
           path: dist
 
-      - name: Install wheel artifact and smoke test console scripts
+      - &wheel-smoke
+        name: Install wheel artifact and smoke test console scripts
         shell: python
         env:
           PACKAGE_VERSION: ${{ needs.build-distribution.outputs.package-version }}
@@ -267,25 +281,34 @@ jobs:
           python = venv_dir / ("Scripts/python.exe" if os.name == "nt" else "bin/python")
           scripts = python.parent
 
-          wheels = sorted((root / "dist").glob("lx_annotate-*.whl"))
+          wheel_dir = root / ("testpypi-wheel" if os.environ["GITHUB_JOB"] == "test-testpypi-install" else "dist")
+          wheels = sorted(wheel_dir.glob("lx_annotate-*.whl"))
           if len(wheels) != 1:
               raise SystemExit(f"expected exactly one lx-annotate wheel, found: {wheels}")
 
           evidence = json.loads((root / "dist" / "RELEASE_EVIDENCE.json").read_text())
           if evidence["package_versions"]["lx-annotate"] != os.environ["PACKAGE_VERSION"]:
               raise SystemExit("release evidence package version does not match the workflow output")
+          if evidence["commit_sha"] != os.environ["GITHUB_SHA"]:
+              raise SystemExit("release evidence commit mismatch")
+          constraints = root / "dist" / "constraints.txt"
+          if hashlib.sha256(constraints.read_bytes()).hexdigest() != evidence["constraints_sha256"]:
+              raise SystemExit("constraints SHA-256 mismatch")
           expected_hashes = {
               artifact["filename"]: artifact["sha256"] for artifact in evidence["artifacts"]
           }
-          actual_hash = hashlib.sha256(wheels[0].read_bytes()).hexdigest()
-          if expected_hashes.get(wheels[0].name) != actual_hash:
-              raise SystemExit(f"wheel SHA-256 mismatch: {wheels[0].name}")
+          sdist = root / "dist" / f"lx_annotate-{os.environ['PACKAGE_VERSION']}.tar.gz"
+          if set((root / "dist").glob("*.tar.gz")) != {sdist}:
+              raise SystemExit("missing or unexpected source distribution")
+          for artifact in (wheels[0], sdist):
+              if expected_hashes.get(artifact.name) != hashlib.sha256(artifact.read_bytes()).hexdigest():
+                  raise SystemExit(f"distribution SHA-256 mismatch: {artifact.name}")
 
           subprocess.check_call(["rustc", "--version"])
           subprocess.check_call(["cargo", "--version"])
           subprocess.check_call([
               str(python), "-m", "pip", "install",
-              str(wheels[0]),
+              "--constraint", str(constraints), str(wheels[0]),
           ])
           pip_check = subprocess.run(
               [str(python), "-m", "pip", "check"],
@@ -306,13 +329,21 @@ jobs:
                   "pip check failed with unexpected dependency errors:\n"
                   + "\n".join(sorted(pip_check_lines))
               )
-          subprocess.check_call(
-              [
-                  str(python),
-                  "-c",
-                  "import decord; assert decord.__version__ == '0.6.0'; decord.cpu(0)",
-              ]
-          )
+          with tempfile.TemporaryDirectory() as temporary_dir:
+              clip = str(pathlib.Path(temporary_dir) / "decode.mp4")
+              subprocess.check_call([
+                  "ffmpeg", "-v", "error", "-f", "lavfi", "-i", "testsrc2=size=128x96:rate=5",
+                  "-frames:v", "5", "-c:v", "libx264", clip,
+              ])
+              subprocess.check_call([str(python), "-I", "-c", """
+          import decord, sys
+          if decord.__version__ != "0.6.0":
+              raise SystemExit("unexpected decord version")
+          reader = decord.VideoReader(sys.argv[1], ctx=decord.cpu(0))
+          frames = reader.get_batch([0, 4]).asnumpy()
+          if frames.shape != (2, 96, 128, 3) or not (frames[0] != frames[1]).any():
+              raise SystemExit("decord failed to decode distinct frames")
+          """, clip])
           installed_versions = json.loads(
               subprocess.check_output(
                   [
@@ -381,33 +412,36 @@ jobs:
           sparse-checkout-cone-mode: false
           sparse-checkout: /tests/
 
-      - name: Exercise hub transfers against the installed wheel
+      - name: Check installed service commands and exercise hub transfers
         working-directory: hub-acceptance
+        env:
+          PACKAGE_VERSION: ${{ needs.build-distribution.outputs.package-version }}
         run: |
           python="$GITHUB_WORKSPACE/.venv-wheel-smoke/bin/python"
-          "$python" -m pip install pytest pytest-django pytest-postgresql
+          "$python" -m pip install --constraint "$GITHUB_WORKSPACE/dist/constraints.txt" pytest pytest-django pytest-postgresql
+          PYTEST_DISABLE_PLUGIN_AUTOLOAD=1 "$python" -I -m pytest -q --noconftest \
+            tests/system/test_console_scripts_contract.py::test_installed_service_interface
           "$python" -m pytest -q \
             tests/hub/test_hub_export_end_to_end.py \
+            tests/hub/test_hub_export_worker.py \
             tests/hub/test_hub_export_mtls_integration.py
 
+  # Keep LX_UNANIMOUS_GO_SHA unset until every participating agent approves
+  # this exact commit. Clear it immediately if any agent withdraws approval.
   publish-testpypi:
     name: Publish To TestPyPI
     runs-on: ubuntu-latest
     needs:
       - build-distribution
       - test-artifact-install
-    if: ${{ github.event_name == 'workflow_dispatch' && inputs.publish_to_testpypi }}
+    if: ${{ vars.LX_UNANIMOUS_GO_SHA == github.sha && (github.event_name == 'workflow_dispatch' && inputs.publish_to_testpypi) }}
     environment: testpypi
     permissions:
       contents: read
       id-token: write
 
     steps:
-      - name: Download distribution artifacts
-        uses: actions/download-artifact@v8
-        with:
-          name: python-package-distributions
-          path: dist
+      - *download-distributions
 
       - name: Select application distributions for publication
         run: |
@@ -427,7 +461,7 @@ jobs:
     needs:
       - build-distribution
       - test-artifact-install
-    if: ${{ github.event_name == 'release' || (github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')) }}
+    if: ${{ vars.LX_UNANIMOUS_GO_SHA == github.sha && (github.event_name == 'release' || (github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v'))) }}
     permissions:
       contents: write
 
@@ -492,18 +526,14 @@ jobs:
       - github-release
     # GITHUB_TOKEN-created releases do not dispatch another release workflow.
     # Publish the already verified artifacts in this same tag-triggered run.
-    if: ${{ github.event_name == 'release' || (github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')) }}
+    if: ${{ vars.LX_UNANIMOUS_GO_SHA == github.sha && (github.event_name == 'release' || (github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v'))) }}
     environment: pypi
     permissions:
       contents: read
       id-token: write
 
     steps:
-      - name: Download verified distribution artifacts
-        uses: actions/download-artifact@v8
-        with:
-          name: python-package-distributions
-          path: dist
+      - *download-distributions
 
       - name: Select application distributions for publication
         run: |
@@ -534,11 +564,7 @@ jobs:
         with:
           python-version: ${{ env.PYTHON_VERSION }}
 
-      - name: Download release evidence
-        uses: actions/download-artifact@v8
-        with:
-          name: python-package-distributions
-          path: build-distributions
+      - *download-distributions
 
       - name: Install Linux runtime system dependencies
         if: runner.os == 'Linux'
@@ -550,145 +576,11 @@ jobs:
         run: sleep 90
         shell: bash
 
-      - name: Install from TestPyPI and smoke test console scripts
-        shell: python
+      - name: Download the published wheel from TestPyPI
         env:
           PACKAGE_VERSION: ${{ needs.build-distribution.outputs.package-version }}
         run: |
-          import hashlib
-          import json
-          import os
-          import pathlib
-          import subprocess
-          import sys
-          import tempfile
+          python -m pip download --no-deps --only-binary=:all: --index-url https://test.pypi.org/simple/ \
+            --dest testpypi-wheel "lx-annotate==$PACKAGE_VERSION"
 
-          root = pathlib.Path.cwd()
-          wheel_dir = root / "testpypi-wheel"
-          wheel_dir.mkdir(exist_ok=True)
-          venv_dir = root / ".venv-testpypi-smoke"
-          subprocess.check_call([sys.executable, "-m", "venv", str(venv_dir)])
-          python = venv_dir / ("Scripts/python.exe" if os.name == "nt" else "bin/python")
-          scripts = python.parent
-
-          subprocess.check_call(
-              [
-                  str(python),
-                  "-m",
-                  "pip",
-                  "download",
-                  "--no-deps",
-                  "--only-binary=:all:",
-                  "--index-url",
-                  "https://test.pypi.org/simple/",
-                  "--dest",
-                  str(wheel_dir),
-                  f"lx-annotate=={os.environ['PACKAGE_VERSION']}",
-              ],
-          )
-          wheels = sorted(wheel_dir.glob("lx_annotate-*.whl"))
-          if len(wheels) != 1:
-              raise SystemExit(f"expected exactly one TestPyPI wheel, found: {wheels}")
-
-          evidence = json.loads(
-              (root / "build-distributions" / "RELEASE_EVIDENCE.json").read_text()
-          )
-          expected_hashes = {
-              artifact["filename"]: artifact["sha256"] for artifact in evidence["artifacts"]
-          }
-          actual_hash = hashlib.sha256(wheels[0].read_bytes()).hexdigest()
-          if expected_hashes.get(wheels[0].name) != actual_hash:
-              raise SystemExit(f"TestPyPI wheel SHA-256 mismatch: {wheels[0].name}")
-
-          subprocess.check_call(["rustc", "--version"])
-          subprocess.check_call(["cargo", "--version"])
-          subprocess.check_call([
-              str(python), "-m", "pip", "install",
-              str(wheels[0]),
-          ])
-          pip_check = subprocess.run(
-              [str(python), "-m", "pip", "check"],
-              capture_output=True,
-              text=True,
-              check=False,
-          )
-          pip_check_lines = {
-              line.strip()
-              for line in (pip_check.stdout + pip_check.stderr).splitlines()
-              if line.strip()
-          }
-          known_decord_metadata_error = {
-              "decord 0.6.0 is not supported on this platform"
-          }
-          if pip_check.returncode != 0 and pip_check_lines != known_decord_metadata_error:
-              raise SystemExit(
-                  "pip check failed with unexpected dependency errors:\n"
-                  + "\n".join(sorted(pip_check_lines))
-              )
-          subprocess.check_call(
-              [
-                  str(python),
-                  "-c",
-                  "import decord; assert decord.__version__ == '0.6.0'; decord.cpu(0)",
-              ]
-          )
-          installed_versions = json.loads(
-              subprocess.check_output(
-                  [
-                      str(python),
-                      "-c",
-                      "import json; from importlib.metadata import version; "
-                      "print(json.dumps({name: version(name) for name in "
-                      "('lx-annotate', 'endoreg-db', 'lx-dtypes')}))",
-                  ],
-                  text=True,
-              )
-          )
-          if installed_versions != evidence["package_versions"]:
-              raise SystemExit(
-                  f"installed TestPyPI versions differ from release evidence: {installed_versions}"
-              )
-          subprocess.check_call(
-              [
-                  str(python),
-                  "-c",
-                  "from importlib.metadata import version; import lx_annotate.cli; print(version('lx-annotate'))",
-              ],
-          )
-
-          manage = scripts / ("lx-annotate-manage.exe" if os.name == "nt" else "lx-annotate-manage")
-          subprocess.check_call(
-              [str(manage), "check", "--settings=lx_annotate.settings.settings_test"],
-              env={**os.environ, "DJANGO_SETTINGS_MODULE": "lx_annotate.settings.settings_test"},
-          )
-          hub_route_smoke = (
-              "from django.urls import resolve; "
-              "prefixes=(\'/endoreg-api/\', \'/api/\'); "
-              "suffixes=((\'media/hub/transfers/\', \'hub-transfer-create\'), "
-              "(\'media/hub/transfers/installed-smoke/status/\', \'hub-transfer-status\'), "
-              "(\'media/hub/transfers/installed-smoke/media/\', \'hub-transfer-media-upload\')); "
-              "expected=tuple((prefix + suffix, name) for prefix in prefixes for suffix, name in suffixes); "
-              "actual=tuple((route, resolve(route).url_name) for route, _ in expected); "
-              "assert actual == expected, f\'lx-annotate installed Hub route mismatch: {actual!r}\'"
-          )
-          subprocess.check_call(
-              [str(manage), "shell", "-c", hub_route_smoke],
-              env={**os.environ, "DJANGO_SETTINGS_MODULE": "lx_annotate.settings.settings_test"},
-          )
-
-          bootstrap = scripts / (
-              "lx-dtypes-kb-registry.exe"
-              if os.name == "nt"
-              else "lx-dtypes-kb-registry"
-          )
-          with tempfile.TemporaryDirectory() as temporary_dir:
-              registry = pathlib.Path(temporary_dir) / "registry.json"
-              subprocess.check_call([str(bootstrap), "bootstrap", "--registry", str(registry)])
-              payload = json.loads(registry.read_text(encoding="utf-8"))
-              active = payload["active"]
-              entry = payload["modules"][active["module_name"]][active["version"]]
-              source = entry["sources"][0]
-              if source["kind"] != "provider" or source["provider"] != "lx_dtypes.builtin":
-                  raise SystemExit(f"unexpected packaged terminology source: {source}")
-              if len(source["content_sha256"]) != 64 or "input_dirs" in entry:
-                  raise SystemExit(f"unstable packaged terminology registry entry: {entry}")
+      - *wheel-smoke

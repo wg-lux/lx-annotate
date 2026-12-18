@@ -3,10 +3,13 @@ from __future__ import annotations
 import base64
 import hashlib
 from collections.abc import Iterator
+from contextlib import contextmanager
 from pathlib import Path
+from typing import BinaryIO
 from unittest.mock import patch
 
 import pytest
+import yaml
 from cryptography.hazmat.primitives import hashes, serialization
 from cryptography.hazmat.primitives.asymmetric.x25519 import (
     X25519PrivateKey,
@@ -21,6 +24,7 @@ from endoreg_db.services.hub.transfer_envelope import (
     HubMediaEnvelopeError,
     prepare_inbound_hub_envelope,
 )
+from lx_dtypes.models.contracts.hub_media_envelope import HubMediaEnvelopeMetadata
 
 from lx_annotate.hub.hub_export_envelope import (
     HubExportEnvelopeConfig,
@@ -184,6 +188,22 @@ def test_installed_receiver_rejects_changed_export(
         with prepared.ciphertext_path.open("r+b") as output:
             output.truncate(len(payload) - 1)
 
+    with (
+        pytest.raises(HubMediaEnvelopeError) as rejected,
+        _receive(tmp_path, prepared, key, payload, metadata),
+    ):
+        pytest.fail("Receiver exposed a plaintext stream before rejecting the export")
+    assert rejected.value.rejection_code == code
+
+
+@contextmanager
+def _receive(
+    tmp_path: Path,
+    prepared: PreparedHubExportEnvelope,
+    key: X25519PrivateKey,
+    payload: bytes,
+    metadata: HubMediaEnvelopeMetadata,
+) -> Iterator[BinaryIO]:
     job = TransferJob(
         transfer_key=metadata.transfer_key,
         source_node=NetworkNode(node_key="site-01"),
@@ -213,7 +233,6 @@ def test_installed_receiver_rejects_changed_export(
             ENDOREG_HUB_TRANSFER_REQUIRE_ROOT_OWNED_PRIVATE_KEYS=False,
         ),
         prepared.ciphertext_path.open("rb") as source,
-        pytest.raises(HubMediaEnvelopeError) as rejected,
         prepare_inbound_hub_envelope(
             transfer_job=job,
             ciphertext_stream=source,
@@ -221,10 +240,36 @@ def test_installed_receiver_rejects_changed_export(
             staged_ciphertext_sha256=prepared.ciphertext_sha256,
             envelope_json=metadata.model_dump_json(),
             media_role="processed",
-        ),
+        ) as inbound,
     ):
-        pytest.fail("Receiver exposed a plaintext stream before rejecting the export")
-    assert rejected.value.rejection_code == code
+        yield inbound.plaintext_stream
+
+
+def test_replay_legacy_v1_bundle_through_installed_receiver(tmp_path: Path) -> None:
+    fixture = Path(__file__).parents[1] / "contracts/hub_media_envelope_v1.yml"
+    vector = yaml.safe_load(fixture.read_text())
+    payload = b"synthetic processed report"
+    staging = tmp_path / "staging"
+    staging.mkdir(mode=0o700)
+    stem = staging / hashlib.sha256(b"site-01:report:0001").hexdigest()
+    ciphertext = base64.b64decode(vector["ciphertext"], validate=True)
+    for suffix, data in (
+        (".ciphertext", ciphertext),
+        (".json", vector["metadata"].encode()),
+    ):
+        path = stem.with_suffix(suffix)
+        path.touch(mode=0o600)
+        path.write_bytes(data)
+
+    # After key rotation, retry must preserve the original recipient and bytes.
+    replay, _, _ = _prepare(root=tmp_path, payload=payload)
+    assert replay.ciphertext_path.read_bytes() == ciphertext
+    assert replay.metadata_path.read_text() == vector["metadata"]
+    recipient = X25519PrivateKey.from_private_bytes(
+        hashlib.sha256(b"public LX envelope test vector").digest()
+    )
+    with _receive(tmp_path, replay, recipient, payload, replay.envelope) as stream:
+        assert stream.read() == payload
 
 
 def test_replay_rejects_changed_source(tmp_path: Path) -> None:

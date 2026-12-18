@@ -223,6 +223,7 @@
                 v-for="{ templateFinding } in section.rows"
                 :id="findingAnchorId(templateFinding.finding)"
                 :key="`${section.key}:${templateFinding.finding}`"
+                :data-finding-key="normalizeKey(templateFinding.finding)"
                 tabindex="0"
                 role="group"
                 :aria-label="getFindingLabel(templateFinding.finding)"

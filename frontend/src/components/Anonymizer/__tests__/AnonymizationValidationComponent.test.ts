@@ -774,7 +774,43 @@ describe('AnonymizationValidationComponent', () => {
     }
   })
 
-  it('disables Skip and Reject until the submitted approval completes', async () => {
+  it('discards delayed case and examination lookups after replacing the review item', async () => {
+    const requests: AbortSignal[] = []
+    const finish: Array<() => void> = []
+    hoisted.axiosGet.mockImplementation((url: string, config: { signal: AbortSignal }) => {
+      const isCase = url.endsWith('/case-resolution/')
+      requests.push(config.signal)
+      if (requests.length <= 2) {
+        return new Promise((resolve) => {
+          finish.push(() => {
+            resolve(apiResponse(isCase
+              ? { pseudoPatient: { id: 8181 } }
+              : { patientExaminationId: 9191 }))
+          })
+        })
+      }
+      return resolvedApiResponse(isCase
+        ? { pseudoPatient: { id: 8282 } }
+        : { patientExaminationId: 9292 })
+    })
+    const wrapper = mountComponent()
+    await flushPromises()
+    expect(requests).toHaveLength(2)
+    requireAnonymizationStore().current = buildPdfItem({ id: 99 })
+    await flushPromises()
+    expect(requests).toHaveLength(4)
+    expect(requests.slice(0, 2).every((signal) => signal.aborted)).toBe(true)
+    for (const complete of finish) complete()
+    await flushPromises()
+    expect(wrapper.text()).toContain('8282')
+    expect(wrapper.text()).not.toContain('8181')
+    expect(wrapper.find('option[value="9292"]').exists()).toBe(true)
+    expect(wrapper.find('option[value="9191"]').exists()).toBe(false)
+    wrapper.unmount()
+    expect(requests.every((signal) => signal.aborted)).toBe(true)
+  })
+
+  it('locks review inputs, Skip and Reject until the submitted approval completes', async () => {
     let complete!: (value: AxiosResponse<unknown>) => void
     hoisted.axiosPost.mockImplementation(
       () =>
@@ -793,6 +829,12 @@ describe('AnonymizationValidationComponent', () => {
     }
     expect(skip.attributes('disabled')).toBeDefined()
     expect(reject.attributes('disabled')).toBeDefined()
+    const inputs = [
+      field(wrapper, 'Vorname:'),
+      wrapper.get('textarea[rows="6"]'),
+      wrapper.get('#noMoreNamesConfirmation')
+    ]
+    expect(inputs.every((input) => input.element.matches(':disabled'))).toBe(true)
     complete(apiResponse({ case_resolution: { patient_examination_id: 42 } }))
     await flushPromises()
     expect(hoisted.routerPush).toHaveBeenCalledWith('/reporting/42/report-editor')
@@ -809,6 +851,7 @@ describe('AnonymizationValidationComponent', () => {
     await wrapper.find('button.btn.btn-success').trigger('click')
     await flushPromises()
     expect(requireToastStore().error).toHaveBeenCalledWith({ text })
+    expect(wrapper.get('textarea[rows="6"]').element.matches(':disabled')).toBe(false)
     expect(requireToastStore().success).not.toHaveBeenCalled()
     expect(hoisted.routerPush).not.toHaveBeenCalled()
     wrapper.unmount()

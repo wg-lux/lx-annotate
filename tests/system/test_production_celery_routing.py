@@ -243,6 +243,8 @@ def test_production_settings_export_hub_transfer_routes(tmp_path: Path) -> None:
         assert timeline["options"]["queue"] == settings_prod.CELERY_MAINTENANCE_QUEUE
         for task_name, expected_queue in (
             (timeline["task"], settings_prod.CELERY_MAINTENANCE_QUEUE),
+            ("endoreg_db.video_post_validation_rebuild", "ffmpeg_media"),
+            ("endoreg_db.video_temporal_inference", "inference"),
             ("lx_annotate.backfill_video_timeline", settings_prod.CELERY_FFMPEG_MEDIA_QUEUE),
         ):
             route = app.amqp.router.route({}, task_name, args=(), kwargs={})
@@ -271,7 +273,11 @@ def test_production_settings_export_hub_transfer_routes(tmp_path: Path) -> None:
             "visibility_timeout": 93600,
         }
         queues = {queue.name for queue in app.conf.task_queues}
-        assert "hub_transfer" in queues
+        assert queues == {
+            "default", "maintenance", "pipeline", "ffmpeg_media", "inference",
+            "model_training", "llm_inference", "hub_transfer",
+        }
+        assert {route["queue"] for route in app.conf.task_routes.values()} <= queues
         assert "frame_extraction" not in queues
         assert "endoreg_db.frame_extraction_request" not in app.conf.task_routes
         assert not hasattr(settings_prod, "CELERY_FRAME_EXTRACTION_QUEUE")
@@ -576,6 +582,9 @@ def test_production_visibility_exceeds_registered_late_ack_tasks(
         from lx_annotate.celery import app
 
         app.loader.import_default_modules()
+        assert not set(app.conf.task_routes).difference(app.tasks)
+        assert not {job["task"] for job in app.conf.beat_schedule.values()}.difference(app.tasks)
+        assert "endoreg_db.frame_extraction_request" not in app.tasks
         late_ack_limits = {
             name: int(task.time_limit or app.conf.task_time_limit)
             for name, task in app.tasks.items()

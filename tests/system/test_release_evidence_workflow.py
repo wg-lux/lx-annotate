@@ -1,7 +1,12 @@
 from __future__ import annotations
 
+import hashlib
+import json
+import subprocess
 from pathlib import Path
+from unittest.mock import patch
 
+import pytest
 import yaml
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
@@ -14,8 +19,6 @@ def _workflow_text() -> str:
 
 
 def test_package_migration_gate_is_read_only() -> None:
-    import subprocess
-
     result = subprocess.run(
         ["make", "--dry-run", "package-migrations", "DEVENV_RUN="],
         cwd=REPO_ROOT,
@@ -44,19 +47,119 @@ def test_wheel_workflow_records_and_revalidates_release_evidence() -> None:
     assert '"lx-dtypes": version("lx-dtypes")' in workflow
     assert ".venv/bin/python - <<'PY'" in workflow
     assert "hashlib.sha256(artifact.read_bytes()).hexdigest()" in workflow
-    assert workflow.count("wheel SHA-256 mismatch:") == 2
-    assert workflow.count('installed_versions != evidence["package_versions"]') == 2
-    assert workflow.count("known_decord_metadata_error") == 4
-    assert workflow.count("pip check failed with unexpected dependency errors") == 2
-    assert workflow.count("assert decord.__version__ == '0.6.0'; decord.cpu(0)") == 2
-    assert workflow.count("hub_route_smoke = (") == 2
-    assert workflow.count("lx-annotate installed Hub route mismatch") == 2
-    assert workflow.count("/endoreg-api/") == 2
-    assert workflow.count("/api/") == 2
-    assert workflow.count("media/hub/transfers/") == 6
-    assert workflow.count("hub-transfer-create") == 2
-    assert workflow.count("hub-transfer-status") == 2
-    assert workflow.count("hub-transfer-media-upload") == 2
+    jobs = parsed["jobs"]
+    steps = [
+        next(step for step in jobs[job]["steps"] if step.get("shell") == "python")
+        for job in ("test-artifact-install", "test-testpypi-install")
+    ]
+    assert steps[0] == steps[1]
+    assert "if" not in steps[0]
+    assert "continue-on-error" not in steps[0]
+    acceptance = next(
+        step
+        for step in jobs["test-artifact-install"]["steps"]
+        if step.get("working-directory") == "hub-acceptance"
+    )
+    assert "if" not in acceptance and "continue-on-error" not in acceptance
+    assert "tests/hub/test_hub_export_worker.py" in acceptance["run"]
+    assert "uv export --frozen --no-dev --no-emit-project" in workflow
+    assert 'installed_versions != evidence["package_versions"]' in steps[0]["run"]
+    assert "lx-annotate installed Hub route mismatch" in steps[0]["run"]
+    for prefix in ("/endoreg-api/", "/api/"):
+        assert prefix in steps[0]["run"]
+    for route in ("create", "status", "media-upload"):
+        assert f"hub-transfer-{route}" in steps[0]["run"]
+
+
+@pytest.mark.parametrize("job", ["test-artifact-install", "test-testpypi-install"])
+def test_wheel_smoke_checks_digests_before_constrained_install(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, job: str
+) -> None:
+    steps = yaml.safe_load(_workflow_text())["jobs"][job]["steps"]
+    script = next(step["run"] for step in steps if step.get("shell") == "python")
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setenv("GITHUB_JOB", job)
+    monkeypatch.setenv("PACKAGE_VERSION", "1.0")
+    monkeypatch.setenv("GITHUB_SHA", "a" * 40)
+    dist = tmp_path / "dist"
+    dist.mkdir()
+    source = dist if job == "test-artifact-install" else tmp_path / "testpypi-wheel"
+    source.mkdir(exist_ok=True)
+    wheel = source / "lx_annotate-1.0-py3-none-any.whl"
+    sdist = dist / "lx_annotate-1.0.tar.gz"
+    constraints = dist / "constraints.txt"
+    evidence = {
+        "commit_sha": "a" * 40,
+        "package_versions": {"lx-annotate": "1.0"},
+        "constraints_sha256": hashlib.sha256(b"locked").hexdigest(),
+        "artifacts": [
+            {"filename": wheel.name, "sha256": hashlib.sha256(b"wheel").hexdigest()},
+            {"filename": sdist.name, "sha256": hashlib.sha256(b"source").hexdigest()},
+        ],
+    }
+    (dist / "RELEASE_EVIDENCE.json").write_text(json.dumps(evidence))
+    wheel.write_bytes(b"changed")
+    constraints.write_bytes(b"changed")
+    with patch("subprocess.check_call") as call, patch("subprocess.run") as run:
+        with pytest.raises(SystemExit, match="constraints SHA-256 mismatch"):
+            exec(script, {})
+        constraints.write_bytes(b"locked")
+        with pytest.raises(SystemExit, match="missing or unexpected source"):
+            exec(script, {})
+        sdist.write_bytes(b"changed")
+        with pytest.raises(SystemExit, match="SHA-256 mismatch: .*whl"):
+            exec(script, {})
+        wheel.write_bytes(b"wheel")
+        with pytest.raises(SystemExit, match="SHA-256 mismatch: .*tar.gz"):
+            exec(script, {})
+        assert all("install" not in args.args[0] for args in call.call_args_list)
+        sdist.write_bytes(b"source")
+        run.return_value = subprocess.CompletedProcess([], 1, "dependency conflict", "")
+        with pytest.raises(SystemExit, match="unexpected dependency errors"):
+            exec(script, {})
+        assert call.call_args.args[0][1:] == [
+            "-m",
+            "pip",
+            "install",
+            "--constraint",
+            str(constraints),
+            str(wheel),
+        ]
+
+
+def test_install_and_publication_download_the_same_immutable_artifact() -> None:
+    jobs = yaml.safe_load(_workflow_text())["jobs"]
+    build = jobs["build-distribution"]
+    upload = next(step for step in build["steps"] if step.get("id") == "upload")
+    assert upload["uses"].startswith("actions/upload-artifact@")
+    assert build["outputs"]["artifact-id"] == "${{ steps.upload.outputs.artifact-id }}"
+    for name in (
+        "test-artifact-install",
+        "test-testpypi-install",
+        "publish-testpypi",
+        "publish-pypi",
+    ):
+        assert "build-distribution" in jobs[name]["needs"]
+        (download,) = (
+            step
+            for step in jobs[name]["steps"]
+            if step.get("uses", "").startswith("actions/download-artifact@")
+        )
+        assert download["with"] == {
+            "artifact-ids": "${{ needs.build-distribution.outputs.artifact-id }}",
+            "merge-multiple": True,
+            "digest-mismatch": "error",
+            "path": "dist",
+        }
+
+
+def test_publication_requires_commit_specific_unanimous_approval() -> None:
+    jobs = yaml.safe_load(_workflow_text())["jobs"]
+    for name in ("publish-testpypi", "github-release", "publish-pypi"):
+        assert jobs[name]["if"].startswith(
+            "${{ vars.LX_UNANIMOUS_GO_SHA == github.sha && ("
+        )
+        assert "test-artifact-install" in jobs[name]["needs"]
 
 
 def test_release_metadata_is_not_uploaded_to_package_indexes() -> None:

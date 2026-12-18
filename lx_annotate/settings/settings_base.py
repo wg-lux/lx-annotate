@@ -238,14 +238,14 @@ HUB_STORAGE_POLICY_VERSION = str(
 HUB_STORAGE_TELEMETRY_MAX_AGE_SECONDS = int(
     str(os.getenv("HUB_STORAGE_TELEMETRY_MAX_AGE_SECONDS", "0") or "0").strip(),
 )
-ENDOREG_HUB_TRANSFER_REQUIRE_SECURE_TRANSPORT = os.getenv(
+ENDOREG_HUB_TRANSFER_REQUIRE_SECURE_TRANSPORT = env_bool(
     "ENDOREG_HUB_TRANSFER_REQUIRE_SECURE_TRANSPORT",
-    "1",
-).strip().lower() in {"1", "true", "yes", "on"}
-ENDOREG_HUB_TRANSFER_REQUIRE_MTLS = os.getenv(
+    True,
+)
+ENDOREG_HUB_TRANSFER_REQUIRE_MTLS = env_bool(
     "ENDOREG_HUB_TRANSFER_REQUIRE_MTLS",
-    "1" if ENDOREG_DEPLOYMENT_ROLE == "central_hub" else "0",
-).strip().lower() in {"1", "true", "yes", "on"}
+    ENDOREG_DEPLOYMENT_ROLE == "central_hub",
+)
 ENDOREG_HUB_TRANSFER_MTLS_META_KEY = str(
     os.getenv("ENDOREG_HUB_TRANSFER_MTLS_META_KEY", "") or "",
 ).strip()
@@ -266,10 +266,10 @@ LX_ANNOTATE_HUB_EXPORT_AUTO_QUEUE = os.getenv(
     "LX_ANNOTATE_HUB_EXPORT_AUTO_QUEUE",
     "0",
 ).strip().lower() in {"1", "true", "yes", "on"}
-LX_ANNOTATE_HUB_EXPORT_REQUIRE_MTLS = os.getenv(
+LX_ANNOTATE_HUB_EXPORT_REQUIRE_MTLS = env_bool(
     "LX_ANNOTATE_HUB_EXPORT_REQUIRE_MTLS",
-    "1",
-).strip().lower() in {"1", "true", "yes", "on"}
+    True,
+)
 LX_ANNOTATE_HUB_EXPORT_CLIENT_CERT_FILE = str(
     os.getenv("LX_ANNOTATE_HUB_EXPORT_CLIENT_CERT_FILE", "") or "",
 ).strip()
@@ -612,12 +612,7 @@ if _IDLE_ACTIVE_LEARNING_JSON:
             "expires": 290,
         },
     }
-if os.getenv("ENDOREG_ENABLE_STORAGE_BALANCING", "0").strip().lower() in {
-    "1",
-    "true",
-    "yes",
-    "on",
-}:
+if ENDOREG_ENABLE_STORAGE_BALANCING:
     ENDOREG_REMOTE_PROCESSED_VIDEO_PROVIDER = (
         "lx_annotate.hub.storage_provider.materialize_current_processed_video"
     )

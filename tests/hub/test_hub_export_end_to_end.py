@@ -34,6 +34,10 @@ from endoreg_db.models import (
 from endoreg_db.serializers.hub.transfer_job import TransferJobCreateSerializer
 from endoreg_db.services.media.state import update_media_state
 from endoreg_db.utils.hashs import get_file_hash, get_hub_record_pseudonym
+from endoreg_db.views.access_control import (
+    filter_video_read_queryset,
+    has_cross_center_hub_processed_access,
+)
 from lx_dtypes.models.contracts.hub_media_envelope import (
     HubMediaEnvelopeMetadata,
     HubMediaEnvelopeReceipt,
@@ -58,6 +62,62 @@ from tests.hub_payload_helpers import (
 from tests.media_state_helpers import create_report_state, create_video_state
 
 User = cast(Any, get_user_model())
+
+
+@pytest.mark.django_db
+@pytest.mark.parametrize(
+    ("reviewed", "granted"), [(False, True), (True, False), (True, True)]
+)
+@override_settings(DEBUG=False, ENDOREG_DEPLOYMENT_ROLE="central_hub")
+def test_installed_hub_requires_review_and_cross_center_grant(
+    reviewed: bool, granted: bool
+) -> None:
+    reader = User.objects.create_user(username="hub-reader")
+    if granted:
+        reader.groups.add(
+            Group.objects.get_or_create(name="video:read:cross-center")[0]
+        )
+    video = VideoFile.objects.create(
+        center=Center.objects.create(name="Remote site", center_key="remote-site"),
+        state=create_video_state(anonymized=True, anonymization_validated=reviewed),
+        processed_file="processed/synthetic.mp4",
+        raw_video_hash="a" * 64,
+        processed_video_hash="b" * 64,
+        meta={},
+    )
+    visible = filter_video_read_queryset(
+        queryset=VideoFile.objects.filter(pk=video.pk), user=reader
+    ).exists()
+    allowed = has_cross_center_hub_processed_access(user=reader, obj=video)
+    expected = reviewed and granted
+    assert (allowed, visible) == (expected, expected)
+
+
+@pytest.mark.django_db
+@pytest.mark.parametrize(
+    ("maintenance", "local", "expected"),
+    [(False, True, 403), (True, False, 404), (True, True, 200)],
+)
+@override_settings(DEBUG=False, ENDOREG_DEPLOYMENT_ROLE="central_hub")
+def test_installed_hub_requires_maintenance_for_pdf_removal(
+    maintenance: bool, local: bool, expected: int
+) -> None:
+    center = Center.objects.create(name="Local site", center_key="local-site")
+    report = RawPdfFile.objects.create(center=center, pdf_hash="c" * 64)
+    user = User.objects.create_user(username="local-member")
+    membership = (
+        center if local else Center.objects.create(name="Other", center_key="other")
+    )
+    PortalUserInfo.objects.get_or_create(user=user)[0].centers.add(membership)
+    if maintenance:
+        user.groups.add(Group.objects.get_or_create(name="maintenance:write")[0])
+    client = APIClient()
+    client.force_authenticate(user=user)
+    response = client.delete(
+        f"/endoreg-api/media-management/force-remove/pdf/{report.pk}/", secure=True
+    )
+    retained = RawPdfFile.objects.filter(pk=report.pk).exists()
+    assert (response.status_code, retained) == (expected, expected != 200)
 
 
 @override_settings(LX_ANNOTATE_HUB_EXPORT_REQUIRE_MTLS=False)

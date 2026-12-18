@@ -237,6 +237,11 @@ The sender-side workflow contract is documented in
 
 ## Headless installation
 
+**Clinical LX-Annotate on LuxNix requires verified LUKS2 root encryption.**
+Run [`devenv shell luxnix setup`](https://github.com/wg-lux/luxnix/blob/main/docs/getting-started.md#choose-a-root-encryption-workflow)
+from the LuxNix checkout. After a cold boot, choose **2** on the installed
+host to verify storage before clinical use.
+
 | Target | Start here |
 | --- | --- |
 | Rootless Podman, CPU or NVIDIA | [Build, verify and recheck an image candidate](container/README.md) |

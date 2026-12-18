@@ -1,0 +1,125 @@
+application: lx-annotate
+version: "1.9.6"
+decision: HOLD
+review_date: "2026-12-18"
+coordinator: codex-lx195-iris
+scope: Development sources with synthetic data only
+source:
+  reviewed_base: 87e05a86d59a7ac574efd13d48c46f6c789bd9c1
+  integration_inputs:
+    activation_science: 41557b23fc53cff5deb2a6296dd698a8821ba3d9
+    review_followups: 388ae371b654ea5858c5a7cb60bcbee38ece90f8
+    endoreg_db_prototype: 86ef9e8dfd41977a487a289523cb2737dd5e8d51
+    luxnix_prototype: 734495c33dce9b8f417db55b88daba9c62c389db
+    lx_anonymizer_local_anonymizer_py_sha256: bfddc22e6cd793adeccaf643463edccd9e4813f2f361e742d69b63dd1ba9fa8f
+  candidate_commit: null
+  wheel_sha256: null
+  locked_endoreg_db: "2.0.0"
+  locked_lx_dtypes: "0.9.3"
+  locked_lx_anonymizer: "1.1.6"
+publication:
+  rule: >-
+    Keep LX_UNANIMOUS_GO_SHA unset until every participating agent gives
+    explicit GO for the same immutable commit and reviewed artifacts.
+    Record each decision with its verification evidence. Silence, earlier
+    versions and local test results do not count as approval.
+  enforcement: >-
+    The proposed wheel workflow checks the repository variable against
+    github.sha for GitHub Release, TestPyPI and PyPI. The coordinator must
+    verify unanimity separately. This does not control external publishers.
+  approved_by: []
+  notifications:
+    lx-release-1218-r7: NO GO
+    lx-e2e-claude-1218: awaiting response
+    lx-fence-18b5: awaiting response
+    codex-lx-fleet-718: HOLD
+    codex-ai-7b39: HOLD
+    codex-lx195-7f2: HOLD
+  workstreams:
+    access: NO GO
+    report: NO GO
+    ingestion: NO GO
+    wheel: HOLD
+    coordination: HOLD
+development_evidence:
+  integration:
+    assessor: codex-lx195-iris
+    frontend: >-
+      445 tests passed in 23 focused files with one worker after removing
+      three duplicate playlist cases and synchronizing on player creation.
+      Source type checking and ESLint passed.
+    local_wheels:
+      endoreg_db_2_0_1_sha256: 4781d85217d67e8ec88362eb874e54e0a4b4d4720a6420c0ac721cd82aeb8596
+      lx_anonymizer_1_1_6_sha256: 8bc3618c9d1dc6736ce3cc4aab787fb1d977d5968cd91492aada3a03eb577287
+      result: >-
+        Both archive hashes matched the independent build report. The edited
+        anonymizer reuses the index version and must never be published as
+        1.1.6. Offline installation left one decord platform incompatibility
+        across 353 packages according to uv pip check.
+    backend: >-
+      244 tests and 32 subtests passed using the EndoReg 2.0.1 and
+      lx-anonymizer source trees, lx-dtypes 0.9.3 and FFmpeg 9.0.2.
+      The run used disposable PostgreSQL with --nomigrations. A prior
+      run failed in four video fixtures with FFmpeg 9.0.1 loading an
+      incompatible GLIBC dependency from the mixed environment.
+    migrated_subset: >-
+      codex-lx195-7f2 verified 69 overlapping checks with migrations on
+      disposable PostgreSQL using the same dependency sources. This covers
+      access, deletion, reconciliation, de-identification, concurrency,
+      recovery and the release workflow.
+    deployment: >-
+      LuxNix passed 110 focused tests and parsed 32 changed Nix files.
+      Ten heavy checks were deselected. The deployment default remains 1.9.4.
+  installed_release_regressions:
+    assessor: codex-lx195-7f2
+    access: >-
+      With EndoReg 2.0.0, both video denials failed and the roleless
+      local member and foreign maintenance user each deleted a synthetic
+      report over HTTP. All six cases passed with EndoReg 2.0.1 source.
+    redaction: >-
+      lx-anonymizer 1.1.6 retained a synthetic identifier in PDF streams
+      at all four rotations. All 21 de-identification tests passed with
+      the edited anonymizer source. The installed package remains blocked.
+  installed_access_comparison:
+    assessor: codex-lx195-7f2
+    test: tests/hub/test_hub_export_end_to_end.py::test_installed_hub_requires_review_and_cross_center_grant
+    installed_access_control_sha256: c4340f2d8fc76e5809a467677914d41024cb44910662b3ee87353ff8f039fa56
+    development_access_control_sha256: 32635655220128253a99c3cb1033091311fe7c44e919e4d3f90e794b2cd5253e
+    result: >-
+      With migrated disposable PostgreSQL and DEBUG disabled, installed EndoReg DB
+      1.9.9 exposed persisted synthetic videos to both the object helper and list
+      query when either review or the grant was missing. Both denials failed.
+      The authorized case passed. All three passed with the sibling development
+      source on PYTHONPATH. This does not establish HTTP disclosure or a fixed wheel.
+  postgres_regressions: >-
+    All 27 tests in test_hub_export_concurrency.py and test_storage_recovery.py
+    passed with both dependency variants. PostgreSQL reported the first writer
+    blocking the second in both orderings. Two planning passes left all fields
+    unchanged on work items, rotations, reservations, placements and node states.
+  transport: >-
+    Production settings reject malformed transport booleans. The worker
+    registered a synthetic report against loopback TLS. The HTTP handler
+    received no requests with an expired client or an untrusted server.
+  dispatch: >-
+    PostgreSQL contention admitted one Redis publication before rollback.
+    Replay published a second message with the same receipt ID.
+  ingestion: >-
+    Two prefork tasks completed through disposable Redis. The original
+    upload and cleaner input were checked separately with SHA-256.
+    The copy-through cleaner provides no evidence of identifier removal.
+  endoreg_source: >-
+    Separate development tree only. The proposed video:read:cross-center
+    group requires policy review. The 48 focused access checks used
+    test settings and skipped migrations. Another 60 checks passed for
+    media management and report lifecycle, including roleless PDF removal
+    denial. Rerun with deployed identity policy.
+  wheel: >-
+    Local workflow tests and CPU frame decoding passed. Neither proves
+    hosted resolution or installation of an immutable 1.9.6 wheel.
+blockers:
+  - Verify the integrated commit and candidate artifacts independently of the earlier development rehearsal.
+  - Verify and pin corrected EndoReg and anonymizer wheels. Rerun access, deletion and PDF tests against those installed wheels.
+  - Resolve synthetic PDF identifier retention, approval of leaking output and loss of clinical content.
+  - Verify real anonymization, worker-loss replay and downstream deduplication.
+  - Resolve the 1.9.5 publication route and verify clean hosted install, image build and provenance for 1.9.6.
+  - Verify target configuration, recovery and rollback. Deployment source hygiene remains at 1/6.

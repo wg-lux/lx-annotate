@@ -62,19 +62,25 @@
         <ul class="small mt-2">
           <li v-for="item in suggestion.evidence" :key="item">{{ item }}</li>
         </ul>
-        <div v-for="item in suggestion.classifications" :key="choice_key(item)" class="form-check">
+        <small v-if="suggestion.approved && suggestion.classifications.length" class="text-muted">
+          Klassifikationsvorschläge · Gespeicherte Auswahl hier nicht verfügbar
+        </small>
+        <component
+          :is="suggestion.approved ? 'div' : 'label'"
+          v-for="item in suggestion.classifications"
+          :key="choice_key(item)"
+          :class="{ 'form-check': !suggestion.approved }"
+        >
           <input
-            :id="`${suggestion.instance}-${choice_key(item)}`"
+            v-if="!suggestion.approved"
             v-model="selected[suggestion.instance]"
             class="form-check-input"
             type="checkbox"
             :value="choice_key(item)"
-            :disabled="suggestion.approved || busy"
+            :disabled="busy"
           />
-          <label class="form-check-label" :for="`${suggestion.instance}-${choice_key(item)}`">
-            {{ item.title }} <span class="text-muted">({{ item.evidence.join(', ') }})</span>
-          </label>
-        </div>
+          {{ item.title }} <span class="text-muted">({{ item.evidence.join(', ') }})</span>
+        </component>
         <span v-if="suggestion.approved" class="text-success" role="status">
           Als Befund übernommen
         </span>
@@ -165,16 +171,15 @@ async function guarded(action: (cohort_id: number) => Promise<void>): Promise<vo
   }
 }
 
-async function load(cohort_id: number, preserveSelection = false): Promise<void> {
+async function load(cohort_id: number): Promise<void> {
   const request_generation = generation
   const rows = await load_study_text_suggestions(cohort_id)
   if (request_generation !== generation) return
   suggestions.value = rows
   selected.value = Object.fromEntries(
-    rows.map((row) => [
+    rows.filter((row) => !row.approved).map((row) => [
       row.instance,
-      (preserveSelection ? (selected.value[row.instance] as string[] | undefined) : undefined) ??
-        row.classifications.map(choice_key)
+      selected.value[row.instance] ?? row.classifications.map(choice_key)
     ])
   )
   loaded.value = true
@@ -207,7 +212,7 @@ async function approve(suggestion: StudyFindingSuggestion): Promise<void> {
     if (request !== generation) return
     suggestions.value[index] = { ...suggestion, approved: true }
     emit('approved')
-    await load(cohort_id, true)
+    await load(cohort_id)
     await nextTick()
     if (request !== generation) return
     const rows = suggestions.value

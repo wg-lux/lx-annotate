@@ -43,6 +43,24 @@ describe('Timeline lifecycle ownership', () => {
     }]
   }
 
+  it('requests undo without recreating an unconfirmed deletion or editing a locked track', async () => {
+    const wrapper = mount(Timeline, { props: { ...props, activeSegmentId: 1 } })
+    try {
+      await flushPromises()
+      const undo = () => document.dispatchEvent(new KeyboardEvent('keydown', { key: 'z', ctrlKey: true }))
+      document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Delete' }))
+      expect(wrapper.emitted('segment-delete')).toHaveLength(1)
+      undo()
+      expect(wrapper.emitted('segment-create')).toBeUndefined()
+      expect(wrapper.emitted('undo-delete')).toHaveLength(1)
+      await wrapper.setProps({ selectionMode: false })
+      undo()
+      expect(wrapper.emitted('undo-delete')).toHaveLength(1)
+    } finally {
+      wrapper.unmount()
+    }
+  })
+
   it('does not retain render callbacks or create observers after immediate teardown', async () => {
     const wrapper = mount(Timeline, { props })
     wrapper.unmount()

@@ -5,6 +5,8 @@ from pathlib import Path
 from typing import Any, Literal, Required, TypedDict, cast
 from uuid import UUID
 
+import pymupdf
+from cryptography.exceptions import InvalidTag
 from endoreg_db.models import (
     Center,
     ImageClassificationAnnotation,
@@ -17,14 +19,11 @@ from endoreg_db.models import (
     TransferJob,
     VideoFile,
 )
-from endoreg_db.models.state.anonymization import (
-    AnonymizationPhase,
-    AnonymizationState,
-    anonymization_phase,
-)
+from endoreg_db.models.state.anonymization import AnonymizationState
 from endoreg_db.services.hub.hub_pseudonyms import hub_identity_payload
 from endoreg_db.services.hub.payloads import reject_transferred_identity_hashes
-from endoreg_db.utils.hashs import get_file_hash
+from endoreg_db.utils.hashs import get_bytes_hash
+from endoreg_db.utils.storage_streaming import field_file_size, iter_field_file_bytes
 from lx_dtypes.models.contracts import (
     JsonValue,
     validate_hub_transfer_report_payload,
@@ -166,11 +165,7 @@ def _require_eligible_anonymization_status(
     *,
     kind: str,
 ) -> None:
-    # The native engine classifies "anonymized" as still in progress.
-    if anonymization_phase(status) not in {
-        AnonymizationPhase.AWAITING_VALIDATION,
-        AnonymizationPhase.VALIDATED,
-    }:
+    if status != AnonymizationState.VALIDATED:
         raise ValueError(
             f"{kind} transfer requires anonymized state. "
             f"Current anonymization_status={status.value!r} is not eligible.",
@@ -308,20 +303,91 @@ def _build_video_rows(
     }
 
 
-def _validated_report_processed_hash(report: RawPdfFile, *, state: Any) -> str:
-    actual_processed_hash = get_file_hash(report.processed_file)
-    state_processed_hash = str(
-        getattr(state, "processed_file_sha256", "") or "",
-    ).strip()
-    if state_processed_hash and state_processed_hash != actual_processed_hash:
+# Bound the authenticated input buffer per worker. Never spool export plaintext.
+_MAX_REPORT_INSPECTION_BYTES = 64 * 1024**2
+
+
+def require_report_inspection_size(size: int) -> None:
+    if not 0 < size <= _MAX_REPORT_INSPECTION_BYTES:
+        raise ValueError("Processed PDF outside export inspection size limits.")
+
+
+def inspect_report_for_export(data: bytes, expected: str) -> None:
+    if get_bytes_hash(data) != expected:
         raise ValueError(
             "Processed report hash metadata is inconsistent; refusing outbound transfer.",
         )
-    if hasattr(state, "processed_file_sha256") and not state_processed_hash:
+    _check_report_channels(data)
+
+
+def _check_report_channels(data: bytes) -> None:
+    """Reject unsupported PDF channels before registering even the text payload."""
+    try:
+        with pymupdf.open(stream=data, filetype="pdf") as doc:
+            if (
+                not doc.is_pdf
+                or doc.needs_pass
+                or doc.is_repaired
+                or not doc.page_count
+                or doc.version_count != 1
+                or doc.embfile_count()
+                or doc.get_toc()
+                or doc.get_ocgs()
+                or any(
+                    doc.metadata.get(k)
+                    for k in (
+                        "author",
+                        "title",
+                        "subject",
+                        "keywords",
+                        "creator",
+                        "producer",
+                        "creationDate",
+                        "modDate",
+                    )
+                )
+                or any(
+                    doc.xref_get_key(doc.pdf_catalog(), k)[0] != "null"
+                    for k in ("OpenAction", "AA", "AcroForm", "Names", "AF", "Metadata")
+                )
+            ):
+                raise ValueError
+            for page in doc:
+                if (
+                    page.annot_xrefs()
+                    or any(
+                        doc.xref_get_key(page.xref, k)[0] != "null"
+                        for k in ("Thumb", "AA", "AF", "Metadata")
+                    )
+                    or any(
+                        span["type"] == 3 or span["opacity"] == 0
+                        for span in page.get_texttrace()
+                    )
+                ):
+                    raise ValueError
+    except (RuntimeError, ValueError, KeyError, TypeError, pymupdf.FileDataError):
+        raise ValueError("Processed PDF failed export privacy inspection.") from None
+
+
+def _validated_report_processed_hash(report: RawPdfFile, *, state: Any) -> str:
+    expected = str(getattr(state, "processed_file_sha256", "") or "").strip()
+    if not expected:
         raise ValueError(
             "RawPdfState.processed_file_sha256 must exist for outbound hub transfer.",
         )
-    return state_processed_hash or actual_processed_hash
+    field = report.processed_file
+    try:
+        size = field_file_size(field)
+        require_report_inspection_size(size)
+        data = b"".join(iter_field_file_bytes(field, start=0, end=size - 1))
+    except (InvalidTag, OSError, RuntimeError, TypeError, ValueError):
+        raise ValueError(
+            "Processed PDF cannot be read for export inspection."
+        ) from None
+    if len(data) != size:
+        raise ValueError("Incomplete processed PDF read.")
+    inspect_report_for_export(data, expected)
+    return expected
 
 
 def _validated_report_fields(report: RawPdfFile) -> tuple[Any, str, str]:

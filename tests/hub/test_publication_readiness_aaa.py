@@ -24,11 +24,16 @@ from lx_annotate.hub.hub_export_jobs import (
     mark_resources_for_hub_upload,
     retry_failed_outbound_job,
 )
+from lx_annotate.hub.hub_export_payloads import _validated_report_fields
 from lx_annotate.hub.hub_export_state import (
     is_report_hub_export_eligible,
     report_hub_export_blocked_reason,
 )
-from lx_annotate.models import OutboundHubTransferJob
+from lx_annotate.hub.storage_publication import (
+    _validated_source,
+    queue_report_storage_publication,
+)
+from lx_annotate.models import OutboundHubTransferJob, StorageArtifactPublication
 from tests.hub_payload_helpers import (
     create_hub_sensitive_meta,
     verify_hub_report_artifact,
@@ -322,6 +327,8 @@ def test_report_hash_rejects_invalid_ciphertext_without_plaintext_artifacts(
             else:
                 change.delenv("LX_ANNOTATE_MASTER_KEY_FILE")
 
+            with pytest.raises(ValueError, match="cannot be read"):
+                _validated_report_fields(reviewed_report)
             assert (
                 report_hub_export_blocked_reason(
                     reviewed_report, verify_processed_media=True
@@ -335,3 +342,32 @@ def test_report_hash_rejects_invalid_ciphertext_without_plaintext_artifacts(
 
     assert set(staging.rglob("*")) == before
     assert path.read_bytes() == ciphertext
+
+
+@pytest.mark.parametrize("has_metadata", [False, True])
+def test_storage_publication_inspects_approved_pdf_and_cleans_up(
+    reviewed_report, has_metadata
+):
+    report = reviewed_report
+    if has_metadata:
+        with fitz.open() as doc:
+            doc.new_page().insert_text((72, 72), "Reviewed")
+            doc.set_metadata({"author": "SYNTHETIC_ID"})
+            safe_delete_field_file(report.processed_file)
+            report.processed_file.save("with-author.pdf", ContentFile(doc.tobytes()))
+        update_media_state(report.state, changes={"processed_file_sha256": ""})
+        verify_hub_report_artifact(report)
+    pk = queue_report_storage_publication(report.state, dispatch=False)
+    publication = StorageArtifactPublication.objects.get(pk=pk)
+    staging = get_runtime_paths().transcoding
+    before = set(staging.rglob("*"))
+    if has_metadata:
+        with (
+            pytest.raises(ValueError, match="privacy inspection"),
+            _validated_source(publication),
+        ):
+            pytest.fail("Unsafe PDF reached publication")
+    else:
+        with _validated_source(publication) as (source, *_):
+            assert source.is_file()
+    assert set(staging.rglob("*")) == before

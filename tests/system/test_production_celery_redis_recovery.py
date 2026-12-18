@@ -16,6 +16,8 @@ import subprocess
 import sys
 import textwrap
 import time
+from collections.abc import Iterator
+from contextlib import contextmanager
 from pathlib import Path
 
 import pytest
@@ -27,14 +29,13 @@ from tests.system.test_production_celery_routing import (
 )
 
 
-@pytest.mark.integration
-def test_production_hls_real_redis_worker_loss_and_visibility(tmp_path: Path) -> None:
+@contextmanager
+def _redis_socket(tmp_path: Path) -> Iterator[Path]:
     executable = shutil.which("redis-server")
     if executable is None:
         message = "This integration lane requires redis-server on PATH"
         pytest.skip(message)
     socket = tmp_path / "redis.sock"
-    broker = f"redis+socket://{socket}?virtual_host=0"
     client = redis.Redis(unix_socket_path=str(socket))
     if not isinstance(executable, str):
         raise TypeError()
@@ -68,6 +69,108 @@ def test_production_hls_real_redis_worker_loss_and_visibility(tmp_path: Path) ->
                 pytest.fail("Disposable Redis did not become ready")
             time.sleep(0.05)
 
+        yield socket
+    finally:
+        client.close()
+        server.terminate()
+        try:
+            server.communicate(timeout=10)
+        except subprocess.TimeoutExpired:
+            server.kill()
+            server.communicate(timeout=10)
+
+
+@contextmanager
+def isolated_celery_broker(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> Iterator[Path]:
+    """Keep in-process Celery producers and workers on disposable Redis."""
+    with _redis_socket(tmp_path) as socket, monkeypatch.context() as env:
+        broker = f"redis+socket://{socket}?virtual_host=0"
+        for key in (
+            "CELERY_BROKER_URL",
+            "CELERY_BROKER_READ_URL",
+            "CELERY_BROKER_WRITE_URL",
+        ):
+            env.setenv(key, broker)
+        env.setenv("CELERY_RESULT_BACKEND", "cache+memory://")
+        env.delenv("TEST_BROKER", raising=False)
+        yield socket
+
+
+@pytest.mark.integration
+def test_legacy_backlog_survives_current_queue_drain(tmp_path: Path) -> None:
+    """Only acknowledge synthetic messages on the isolated broker."""
+    with _redis_socket(tmp_path) as socket:
+        env = _production_settings_environment(tmp_path)
+        env["CELERY_BROKER_URL"] = f"redis+socket://{socket}?virtual_host=0"
+        probe = textwrap.dedent(
+            """
+            import os
+            from celery import Celery
+            from celery.contrib.testing.worker import start_worker
+            from kombu import Queue
+            from scripts.check_queue_retirement import check
+            from lx_annotate.celery import app
+
+            broker = os.environ["CELERY_BROKER_URL"]
+            assert app.conf.broker_url == broker
+            retired = "frame_extraction"
+            previous = "endoreg_db.frame_extraction_request"
+            current = "endoreg_db.video_post_validation_rebuild"
+            assert retired not in app.amqp.queues
+            legacy = Celery("legacy", broker=broker, set_as_current=False)
+            legacy.conf.task_queues = (Queue(retired, routing_key=retired),)
+            legacy.send_task(previous, queue=retired, priority=3)
+            app.send_task(current)
+            with app.connection_for_read() as connection:
+                with connection.SimpleQueue(app.amqp.queues["ffmpeg_media"]) as active:
+                    message = active.get(block=False)
+                    assert message.headers["task"] == current
+                    message.ack()
+                expected = {"audit@localhost"}
+                assert check(expected) == 1  # Priority 3 remains ready.
+                with connection.SimpleQueue(legacy.amqp.queues[retired]) as old:
+                    message = old.get(block=False)
+                    assert message.headers["task"] == previous
+                    assert check(expected) == 1  # Only the reservation remains.
+                    message.ack()
+            assert check(expected) == 2  # No responding worker.
+            app.amqp.queues.add(legacy.amqp.queues[retired])
+            for queue, status in (("ffmpeg_media", 0), (retired, 1)):
+                with start_worker(app, hostname="audit@localhost", queues=[queue],
+                                  pool="prefork", max_tasks_per_child=1,
+                                  shutdown_timeout=20, perform_ping_check=False):
+                    assert check(expected) == status
+            """
+        )
+        subprocess.run(
+            [sys.executable, "-c", probe],
+            env=env,
+            cwd=REPO_ROOT,
+            check=True,
+            timeout=90,
+        )
+        with redis.Redis(unix_socket_path=str(socket)) as client:
+            # Redis removes empty lists, including each priority bucket.
+            for queue in ("ffmpeg_media", "frame_extraction"):
+                assert not list(client.scan_iter(match=f"{queue}*"))
+            assert client.hlen("unacked") == client.zcard("unacked_index") == 0
+    failed = subprocess.run(
+        [sys.executable, "-m", "scripts.check_queue_retirement", "audit@localhost"],
+        env=env,
+        cwd=REPO_ROOT,
+        capture_output=True,
+        timeout=30,
+    )
+    assert failed.returncode == 2
+    assert b"Incomplete worker or broker visibility" in failed.stderr
+
+
+@pytest.mark.integration
+def test_production_hls_real_redis_worker_loss_and_visibility(tmp_path: Path) -> None:
+    with _redis_socket(tmp_path) as socket:
+        broker = f"redis+socket://{socket}?virtual_host=0"
         env = _production_settings_environment(tmp_path)
         env["CELERY_BROKER_URL"] = broker
         env["RECOVERY_TEST_REDIS_SOCKET"] = str(socket)
@@ -234,11 +337,145 @@ def test_production_hls_real_redis_worker_loss_and_visibility(tmp_path: Path) ->
             f"Redis recovery probe failed.\n{stdout}\n{stderr}"
         )
         print(stdout)
+
+
+@pytest.mark.integration
+@pytest.mark.django_db(transaction=True)
+def test_operator_receipt_survives_broker_loss_and_publisher_crash(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from multiprocessing import get_context
+
+    from celery import Celery, current_app
+    from celery.signals import after_task_publish
+    from django.db import connections
+    from django.test import override_settings
+    from endoreg_db.models import (
+        StorageOperatorDispatchReceipt,
+        StorageReconciliationRun,
+    )
+    from endoreg_db.models.hub.storage_balancing import StorageOperatorAction
+    from endoreg_db.services.hub.storage_operator_control import (
+        StorageManualActionRequest,
+        request_manual_storage_action,
+    )
+    from kombu.exceptions import OperationalError
+
+    from lx_annotate import tasks
+    from lx_annotate.hub.storage_balance_worker import StorageBalancingRuntimeConfig
+    from lx_annotate.hub.storage_reconciliation import (
+        _persist_unreachable_page,
+        _reconciliation_policy,
+    )
+
+    receipt = request_manual_storage_action(
+        request=StorageManualActionRequest(
+            action=StorageOperatorAction.RECONCILE,
+            actor="django-user:17:storage-operator",
+            reason="Check inventory",
+            idempotency_key="redis-dispatch-recovery",
+        ),
+    )
+    key = str(receipt.pk)
+    rows = StorageOperatorDispatchReceipt.objects.filter(operator_receipt_id=receipt.pk)
+    broker = f"redis+socket://{tmp_path / 'redis.sock'}?virtual_host=0"
+    for setting in (
+        "CELERY_BROKER_URL",
+        "CELERY_BROKER_READ_URL",
+        "CELERY_BROKER_WRITE_URL",
+    ):
+        monkeypatch.setenv(setting, broker)
+    previous = current_app._get_current_object()
+    app = Celery("operator-recovery", broker=broker)
+    app.conf.update(task_publish_retry=False, broker_pool_limit=0)
+    dispatch = tasks.dispatch_storage_operator_control_receipt_task
+    reconcile = tasks.reconcile_storage_inventories_task
+    recover = tasks.dispatch_pending_storage_operator_controls_task
+
+    def crash_after_send(sender=None, **kwargs):
+        if sender == reconcile.name:
+            os.kill(os.getpid(), signal.SIGKILL)
+
+    def publish_then_die() -> None:
+        after_task_publish.connect(crash_after_send, weak=False)
+        dispatch.run(key)
+
+    try:
+        assert dispatch.app is app and reconcile.app is app
+        with override_settings(ENDOREG_ENABLE_STORAGE_BALANCING=False):
+            assert not dispatch.run(key)
+            assert not rows.exists()
+        with override_settings(ENDOREG_ENABLE_STORAGE_BALANCING=True):
+            # The socket does not exist until the private Redis instance starts.
+            with pytest.raises(OperationalError):
+                dispatch.run(key)
+            pending = rows.get()
+            assert pending.status == pending.Status.PENDING
+            assert pending.last_error and pending.attempt_count == 1
+            connections.close_all()
+            with _redis_socket(tmp_path):
+                publisher = get_context("fork").Process(target=publish_then_die)
+                publisher.start()
+                publisher.join(timeout=15)
+                if publisher.is_alive():
+                    publisher.kill()
+                    publisher.join()
+                    pytest.fail("The publisher never reached the post-send signal")
+                assert publisher.exitcode == -signal.SIGKILL
+                assert rows.get().status == pending.Status.PENDING
+
+                # Consume the real messages in order without contacting storage nodes.
+                with app.connection_for_read() as connection:
+                    channel = connection.channel()
+
+                    def consume(task):
+                        message = channel.basic_get(app.conf.task_default_queue)
+                        assert message.headers["task"] == task.name
+                        args, kwargs, _ = message.decode()
+                        assert args == [key] and kwargs == {}
+                        message.ack()
+                        return args
+
+                    (first,) = consume(reconcile)
+                    assert recover.run() == 1
+                    assert dispatch.run(*consume(dispatch))
+                    (replay,) = consume(reconcile)
+                    assert recover.run() == 0
+                    assert not dispatch.run(key)
+                    assert channel.basic_get(app.conf.task_default_queue) is None
+                # Persist the same unavailable-node observation from both deliveries.
+                policy = _reconciliation_policy(
+                    StorageBalancingRuntimeConfig(
+                        policy_version="redis-replay-v1",
+                        telemetry_max_age_seconds=120,
+                        safety_margin_bytes=1,
+                        reservation_ttl_seconds=60,
+                        capacity_pressure_basis_points=9000,
+                        capacity_target_basis_points=8000,
+                        minimum_filesystem_headroom_bytes=1,
+                        max_work_items=1,
+                    )
+                )
+                for run_key in (first, replay):
+                    _persist_unreachable_page(
+                        storage_node_id=1,
+                        run_key=run_key,
+                        node_key="synthetic-unreachable",
+                        resume_cursor="",
+                        error_type="TimeoutError",
+                        policy=policy,
+                    )
+                assert (
+                    StorageReconciliationRun.objects.filter(
+                        policy_version=policy.version,
+                    ).count()
+                    == 1
+                )
+                final = rows.get()
+                assert final.status == final.Status.DISPATCHED
+                assert final.dispatched_at and not final.last_error
+                assert final.attempt_count == 2
     finally:
-        client.close()
-        server.terminate()
-        try:
-            server.communicate(timeout=10)
-        except subprocess.TimeoutExpired:
-            server.kill()
-            server.communicate(timeout=10)
+        app.close()
+        previous.set_current()

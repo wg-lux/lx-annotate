@@ -493,9 +493,11 @@ describe('FindingsCapturePage runtime draft flow', () => {
       await flushPromises()
       expect(wrapper.get('nav[aria-label="Befunderfassung"]').text()).toContain('Seite 2')
       expect(document.activeElement).toBe(wrapper.get('[aria-keyshortcuts="Enter B"]').element)
+      expect(document.activeElement?.getAttribute('data-finding-key')).toBe('saved_7')
       await wrapper.get('[data-testid="finding-bookmark"]').trigger('click')
       await flushPromises()
       expect(document.activeElement?.id).toBe(anchor)
+      expect(document.activeElement?.getAttribute('data-finding-key')).toBe('saved_6')
       expect(JSON.stringify(payload)).toBe(before)
       flow.patientExaminationId = 987
       await flushPromises()

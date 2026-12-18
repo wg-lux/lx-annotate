@@ -91,7 +91,7 @@
             <button
               type="button"
               class="nav-link account-action"
-              @click="handleLogout"
+              @click="authStore.logout()"
             >
               <i
                 class="ni ni-circle-08 me-sm-1"
@@ -131,27 +131,11 @@
         </ul>
       </div>
     </div>
-
-    <!-- Hidden OIDC logout form managed via Vue template ref -->
-    <form
-      ref="logoutForm"
-      action="/oidc/logout/"
-      method="post"
-      class="d-none"
-      aria-hidden="true"
-    >
-      <input
-        v-if="csrfToken"
-        type="hidden"
-        name="csrfmiddlewaretoken"
-        :value="csrfToken"
-      />
-    </form>
   </nav>
 </template>
 
 <script setup lang="ts">
-import { computed, ref } from 'vue'
+import { computed } from 'vue'
 import { usePolling } from '@/composables/usePolling'
 import { useRoute } from 'vue-router'
 import { useAuthKcStore } from '@/stores/auth_kc'
@@ -170,14 +154,6 @@ const emit = defineEmits<{
 const route = useRoute()
 const authStore = useAuthKcStore()
 const annotationStatsStore = useAnnotationStatsStore()
-const logoutForm = ref<HTMLFormElement | null>(null)
-
-// Helper to extract Django CSRF token from cookies
-const csrfToken = computed(() => {
-  const match = document.cookie.match(/(?:^|; )csrftoken=([^;]*)/)
-  return match ? decodeURIComponent(match[1]) : ''
-})
-
 // Computed properties
 const isAuthenticated = computed(() => authStore.isAuthenticated)
 
@@ -218,14 +194,6 @@ const annotationStatsStatusTitle = computed(() => {
 // Methods
 const handleLogin = () => {
   authStore.login()
-}
-
-const handleLogout = () => {
-  if (logoutForm.value) {
-    logoutForm.value.submit()
-  } else {
-    window.location.href = '/oidc/logout/'
-  }
 }
 
 const toggleSidebar = () => {

@@ -257,14 +257,10 @@ def test_processed_file_is_required_and_must_be_usable(monkeypatch) -> None:
 
 
 @pytest.mark.parametrize("status", list(AnonymizationState))
-def test_only_finished_anonymization_phases_are_transfer_eligible(
+def test_only_validated_anonymization_is_transfer_eligible(
     status: AnonymizationState,
 ) -> None:
-    # "anonymized" is an in-progress status in the native engine and must not leave the site.
-    if status in {
-        AnonymizationState.DONE_PROCESSING_ANONYMIZATION,
-        AnonymizationState.VALIDATED,
-    }:
+    if status == AnonymizationState.VALIDATED:
         _require_eligible_anonymization_status(status, kind="video")
         return
     with pytest.raises(ValueError, match="requires anonymized state"):
@@ -339,7 +335,10 @@ def test_video_hash_validation_requires_state(monkeypatch) -> None:
 def test_report_processed_hash_rejects_missing_or_inconsistent_metadata(
     monkeypatch, state
 ) -> None:
-    monkeypatch.setattr(hub_export_payloads, "get_file_hash", lambda _file: "actual")
+    monkeypatch.setattr(hub_export_payloads, "field_file_size", lambda _file: 6)
+    monkeypatch.setattr(
+        hub_export_payloads, "iter_field_file_bytes", lambda *a, **kw: [b"actual"]
+    )
     report = SimpleNamespace(processed_file=object())
 
     with pytest.raises(ValueError, match="hash metadata is inconsistent|must exist"):

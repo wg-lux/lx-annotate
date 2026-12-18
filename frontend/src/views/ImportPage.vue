@@ -54,7 +54,7 @@
             id="import-cohort"
             v-model="selectedCohort"
             class="form-select"
-            :disabled="loading"
+            :disabled="loading || tableImport?.busy"
           >
             <option :value="null">Kohorte auswählen</option>
             <option
@@ -100,6 +100,7 @@
         <StudyTableImport
           v-if="selectedCohort !== null"
           :key="selectedCohort"
+          ref="tableImport"
           :cohort="selectedCohort"
         />
       </section>
@@ -118,6 +119,7 @@ import StudyTableImport from '@/components/StudyTableImport.vue'
 
 const cohorts = ref<SavedStudyCohort[]>([])
 const selectedCohort = ref<number | null>(null)
+const tableImport = ref<InstanceType<typeof StudyTableImport> | null>(null)
 const loading = ref(false)
 const error = ref(false)
 let cohortRequest = 0

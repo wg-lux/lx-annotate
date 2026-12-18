@@ -580,18 +580,74 @@ class HubExportWorkerTests(TestCase):
         self.assertIn("request_timeout_s must be positive", result.last_error)
         post_mock.assert_not_called()
 
-    @patch("lx_annotate.hub.hub_export_worker.requests.post")
-    def test_invalid_registration_json_is_persisted(self, post_mock) -> None:
-        response = requests.Response()
-        response.status_code = 201
-        response._content = b"invalid json"
-        post_mock.return_value = response
-        result = run_outbound_transfer_job(
-            outbound_job_id=str(self.job.id),
-            source_node_key=self.site_node.node_key,
-            source_secret="super-secret",
+    def _register_over_mtls(self, *, expired=False, wrong_ca=False):
+        from concurrent.futures import ThreadPoolExecutor
+        from http.server import BaseHTTPRequestHandler, HTTPServer
+
+        from tests.hub.test_hub_export_mtls_integration import (
+            _create_certificate_paths,
+            _server_context,
         )
+
+        received = []
+
+        class Receiver(BaseHTTPRequestHandler):
+            def do_POST(self) -> None:
+                body = self.rfile.read(int(self.headers["Content-Length"]))
+                received.append((self.path, len(body)))
+                self.send_response_only(201)
+                self.end_headers()
+                self.wfile.write(b"invalid json")
+
+        paths = _create_certificate_paths(Path(self.envelope_tempdir.name))
+        with (
+            HTTPServer(("127.0.0.1", 0), Receiver) as server,
+            self.settings(
+                LX_ANNOTATE_HUB_EXPORT_REQUIRE_MTLS=True,
+                LX_ANNOTATE_HUB_EXPORT_CLIENT_CERT_FILE=(
+                    paths.expired_client_certificate
+                    if expired
+                    else paths.valid_client_certificate
+                ),
+                LX_ANNOTATE_HUB_EXPORT_CLIENT_KEY_FILE=(
+                    paths.expired_client_key if expired else paths.valid_client_key
+                ),
+                LX_ANNOTATE_HUB_EXPORT_CA_FILE=paths.wrong_ca if wrong_ca else paths.ca,
+            ),
+            patch.dict(os.environ, {"no_proxy": "127.0.0.1"}),
+        ):
+            server.timeout = 5
+            server.socket = _server_context(paths).wrap_socket(
+                server.socket, server_side=True
+            )
+            self.hub_node.base_url = f"https://127.0.0.1:{server.server_port}/"
+            self.hub_node.save(update_fields=["base_url"])
+            with ThreadPoolExecutor(max_workers=1) as pool:
+                request = pool.submit(server.handle_request)
+                result = run_outbound_transfer_job(
+                    outbound_job_id=str(self.job.id),
+                    source_node_key=self.site_node.node_key,
+                    source_secret=secrets.token_hex(32),
+                    request_timeout_s=5,
+                )
+                request.result(timeout=6)
         result.refresh_from_db()
+        if expired or wrong_ca:
+            self.assertEqual(received, [])
+            self.assertIn("SSL", result.last_error)
+        else:
+            self.assertEqual(received[0][0], "/api/media/hub/transfers/")
+            self.assertGreater(received[0][1], 0)
+        return result
+
+    def test_expired_client_blocks_registration(self) -> None:
+        self._register_over_mtls(expired=True)
+
+    def test_untrusted_server_blocks_registration(self) -> None:
+        self._register_over_mtls(wrong_ca=True)
+
+    def test_invalid_registration_json_is_persisted(self) -> None:
+        result = self._register_over_mtls()
         self.assertEqual(result.local_status, self.job.LocalStatus.FAILED)
         self.assertIn("acknowledgement contains invalid JSON", result.last_error)
         self.assertEqual(
@@ -891,6 +947,26 @@ class HubExportWorkerTests(TestCase):
         self.assertNotIn(hub_report_pdf_bytes("processed"), body)
 
     @patch("lx_annotate.hub.hub_export_worker.requests.post")
+    def test_verified_digest_does_not_authorize_attachments(self, post_mock: MagicMock):
+        import pymupdf
+
+        with pymupdf.open(
+            stream=hub_report_pdf_bytes("processed"), filetype="pdf"
+        ) as doc:
+            doc.embfile_add("synthetic-secret", b"unreviewed")
+            self.report.processed_file.save("attached.pdf", ContentFile(doc.tobytes()))
+        update_media_state(self.report_state, changes={"processed_file_sha256": ""})
+        verify_hub_report_artifact(self.report)
+        result = run_outbound_transfer_job(
+            outbound_job_id=str(self.job.id),
+            source_node_key=self.site_node.node_key,
+            source_secret="test-node-secret",
+        )
+        self.assertIn("privacy inspection", result.last_error)
+        self.assertNotIn("synthetic-secret", result.last_error)
+        post_mock.assert_not_called()
+
+    @patch("lx_annotate.hub.hub_export_worker.requests.post")
     def test_large_report_logs_safe_dimensions_and_streams_bounded_media_chunks(
         self,
         post_mock: MagicMock,
@@ -898,7 +974,7 @@ class HubExportWorkerTests(TestCase):
         # Arrange
         large_anonymized_text = ("Anonymized clinical text. " * 100_000).strip()
         large_processed_pdf = hub_report_pdf_bytes(
-            "large processed report", attachment_size=3 * 1024 * 1024
+            "large processed report", large_image=True
         )
         self.assertGreaterEqual(len(large_processed_pdf), 3 * 1024 * 1024)
         self.report.anonymized_text = large_anonymized_text
@@ -1229,7 +1305,8 @@ class HubExportWorkerTests(TestCase):
         post_mock.assert_called_once()
 
     @patch(
-        "lx_annotate.hub.hub_export_payloads.get_file_hash", side_effect=InvalidTag()
+        "lx_annotate.hub.hub_export_payloads.iter_field_file_bytes",
+        side_effect=InvalidTag(),
     )
     @patch("lx_annotate.hub.hub_export_worker.requests.post")
     def test_wrong_key_during_payload_hashing_blocks_registration(

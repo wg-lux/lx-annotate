@@ -648,6 +648,7 @@
         class="reporting-main-region"
         tabindex="-1"
         aria-label="Bericht bearbeiten"
+        @focusin="followFindingFocus"
       >
         <section
           v-if="showReadOnlyRestoredDraft"
@@ -925,6 +926,7 @@ const templateSelectionError = ref<string | null>(null)
 const templateAvailability = ref<TemplateAvailabilityItem[]>([])
 const templateAvailabilityError = ref<string | null>(null)
 const selectedReferenceFindingKey = ref<string | null>(null)
+const selectedSuggestionId = ref<string | null>(null)
 const findingCatalog = ref<Finding[]>([])
 let draftBootstrapGeneration = 0
 let patientOptionsRequestGeneration = 0
@@ -992,6 +994,8 @@ const activePatientExaminationId = computed(
 )
 watch([activePatientExaminationId, () => flow.authSubject], () => {
   flow.setPreferredReportFrame(null, 'idle')
+  selectedReferenceFindingKey.value = null
+  selectedSuggestionId.value = null
 })
 const findingsStepTarget = computed(() =>
   activePatientExaminationId.value
@@ -1937,8 +1941,19 @@ function refocusAnchor(hash: string) {
   if (route.hash === hash) document.getElementById(hash.slice(1))?.focus()
 }
 
+function followFindingFocus(event: FocusEvent) {
+  if (!(event.target instanceof HTMLElement)) return
+  const key = event.target.closest<HTMLElement>('[data-finding-key]')?.dataset.findingKey
+  if (key) setReferenceFinding(key)
+}
+
+function setReferenceFinding(key: string) {
+  if (selectedReferenceFindingKey.value !== key) selectedSuggestionId.value = null
+  selectedReferenceFindingKey.value = key
+}
+
 function selectReferenceFinding(row: FindingStatusRow) {
-  selectedReferenceFindingKey.value = row.normalizedKey
+  setReferenceFinding(row.normalizedKey)
   refocusAnchor(`#${row.anchorId}`)
 }
 
@@ -4088,7 +4103,6 @@ const suggestions = computed(() =>
     return row ? [{ candidate, row }] : []
   })
 )
-const selectedSuggestionId = ref<string | null>(null)
 const selectedEvidence = computed(
   () =>
     suggestions.value.find(({ candidate }) => candidate.id === selectedSuggestionId.value)
@@ -4098,16 +4112,13 @@ function inspectSuggestion(candidate: FindingRecommendation, row: FindingStatusR
   selectedReferenceFindingKey.value = row.normalizedKey
   selectedSuggestionId.value = candidate.id
 }
-// The suggestion to inspect after the one at index is decided.
-function neighbourSuggestion(index: number) {
-  return suggestions.value.at(index + 1) ?? (index > 0 ? suggestions.value.at(index - 1) : undefined)
-}
 async function decideSuggestion(candidate: FindingRecommendation, row?: FindingStatusRow) {
   if (busy.value || (row && !canAddFindingFromRail(row))) return
   const selected = selectedSuggestionId.value
   const index = suggestions.value.findIndex((item) => item.candidate.id === candidate.id)
   if (index < 0) return
-  const next = neighbourSuggestion(index)
+  // When deciding the last suggestion, move back one or clear the selection.
+  const next = suggestions.value.at(index + 1) ?? suggestions.value.at(-2)
   const confirmed = row
     ? await accept(candidate, (localId) => addFindingFromRail(row, localId))
     : await reject(candidate)

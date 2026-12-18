@@ -111,6 +111,7 @@
             <select
               id="noMoreNamesConfirmation"
               v-model="noMoreNamesConfirmation"
+              :disabled="isApproving"
               class="form-select"
             >
               <StudyVocabularyOptions :options="vocabulary.options('name_confirmation')" />
@@ -165,7 +166,7 @@
           <!-- Patient Information & Annotation Section (Reduced Width) -->
           <div class="col-md-5">
             <div class="card bg-light mb-4">
-              <div class="card-body">
+              <fieldset class="card-body" :disabled="isApproving">
                 <h5 class="card-title">Patienteninformationen</h5>
                 <div class="mb-3">
                   <label class="form-label">Vorname:</label>
@@ -449,7 +450,7 @@
                     placeholder="Freitext für Hinweise wie Nachkontrolle oder Ausschluss"
                   ></textarea>
                 </div>
-              </div>
+              </fieldset>
 
               <!-- Annotation Section -->
               <div class="card bg-light">
@@ -796,7 +797,7 @@
                 <strong>
                   Bitte hier den Medientyp eingeben - Der mediaStore hat einen Fehler
                 </strong>
-                <select v-model="mediaInferral">
+                <select v-model="mediaInferral" :disabled="isApproving">
                   <StudyVocabularyOptions :options="vocabulary.options('media_type')" />
                 </select>
               </div>
@@ -1487,7 +1488,12 @@ const phiRegionFrameAnnotationRoute = computed(() => ({
   }
 }))
 
+let caseRequest: AbortController | undefined
+
 async function fetchCaseResolution(): Promise<void> {
+  caseRequest?.abort()
+  const request = new AbortController()
+  caseRequest = request
   const targetFileId = resolveFileIdFromContext()
   const targetScope = sourceMediaScope.value
 
@@ -1502,14 +1508,14 @@ async function fetchCaseResolution(): Promise<void> {
       : endpoints.media.videoCaseResolution(targetFileId)
 
   try {
-    const { data } = await axiosInstance.get<CaseResolutionPayload>(r(endpoint))
-    caseResolution.value = data
+    const { data } = await axiosInstance.get<CaseResolutionPayload>(r(endpoint), { signal: request.signal })
+    if (!request.signal.aborted) caseResolution.value = data
   } catch (_error) {
-    logger.warn('case-resolution-lookup-failed')
+    if (!request.signal.aborted) logger.warn('case-resolution-lookup-failed')
   }
 }
 
-async function fetchVideoAnonymizationStatus(): Promise<void> {
+async function fetchVideoAnonymizationStatus(signal: AbortSignal): Promise<void> {
   videoAnonymizationStatus.value = null
   videoAnonymizationError.value = ''
   if (!isVideo.value) {
@@ -1525,16 +1531,17 @@ async function fetchVideoAnonymizationStatus(): Promise<void> {
   isLoadingVideoAnonymization.value = true
   try {
     const { data } = await axiosInstance.get<VideoAnonymizationStatus>(
-      r(endpoints.media.videoCorrectionAnonymization(targetFileId))
+      r(endpoints.media.videoCorrectionAnonymization(targetFileId)), { signal }
     )
-    videoAnonymizationStatus.value = data
+    if (!signal.aborted) videoAnonymizationStatus.value = data
   } catch (error: unknown) {
+    if (signal.aborted) return
     videoAnonymizationError.value = getErrorMessage(
       error,
       'Release-Artefakt konnte nicht geprüft werden.'
     )
   } finally {
-    isLoadingVideoAnonymization.value = false
+    if (!signal.aborted) isLoadingVideoAnonymization.value = false
   }
 }
 
@@ -1720,16 +1727,7 @@ function addOrReplacePatientExaminationOption(
   target.push(option)
 }
 
-async function fetchPatientExaminationOptions(): Promise<void> {
-  if (!isPdf.value) {
-    patientExaminationOptions.value = []
-    patientExaminationLoadError.value = ''
-    return
-  }
-
-  if (isLoadingPatientExaminations.value) {
-    return
-  }
+async function fetchPatientExaminationOptions(signal: AbortSignal): Promise<void> {
   isLoadingPatientExaminations.value = true
   patientExaminationLoadError.value = ''
 
@@ -1745,8 +1743,9 @@ async function fetchPatientExaminationOptions(): Promise<void> {
 
   try {
     const pdfDetailResponse = await axiosInstance.get<unknown>(
-      r(endpoints.media.pdfDetail(pdfFileId))
+      r(endpoints.media.pdfDetail(pdfFileId)), { signal }
     )
+    signal.throwIfAborted()
     const pdfDetail = pdfDetailResponse.data
 
     const suggestedPatientExaminationId =
@@ -1762,8 +1761,9 @@ async function fetchPatientExaminationOptions(): Promise<void> {
     if (patientId !== null) {
       const peResponse = await axiosInstance.get<unknown>(
         r(endpoints.examination.patientExaminationList),
-        { params: { patient_id: patientId } }
+        { params: { patient_id: patientId }, signal }
       )
+      signal.throwIfAborted()
       const rows = rowsFromListResponse(peResponse.data)
       rows.forEach((row: unknown) => {
         const normalized = normalizePatientExaminationOption(row)
@@ -1778,6 +1778,7 @@ async function fetchPatientExaminationOptions(): Promise<void> {
 
     patientExaminationOptions.value = options.sort((a, b) => b.id - a.id)
   } catch (error: unknown) {
+    if (signal.aborted) return
     logger.error('patient-examinations-load-failed', error)
     patientExaminationOptions.value = options
     patientExaminationLoadError.value = getErrorMessage(
@@ -1785,7 +1786,7 @@ async function fetchPatientExaminationOptions(): Promise<void> {
       'Untersuchungen konnten nicht geladen werden.'
     )
   } finally {
-    isLoadingPatientExaminations.value = false
+    if (!signal.aborted) isLoadingPatientExaminations.value = false
   }
 }
 
@@ -1928,34 +1929,33 @@ function reconcileStudyChoices(): void {
 
 watch(() => vocabulary.groups, reconcileStudyChoices)
 
-// Watch
+watch(currentItem, (item) => {
+  if (item) loadCurrentItemData(item)
+}, { immediate: true })
+
 watch(
-  currentItem,
-  async (newItem) => {
-    if (!newItem) {
-      return
+  [currentItem, sourceFileId, sourceMediaScope, isPdf, isVideo],
+  ([item], _, onCleanup) => {
+    const controller = new AbortController()
+    onCleanup(() => {
+      controller.abort()
+      caseRequest?.abort()
+    })
+    patientExaminationOptions.value = []
+    patientExaminationLoadError.value = ''
+    isLoadingPatientExaminations.value = false
+    isLoadingVideoAnonymization.value = false
+    if (!isPdf.value) {
+      selectedPatientExaminationOption.value = ''
+      manualPatientExaminationId.value = ''
     }
-    loadCurrentItemData(newItem)
-    await fetchCaseResolution()
-    await fetchVideoAnonymizationStatus()
-    if (isPdf.value) {
-      await fetchPatientExaminationOptions()
-    }
+    if (!item) return
+    void fetchCaseResolution()
+    void fetchVideoAnonymizationStatus(controller.signal)
+    if (isPdf.value) void fetchPatientExaminationOptions(controller.signal)
   },
   { immediate: true }
 )
-
-watch(isPdf, async (pdfMode) => {
-  if (!pdfMode) {
-    patientExaminationOptions.value = []
-    selectedPatientExaminationOption.value = ''
-    manualPatientExaminationId.value = ''
-    return
-  }
-
-  await fetchCaseResolution()
-  await fetchPatientExaminationOptions()
-})
 
 const fetchNextItem = async () => {
   try {
@@ -1981,6 +1981,10 @@ const isDeleting = ref(false)
 const recordingCorrection = ref(false)
 const actionPending = computed(() => isApproving.value || isDeleting.value || recordingCorrection.value)
 let approvalViewActive = true
+function isCurrentApproval(fileId: number): boolean {
+  return approvalViewActive && resolveFileIdFromContext() === fileId
+}
+
 onBeforeUnmount(() => {
   approvalViewActive = false
 })
@@ -2317,9 +2321,7 @@ const navigateAfterApproval = async (
     approvedItem
   )
 
-  if (!approvalViewActive || resolveFileIdFromContext() !== approvedFileId) {
-    return
-  }
+  if (!isCurrentApproval(approvedFileId)) return
 
   if (resolvedPatientExaminationId !== null) {
     sessionStorage.setItem('last:patientExaminationId', String(resolvedPatientExaminationId))
@@ -2331,6 +2333,7 @@ const navigateAfterApproval = async (
   }
 
   await fetchCaseResolution()
+  if (!isCurrentApproval(approvedFileId)) return
   await router.push(caseResolutionRoute.value)
   toast.warning({
     text: 'Die automatische Fallzuordnung war nicht eindeutig. Bitte pruefen Sie den Ausnahmefall.'
@@ -2499,9 +2502,7 @@ const approveItem = async () => {
       validationPayload
     )
     validation_drafts.clear(context.mediaKind, context.validationFileId)
-    if (!approvalViewActive || resolveFileIdFromContext() !== context.validationFileId) {
-      return
-    }
+    if (!isCurrentApproval(context.validationFileId)) return
     persistApprovedReportFileId(response.data)
 
     logger.info('approval-complete')
@@ -2653,10 +2654,6 @@ onMounted(async () => {
 
   if (!initializedFromRoute && !anonymizationStore.current) {
     await fetchNextItem()
-  } else if (anonymizationStore.current) {
-    loadCurrentItemData(anonymizationStore.current)
-    await fetchCaseResolution()
-    await fetchVideoAnonymizationStatus()
   }
 })
 

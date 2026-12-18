@@ -6,9 +6,11 @@ import subprocess
 import sys
 import tomllib
 from collections.abc import Sequence
+from importlib.metadata import distribution
 from pathlib import Path
 
 import pytest
+from packaging.requirements import Requirement
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 
@@ -28,26 +30,29 @@ def test_release_version_has_one_repository_policy() -> None:
     assert frontend_lock["packages"][""]["version"] == release_version
 
 
+EXPECTED_SCRIPTS = {
+    "lx-annotate-check-static": "lx_annotate_assets:main",
+    "lx-annotate-web": "lx_annotate.cli:web",
+    "lx-annotate-server": "lx_annotate.cli:web",
+    "lx-annotate-manage": "lx_annotate.cli:manage",
+    "lx-annotate-migrate": "lx_annotate.cli:migrate",
+    "lx-annotate-load-base-data": "lx_annotate.cli:load_base_data",
+    "lx-annotate-worker": "lx_annotate.cli:worker",
+    "lx-annotate-celery": "lx_annotate.cli:celery",
+    "lx-annotate-watch": "lx_annotate.cli:watch",
+    "lx-annotate-export-frames": "lx_annotate.cli:export_frames",
+    "lx-annotate-import-sap": "lx_annotate.cli:import_sap",
+    "lx-annotate-recover-data": "lx_annotate.cli:recover_data",
+    "lx-annotate-provision-hub-nodes": "lx_annotate.cli:provision_hub_nodes",
+    "lx-annotate-storage-relief": "lx_annotate.cli:storage_relief",
+    "lx-annotate-acceptance": "lx_annotate.cli:acceptance",
+}
+
+
 def test_python_wheel_exposes_runtime_console_scripts():
     pyproject = tomllib.loads((REPO_ROOT / "pyproject.toml").read_text())
 
-    expected_scripts = {
-        "lx-annotate-web": "lx_annotate.cli:web",
-        "lx-annotate-server": "lx_annotate.cli:web",
-        "lx-annotate-manage": "lx_annotate.cli:manage",
-        "lx-annotate-migrate": "lx_annotate.cli:migrate",
-        "lx-annotate-load-base-data": "lx_annotate.cli:load_base_data",
-        "lx-annotate-worker": "lx_annotate.cli:worker",
-        "lx-annotate-celery": "lx_annotate.cli:celery",
-        "lx-annotate-watch": "lx_annotate.cli:watch",
-        "lx-annotate-export-frames": "lx_annotate.cli:export_frames",
-        "lx-annotate-import-sap": "lx_annotate.cli:import_sap",
-        "lx-annotate-recover-data": "lx_annotate.cli:recover_data",
-        "lx-annotate-provision-hub-nodes": "lx_annotate.cli:provision_hub_nodes",
-        "lx-annotate-storage-relief": "lx_annotate.cli:storage_relief",
-        "lx-annotate-acceptance": "lx_annotate.cli:acceptance",
-    }
-    assert pyproject["project"]["scripts"].items() >= expected_scripts.items()
+    assert pyproject["project"]["scripts"].items() >= EXPECTED_SCRIPTS.items()
     assert "lx-annotate-bootstrap-terminology" not in pyproject["project"]["scripts"]
 
 
@@ -279,3 +284,95 @@ raise AssertionError("Daphne did not load the application")
         timeout=30,
         check=True,
     )
+
+
+# Commands invoked by LuxNix units, service wrappers and the application CLI.
+REQUIRED_COMMANDS: frozenset[str] = frozenset(
+    """
+    backfill_video_timelines bootstrap_center_admin check check_hub_export_health
+    check_migration_compatibility dispatch_hub_export_recovery emergency_storage_relief
+    export_frame_annot ffmpeg_stream_throttle_state import_clinical_reference_data
+    import_sap_ish_zip import_study_preset load_base_db_data materialize_video_hls
+    migrate migrate_media_storage prepare_web_assets provision_hub_nodes
+    reclaim_media_storage recover_runtime_data repair_legacy_migration_history
+    rotate_identity_salt run_filewatcher runtime_acceptance shell site_monitor
+    transcode_video verify_encrypted_storage
+""".split()
+)
+
+
+def _check_commands(commands: set[str]) -> None:
+    missing = REQUIRED_COMMANDS - commands
+    assert not missing, f"Missing service commands: {sorted(missing)}"
+
+
+def test_reject_release_without_storage_sweep() -> None:
+    with pytest.raises(AssertionError, match="reclaim_media_storage"):
+        _check_commands(set(REQUIRED_COMMANDS) - {"reclaim_media_storage"})
+
+
+def _check_dependency(requirement: Requirement, installed: str) -> None:
+    assert installed in requirement.specifier, (
+        f"Expected {requirement}, installed {installed}"
+    )
+
+
+def test_reject_incompatible_backend() -> None:
+    with pytest.raises(AssertionError, match="installed 1.9.9"):
+        _check_dependency(Requirement("endoreg-db==2.0.0"), "1.9.9")
+
+
+@pytest.mark.skipif(
+    "PACKAGE_VERSION" not in os.environ, reason="Candidate wheel required"
+)
+def test_installed_service_interface(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    """Use only the candidate interpreter and its installed Linux launchers."""
+    package = distribution("lx-annotate")
+    assert package.version == os.environ["PACKAGE_VERSION"]
+    assert Path(str(package.locate_file("lx_annotate/cli.py"))).is_file(), (
+        "Editable checkout"
+    )
+    requirements = {dep.name: dep for dep in map(Requirement, package.requires or [])}
+    for name in ("endoreg-db", "lx-dtypes"):
+        _check_dependency(requirements[name], distribution(name).version)
+    scripts = Path(sys.executable).parent
+    # Pytest loads this sibling directly even in the sparse wheel checkout.
+    from test_production_celery_routing import _production_settings_environment
+
+    env = _production_settings_environment(tmp_path)
+    for name in os.environ.keys() - env.keys():
+        monkeypatch.delenv(name)
+    for name, value in env.items():
+        if os.environ.get(name) != value:
+            monkeypatch.setenv(name, value)
+    from endoreg_db.utils.rust_backend import derive_hls_reconciliation_action
+
+    from lx_annotate.checks import _native_capability_messages
+
+    assert not (issues := _native_capability_messages()), issues
+    assert (
+        derive_hls_reconciliation_action(status="materializing", is_stale=False)
+        == "preserve"
+    )
+    assert (
+        derive_hls_reconciliation_action(status="queued", is_stale=True)
+        == "fail_and_cleanup"
+    )
+
+    for name, target in EXPECTED_SCRIPTS.items():
+        entries = package.entry_points.select(group="console_scripts", name=name)
+        assert [entry.value for entry in entries] == [target], name
+        assert callable(entries[name].load()), name
+        assert os.access(scripts / name, os.X_OK), name
+    # Ask the installed Django registry without running migrations or jobs.
+    result = subprocess.run(
+        [str(scripts / "lx-annotate-manage"), "help", "--commands"],
+        env=env,
+        check=True,
+        text=True,
+        stdout=subprocess.PIPE,
+        timeout=90,
+    )
+    _check_commands(set(result.stdout.splitlines()))

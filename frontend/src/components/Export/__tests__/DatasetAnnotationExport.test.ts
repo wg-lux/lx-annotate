@@ -66,6 +66,16 @@ function readBlob(blob: Blob): Promise<string> {
   })
 }
 
+function delayRefresh() {
+  let finishRefresh!: (value: FrameAnnotationExportJobList) => void
+  hoisted.fetchFrameAnnotationExportJobs.mockReturnValueOnce(
+    new Promise<FrameAnnotationExportJobList>((resolve) => {
+      finishRefresh = resolve
+    })
+  )
+  return finishRefresh
+}
+
 async function mountPanel() {
   const wrapper = mount(DatasetAnnotationExport)
   await flushPromises()
@@ -179,16 +189,33 @@ describe('DatasetAnnotationExport AAA contract', () => {
     expect(hoisted.fetchFrameAnnotationExportJobs).toHaveBeenCalledTimes(2)
   })
 
+  it('keeps polling a new job when a pre-submission status response arrives late', async () => {
+    vi.useFakeTimers()
+    hoisted.fetchFrameAnnotationExportJobs.mockResolvedValueOnce(list({ results: [job()] }))
+    const wrapper = await mountPanel()
+    await fillForm(wrapper)
+    const finishRefresh = delayRefresh()
+    await vi.advanceTimersByTimeAsync(5000)
+    hoisted.startFrameAnnotationExport.mockResolvedValueOnce(job({ id: 'job-2' }))
+    await wrapper.get('[data-test="dataset-export-form"]').trigger('submit')
+    await flushPromises()
+    finishRefresh(list({ results: [job({ status: 'completed' })] }))
+    await flushPromises()
+    const selector = '[data-test="dataset-export-job-job-2"]'
+    expect(wrapper.get(selector).text()).toContain('Wartet')
+    hoisted.fetchFrameAnnotationExportJobs.mockResolvedValueOnce(
+      list({ results: [job({ id: 'job-2', status: 'completed' })] })
+    )
+    await vi.advanceTimersByTimeAsync(5000)
+    expect(wrapper.get(selector).text()).toContain('Fertig')
+    wrapper.unmount()
+  })
+
   it('serializes slow status requests and stops requesting after a terminal status', async () => {
     vi.useFakeTimers()
     hoisted.fetchFrameAnnotationExportJobs.mockResolvedValue(list({ results: [job()] }))
     const wrapper = await mountPanel()
-    let finishRefresh!: (value: FrameAnnotationExportJobList) => void
-    hoisted.fetchFrameAnnotationExportJobs.mockReturnValueOnce(
-      new Promise<FrameAnnotationExportJobList>((resolve) => {
-        finishRefresh = resolve
-      })
-    )
+    const finishRefresh = delayRefresh()
     await vi.advanceTimersByTimeAsync(15000)
     expect(hoisted.fetchFrameAnnotationExportJobs).toHaveBeenCalledTimes(2)
     finishRefresh(list({ results: [job({ status: 'completed' })] }))

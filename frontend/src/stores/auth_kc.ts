@@ -1,6 +1,8 @@
 // frontend/src/stores/auth_kc.ts
 import { defineStore } from 'pinia'
 import axios from 'axios'
+import Cookies from 'js-cookie'
+import { useToastStore } from './toastStore'
 import { r } from '@/api/axiosInstance'
 import { endpoints } from '@/types/api/endpoints'
 
@@ -271,8 +273,26 @@ export const useAuthKcStore = defineStore('auth_kc', {
       this.loaded = false
       this.bootstrapFailed = false
 
-      // Let Django + mozilla_django_oidc handle full logout + Keycloak side
-      window.location.href = '/oidc/logout/'
+      // A native POST lets Django own the redirect, including before the navbar mounts.
+      const token = Cookies.get('csrftoken')
+      if (!token) {
+        useToastStore().error({ text: 'Server-Abmeldung nicht möglich. Bitte laden Sie die Seite erneut.' })
+        return
+      }
+      const form = document.createElement('form')
+      form.method = 'post'
+      form.action = '/oidc/logout/'
+      const csrf = document.createElement('input')
+      csrf.type = 'hidden'
+      csrf.name = 'csrfmiddlewaretoken'
+      csrf.value = token
+      form.append(csrf)
+      document.body.append(form)
+      try {
+        form.submit()
+      } finally {
+        form.remove()
+      }
     }
   }
 })

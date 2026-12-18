@@ -50,7 +50,7 @@ entrypoints:
     purpose: "Export active Celery routing and production settings"
   - name: "site timeline audit and storage dispatch"
     file: "tasks.py"
-    purpose: "Schedule opt-in timeline audits on maintenance workers and serialize storage dispatch per operator receipt."
+    purpose: "Schedule opt-in timeline audits on maintenance workers and serialize storage dispatch per operator receipt. Disabled deployments reject queued storage work."
   - name: "atomic compute client"
     file: "atomic_compute.py"
     purpose: "Submit bounded numeric tasks and read receipts through the dedicated LuxNix mTLS queue."

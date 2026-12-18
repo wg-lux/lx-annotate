@@ -10,7 +10,8 @@ const fixtures = vi.hoisted(() => ({
   auth: {
     isAuthenticated: false,
     user: null,
-    login: vi.fn()
+    login: vi.fn(),
+    logout: vi.fn()
   }
 }))
 
@@ -46,6 +47,20 @@ describe('NavbarComponent annotation statistics status', () => {
   afterEach(() => {
     vi.clearAllTimers()
     vi.useRealTimers()
+  })
+
+  it('uses the same logout action as the route guard', async () => {
+    fixtures.auth.isAuthenticated = true
+    vi.spyOn(useAnnotationStatsStore(), 'fetchAnnotationStats').mockResolvedValue(undefined)
+    const wrapper = mountNavbar()
+    try {
+      await wrapper.get('button.account-action').trigger('click')
+      expect(fixtures.auth.logout).toHaveBeenCalledOnce()
+      expect(fixtures.auth.login).not.toHaveBeenCalled()
+    } finally {
+      wrapper.unmount()
+      fixtures.auth.isAuthenticated = false
+    }
   })
 
   it('hides a preserved pending count and surfaces an unavailable state after failure', async () => {

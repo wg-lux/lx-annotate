@@ -105,15 +105,37 @@ def test_pause_operator_receipt_dispatch_is_persisted_and_idempotent() -> None:
 
 
 @pytest.mark.django_db(transaction=True)
-def test_dispatch_excludes_parallel_delivery_and_recovers_after_rollback() -> None:
+@pytest.mark.integration
+@override_settings(ENDOREG_ENABLE_STORAGE_BALANCING=True)
+def test_dispatch_excludes_parallel_delivery_and_recovers_after_rollback(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
     from concurrent.futures import ThreadPoolExecutor
 
+    from celery import Celery
     from django.db import connection, transaction
+    from endoreg_db.models.hub.storage_balancing import StorageOperatorAction
+    from endoreg_db.services.hub.storage_operator_control import (
+        StorageManualActionRequest,
+        request_manual_storage_action,
+    )
 
     from lx_annotate.models import StorageOperatorDispatchReceipt
+    from tests.system.test_production_celery_redis_recovery import (
+        isolated_celery_broker,
+    )
 
     dispatch = tasks.dispatch_storage_operator_control_receipt_task.run
-    receipt_id = str(_pause_receipt().pk)
+    receipt = request_manual_storage_action(
+        request=StorageManualActionRequest(
+            action=StorageOperatorAction.RECONCILE,
+            actor="django-user:17:storage-operator",
+            reason="inventory check",
+            idempotency_key="reconcile-dispatch-test",
+        ),
+    )
+    receipt_id = str(receipt.pk)
 
     def redeliver() -> bool:
         try:
@@ -121,15 +143,32 @@ def test_dispatch_excludes_parallel_delivery_and_recovers_after_rollback() -> No
         finally:
             connection.close()
 
-    with ThreadPoolExecutor(max_workers=1) as pool:
-        with transaction.atomic():
+    with (
+        isolated_celery_broker(tmp_path, monkeypatch) as socket,
+        Celery("dispatch", set_as_current=False) as app,
+    ):
+        broker = f"redis+socket://{socket}?virtual_host=0"
+        assert app.conf.broker_read_url == app.conf.broker_write_url == broker
+        task = tasks.reconcile_storage_inventories_task
+        monkeypatch.setattr(
+            tasks, "reconcile_storage_inventories_task", app.tasks[task.name]
+        )
+        with app.connection_for_read() as conn, conn.SimpleQueue("celery") as queue:
+            with ThreadPoolExecutor(max_workers=1) as pool, transaction.atomic():
+                assert dispatch(receipt_id)
+                assert not pool.submit(redeliver).result(timeout=5)
+                assert queue.qsize() == 1
+                transaction.set_rollback(True)
+            # Redis publication survives SQL rollback. Replay must carry the
+            # same reconciliation key, even though it is a second message.
             assert dispatch(receipt_id)
-            # Another database session must return without waiting on the
-            # uncommitted outbox insert or attempting a second dispatch.
-            assert not pool.submit(redeliver).result(timeout=5)
-            transaction.set_rollback(True)
-    assert dispatch(receipt_id)
-    assert not dispatch(receipt_id)
+            assert not dispatch(receipt_id)
+            assert queue.qsize() == 2
+            for _ in range(2):
+                message = queue.get(block=False)
+                assert message.headers["task"] == task.name
+                assert message.payload[0] == [receipt_id]
+                message.ack()
     assert (
         StorageOperatorDispatchReceipt.objects.get(
             operator_receipt_id=receipt_id,
@@ -311,6 +350,10 @@ def test_cancelled_queued_balance_work_is_a_terminal_noop() -> None:
 
 @override_settings(ENDOREG_ENABLE_STORAGE_BALANCING=False)
 def test_storage_task_kill_switch_blocks_already_queued_byte_mutations() -> None:
+    assert tasks.dispatch_pending_storage_operator_controls_task.run() == 0
+    assert tasks.sync_storage_node_telemetry_task.run()["configured"] == 0
+    assert tasks.reconcile_storage_inventories_task.run()["configured_nodes"] == 0
+    assert tasks.expire_storage_reservations_task.run() == 0
     with (
         patch(
             "lx_annotate.hub.storage_balance_worker.execute_storage_balance_work_item",

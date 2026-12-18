@@ -400,8 +400,10 @@ function formatDate(value: string): string {
 }
 
 async function refreshJobs(): Promise<void> {
+  const previous = jobs.value
   const list = await fetchFrameAnnotationExportJobs()
-  jobs.value = list.results
+  // A successful submission replaced the list while this poll was in flight.
+  if (jobs.value === previous) jobs.value = list.results
   centerOptions.value = list.centerOptions
   allCentersAllowed.value = list.allCentersAllowed
   jobsLoaded.value = true

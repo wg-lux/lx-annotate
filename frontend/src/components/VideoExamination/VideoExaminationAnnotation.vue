@@ -512,6 +512,7 @@
                     @segment-resize="handleSegmentResize"
                     @segment-create="handleCreateSegment"
                     @segment-delete="handleSegmentDelete"
+                    @undo-delete="undoDelete"
                     @time-selection="handleTimeSelection"
                   />
                   <div class="form-check form-switch mt-2 mb-0">
@@ -2731,8 +2732,42 @@ const handleTimeSelection = (...args: unknown[]): void => {
   }
 }
 
-const handleCreateSegment = async (...args: unknown[]): Promise<void> => {
-  const [event] = args as [CreateSegmentEvent]
+// Keep history local to the current annotation track. A new array also invalidates late replies.
+let deletedSegments: CreateSegmentEvent[] = []
+let restoring: CreateSegmentEvent | undefined
+watch([selectedVideoId, segmentSourceMode, baseAnnotatorPrincipal, activeAnnotatorPrincipal], () => {
+  deletedSegments = []
+  restoring = undefined
+}, { flush: 'sync' })
+
+async function undoDelete(): Promise<void> {
+  const last = deletedSegments.at(-1)
+  if (restoring) return
+  if (!last) {
+    showErrorMessage('Nichts zum Rückgängig machen')
+    return
+  }
+  restoring = last
+  try {
+    await handleCreateSegment(last)
+  } finally {
+    if (restoring === last) restoring = undefined
+  }
+}
+
+function confirmSegmentCreation(event: CreateSegmentEvent): void {
+  if (event === restoring) {
+    const index = deletedSegments.indexOf(event)
+    if (index >= 0) deletedSegments.splice(index, 1)
+    clearErrorMessage()
+    showSuccessMessage('Löschung rückgängig gemacht')
+  } else {
+    showSuccessMessage(`Segment erstellt: ${getTranslationForLabel(event.label)}`)
+  }
+}
+
+const handleCreateSegment = async (event: CreateSegmentEvent): Promise<void> => {
+  const history = deletedSegments
   try {
     if (!canMutateSelectedSegments.value) {
       showErrorMessage(getSegmentMutationBlockedMessage())
@@ -2748,7 +2783,7 @@ const handleCreateSegment = async (...args: unknown[]): Promise<void> => {
     if (videoId) {
       const loadSerial = selectedVideoLoadSerial
       const created = await videoStore.createSegment(videoId, event.label, event.start, event.end)
-      if (!isCurrentSelectedVideoLoad(videoId, loadSerial)) return
+      if (history !== deletedSegments || !isCurrentSelectedVideoLoad(videoId, loadSerial)) return
       if (!created) {
         showErrorMessage(videoStore.errorMessage || 'Segment konnte nicht erstellt werden.', 'danger')
         return
@@ -2760,11 +2795,18 @@ const handleCreateSegment = async (...args: unknown[]): Promise<void> => {
           validatedOutsideSegmentCount: 0
         }
       }
-      showSuccessMessage(`Segment erstellt: ${getTranslationForLabel(event.label)}`)
+      confirmSegmentCreation(event)
     }
   } catch (error: unknown) {
     await guarded(rejectedUnknown(error))
     throw error
+  }
+}
+
+function rememberDeletedSegment(segment: Segment): void {
+  if (segment.id > 0 && !segment.isDraft) {
+    deletedSegments.push({ label: segment.label, start: segment.startTime, end: segment.endTime })
+    if (deletedSegments.length > 20) deletedSegments.shift()
   }
 }
 
@@ -2786,12 +2828,16 @@ const handleSegmentDelete = async (...args: unknown[]): Promise<void> => {
       return
     }
 
+    const history = deletedSegments
+    const loadSerial = selectedVideoLoadSerial
     const deleted = await videoStore.deleteSegment(segment.id)
+    if (history !== deletedSegments || loadSerial !== selectedVideoLoadSerial) return
     if (!deleted) {
       showErrorMessage(videoStore.errorMessage || 'Segment konnte nicht gelöscht werden.', 'danger')
       return
     }
 
+    rememberDeletedSegment(segment)
     showSuccessMessage(`Segment gelöscht: ${getTranslationForLabel(segment.label)}`)
   } catch (error: unknown) {
     showErrorMessage(getRequestErrorMessage(error, String(error)), 'danger')
