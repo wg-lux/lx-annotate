@@ -3,7 +3,6 @@ import axios, { type AxiosResponse } from 'axios'
 import { endpoints } from '@/types/api/endpoints'
 import type { Center, Gender, Patient, PatientCreateData, PatientFormData } from '@/types/patient'
 import { createRuntimeLogger } from '@/utils/runtimeLogger'
-import { formatSnippet } from '@/utils/formatSnippet'
 
 export type {
   Center,
@@ -120,19 +119,15 @@ const patientFieldRules: PatientFieldRule[] = [
   { key: 'createdAt', invalidMessage: 'createdAt must be a string', accepts: isOptionalString },
   { key: 'updatedAt', invalidMessage: 'updatedAt must be a string', accepts: isOptionalString }
 ]
-const patientDiagnosticRules = patientFieldRules.slice(0, 15)
 
 function describeInvalidPatientRow(row: unknown): string {
   if (!isRecord(row)) {
     return 'row is not an object'
   }
-  const reasons = patientDiagnosticRules
+  return patientFieldRules
     .filter((rule) => !rule.accepts(row[rule.key]))
     .map((rule) => rule.invalidMessage)
-  if (reasons.length > 0) {
-    return reasons.join(', ')
-  }
-  return `row keys: ${formatSnippet(row)}`
+    .join(', ')
 }
 
 function isPatient(value: unknown): value is Patient {
@@ -147,7 +142,7 @@ function requirePatientList(value: unknown): Patient[] {
       : null
   if (rows === null) {
     throw new TypeError(
-      `Patient list response does not match the expected contract: no array-like payload (snippet: ${formatSnippet(value)})`
+      'Patient list response does not match the expected contract: no array-like payload'
     )
   }
   const patients: Patient[] = []

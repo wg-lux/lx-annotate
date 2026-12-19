@@ -1,6 +1,7 @@
 # pyright: reportAttributeAccessIssue=false, reportOperatorIssue=false
 from __future__ import annotations
 
+import hashlib
 import json
 import logging
 import os
@@ -9,7 +10,6 @@ import subprocess
 import time
 import uuid
 from pathlib import Path
-from types import SimpleNamespace
 
 import pytest
 
@@ -100,19 +100,9 @@ def _reset_video_file_storages() -> None:
             storage._wrapped = None
 
 
-def _verified_source_events(
-    caplog: pytest.LogCaptureFixture,
-) -> list[dict[str, object]]:
-    events: list[dict[str, object]] = []
-    for record in caplog.records:
-        message = record.getMessage()
-        if "video.anonymizer_source_verified" not in message:
-            continue
-        events.append(json.loads(message))
-    return events
-
-
 class CopyThroughFrameCleaner:
+    source_identity: tuple[int, str] | None = None
+
     def __init__(self, *, quality_profile: str) -> None:
         assert quality_profile == "exhaustive"
 
@@ -132,6 +122,12 @@ class CopyThroughFrameCleaner:
             DEFAULT_MAX_ANALYSIS_SECONDS,
         )
 
+        # The validated cleaner input may have been transcoded after intake.
+        with video_path.open("rb") as source:
+            type(self).source_identity = (
+                os.fstat(source.fileno()).st_size,
+                hashlib.file_digest(source, "sha256").hexdigest(),
+            )
         started = time.monotonic()
         frames = subprocess.check_output(
             [
@@ -169,18 +165,30 @@ def test_watcher_video_import_with_ultrashort_mp4_passes_integrity_checks(
     settings,
     tmp_path,
     master_key,
-    caplog,
 ):
+    """Verify source integrity and Celery handoff with a copy-through cleaner.
+
+    The prefork worker uses disposable Redis. This does not establish
+    identifier removal, clinical review or deployed broker durability.
+    """
     paths = _configure_isolated_runtime(monkeypatch, settings, tmp_path)
     _reset_video_file_storages()
 
     import lx_anonymizer
+    import redis
+    from celery.contrib.testing.app import TestApp, setup_default_app
+    from celery.contrib.testing.worker import start_worker
+    from celery.signals import task_postrun, task_prerun
+    from django.db import connections
     from endoreg_db.import_files.processing.video_processing import video_anonymization
     from endoreg_db.models import Center, EndoscopyProcessor, UploadJob, VideoFile
-    from endoreg_db.services.hub.ingest import run_video_upload_import_job
+    from endoreg_db.services.jobs.heavy_jobs import HeavyJobKind, queue_for_job_kind
     from endoreg_db.utils.file_operations import atomic_move_file
 
     import lx_annotate.file_watcher as file_watcher
+    from tests.system.test_production_celery_redis_recovery import (
+        isolated_celery_broker,
+    )
 
     monkeypatch.setattr(lx_anonymizer, "FrameCleaner", CopyThroughFrameCleaner)
     monkeypatch.setattr(
@@ -196,10 +204,6 @@ def test_watcher_video_import_with_ultrashort_mp4_passes_integrity_checks(
         paths.watcher_preanonymized_drop,
     )
     monkeypatch.setattr(file_watcher, "MANAGED_VAULT_ROOT", paths.storage.resolve())
-    monkeypatch.setattr(
-        "endoreg_db.tasks.process_upload_job.apply_async",
-        lambda *args, **kwargs: SimpleNamespace(id="inline-upload-handoff"),
-    )
 
     center = Center.objects.create(name="LX Full Import Test Center")
     processor = EndoscopyProcessor.objects.create(
@@ -232,22 +236,81 @@ def test_watcher_video_import_with_ultrashort_mp4_passes_integrity_checks(
     part_path = paths.watcher_video_drop / "ultrashort-full-import.mp4.part"
     final_path = paths.watcher_video_drop / "ultrashort-full-import.mp4"
     _generate_ultrashort_mp4(part_path)
+    with part_path.open("rb") as source:
+        expected_digest = hashlib.file_digest(source, "sha256").hexdigest()
     atomic_move_file(source=part_path, destination=final_path)
 
-    caplog.set_level(
-        logging.INFO,
-        logger="endoreg_db.import_files.processing.video_processing.video_anonymization",
-    )
+    queues = [
+        queue_for_job_kind(HeavyJobKind.PIPELINE_INGEST),
+        queue_for_job_kind(HeavyJobKind.VIDEO_UPLOAD_IMPORT),
+    ]
 
-    upload_job = file_watcher.IntakeVideoImportService().import_from_intake(
-        file_path=final_path,
-        center_key=center.center_key,
-        processor_name=processor.name,
-    )
+    # Each child configures logging after fork and exits after one job.
+    events = []
 
-    assert final_path.exists() is False
-    assert upload_job.status == UploadJob.Status.PROCESSING
-    assert run_video_upload_import_job(str(upload_job.id)) is True
+    def observe_event(record):
+        message = record.getMessage()
+        if "video.anonymizer_source_verified" in message:
+            events.append(json.loads(message))
+        return True
+
+    def capture_source(**kwargs):
+        logger = logging.getLogger(video_anonymization.__name__)
+        logger.setLevel(logging.INFO)
+        logger.addFilter(observe_event)
+
+    def record_result(sender, args, retval, **kwargs):
+        with redis.Redis(unix_socket_path=str(socket)) as client:
+            result = [
+                sender.name,
+                args,
+                retval is True,
+                events,
+                CopyThroughFrameCleaner.source_identity,
+            ]
+            client.rpush("completed", json.dumps(result))
+
+    with (
+        isolated_celery_broker(tmp_path, monkeypatch) as socket,
+        setup_default_app(app := TestApp()),
+    ):
+        app.set_current()
+        upload_job = file_watcher.IntakeVideoImportService().import_from_intake(
+            file_path=final_path,
+            center_key=center.center_key,
+            processor_name=processor.name,
+        )
+        assert not final_path.exists()
+        assert upload_job.status == UploadJob.Status.PROCESSING
+        assert upload_job.content_hash == expected_digest
+        connections.close_all()
+        task_prerun.connect(capture_source)
+        task_postrun.connect(record_result)
+        try:
+            with (
+                start_worker(
+                    app,
+                    queues=queues,
+                    perform_ping_check=False,
+                    pool="prefork",
+                    max_tasks_per_child=1,
+                    shutdown_timeout=30,
+                ),
+                redis.Redis(unix_socket_path=str(socket)) as client,
+            ):
+                for task in (
+                    "endoreg_db.process_upload_job",
+                    "endoreg_db.video_upload_import",
+                ):
+                    delivery = client.blpop(["completed"], timeout=90)
+                    assert isinstance(delivery, (tuple, list)), task
+                    name, args, success, verified_events, identity = json.loads(
+                        delivery[1]
+                    )
+                    assert (name, args, success) == (task, [str(upload_job.pk)], True)
+        finally:
+            task_prerun.disconnect(capture_source)
+            task_postrun.disconnect(record_result)
 
     upload_job.refresh_from_db()
     video = VideoFile.objects.get(raw_video_hash=upload_job.content_hash)
@@ -259,13 +322,10 @@ def test_watcher_video_import_with_ultrashort_mp4_passes_integrity_checks(
     assert video.video_meta.height == 32
     assert video.processed_file.name
 
-    verified_events = _verified_source_events(caplog)
     assert len(verified_events) == 1
     verified_event = verified_events[0]
     assert verified_event["raw_video_hash"] == video.raw_video_hash
     assert verified_event["raw_video_hash"] == upload_job.content_hash
-    assert verified_event["size_bytes"] > 0
+    assert [verified_event["size_bytes"], verified_event["sha256"]] == identity
     assert verified_event["width"] == video.video_meta.width
     assert verified_event["height"] == video.video_meta.height
-    assert isinstance(verified_event["sha256"], str)
-    assert len(verified_event["sha256"]) == 64

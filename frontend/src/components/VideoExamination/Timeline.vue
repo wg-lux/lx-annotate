@@ -537,7 +537,7 @@ const props = defineProps<{
 
 const emit = defineEmits<{
   (e: 'seek' | 'segment-select', value: number): void
-  (e: 'play-pause'): void
+  (e: 'play-pause' | 'pause-for-step' | 'undo-delete'): void
   (e: 'segment-edit' | 'segment-delete', segment: Segment): void
   (e: 'segment-label-change', segmentId: number, label: string, labelId: number | null): void
   (e: 'segment-create', data: { label: string; start: number; end: number }): void
@@ -570,7 +570,6 @@ const timelinePadding = 12
 const visibleRowCount = 3
 const minTimeMarkerGapPx = 88
 const clipboardSegment = ref<{ label: string; duration: number } | null>(null)
-const deletedSegments = ref<Array<{ label: string; start: number; end: number }>>([])
 const suppressNextSegmentClick = ref<boolean>(false)
 let timelineResizeObserver: ResizeObserver | null = null
 let scrollSnapTimer: number | null = null
@@ -620,21 +619,27 @@ const outsideVideoEnd = computed(() => {
 
 // Computed properties
 const duration = computed((): number => props.video?.duration || 0)
-const frameStepPending = ref(false)
-const frameNavigationUnavailable = ref(false)
+const pendingStep = ref<AbortController | null>(null)
 const frameNavigationVideoId = computed(() => videoStore.currentVideo?.id ?? null)
 const canStepFrame = computed(
   () =>
     Boolean(props.video) &&
     duration.value > 0 &&
     frameNavigationVideoId.value !== null &&
-    !frameStepPending.value &&
-    !frameNavigationUnavailable.value
+    !pendingStep.value
 )
 
-watch(frameNavigationVideoId, () => {
-  frameNavigationUnavailable.value = false
-})
+// Read after awaits, where the playhead or selected video may have changed.
+const canStepFrameNow = (): boolean => canStepFrame.value
+
+function cancelFrameStep(): void {
+  pendingStep.value?.abort()
+  pendingStep.value = null
+}
+
+watch(frameNavigationVideoId, cancelFrameStep, { flush: 'sync' })
+watch(() => props.currentTime, cancelFrameStep)
+onUnmounted(cancelFrameStep)
 
 // Protected playhead calculation
 const playheadPosition = computed((): number => {
@@ -1103,7 +1108,7 @@ function useDragResize(el: HTMLElement, segmentId: number) {
     }
 
     if (mode === 'start') {
-      const left = Math.min(startLeft + horizontalDelta, startLeft + startWidth - 10)
+      const left = Math.max(0, Math.min(startLeft + horizontalDelta, startLeft + startWidth - 10))
       const width = startWidth + (startLeft - left)
       el.style.left = `${String(left)}px`
       el.style.width = `${String(width)}px`
@@ -1112,7 +1117,7 @@ function useDragResize(el: HTMLElement, segmentId: number) {
     }
 
     if (mode === 'end') {
-      const width = Math.max(10, startWidth + horizontalDelta)
+      const width = Math.min(trackPx() - startLeft, Math.max(10, startWidth + horizontalDelta))
       el.style.width = `${String(width)}px`
       el.style.left = `${String(startLeft)}px`
       draftStart = startLeft
@@ -1130,11 +1135,14 @@ function useDragResize(el: HTMLElement, segmentId: number) {
     }
     move(ev)
     const action = mode
-    mode = null
     el.releasePointerCapture(ev.pointerId)
     const width = trackPx()
     const segment = displayedSegments.value.find((item) => item.id === segmentId)
-    if (!segment || !width || getNumericSegmentId(segmentId) === null) return
+    if (!segment || !width || getNumericSegmentId(segmentId) === null) {
+      cancel()
+      return
+    }
+    mode = null
 
     const start = (draftStart / width) * duration.value
     const end = (draftEnd / width) * duration.value
@@ -1164,6 +1172,7 @@ function useDragResize(el: HTMLElement, segmentId: number) {
   el.addEventListener('pointercancel', cancel)
 
   return () => {
+    cancel()
     el.removeEventListener('pointerdown', down)
     el.removeEventListener('pointermove', move)
     el.removeEventListener('pointerup', up)
@@ -1209,8 +1218,15 @@ const deleteSelectedSegment = (): void => {
   if (!segmentToDelete) {
     return
   }
-  rememberDeletedSegment(segmentToDelete)
   emit('segment-delete', segmentToDelete)
+}
+
+// Pause playback first; the playhead or selected video may change meanwhile.
+const pauseBeforeStep = async (videoId: number): Promise<boolean> => {
+  if (!props.isPlaying) return true
+  emit('pause-for-step')
+  await nextTick()
+  return !isUnmounted && frameNavigationVideoId.value === videoId && canStepFrameNow()
 }
 
 const stepFrame = async (direction: -1 | 1): Promise<void> => {
@@ -1218,23 +1234,25 @@ const stepFrame = async (direction: -1 | 1): Promise<void> => {
   if (!canStepFrame.value || videoId === null) {
     return
   }
-  frameStepPending.value = true
+  if (!(await pauseBeforeStep(videoId))) return
+  const step = new AbortController()
+  pendingStep.value = step
   try {
     const nextTimestamp = await videoStore.resolveAdjacentFrameTimestamp(
       videoId,
       props.currentTime ?? 0,
-      direction
+      direction,
+      step.signal
     )
-    if (frameNavigationVideoId.value === videoId && nextTimestamp !== null) {
+    if (!step.signal.aborted && nextTimestamp !== null) {
       emit('seek', nextTimestamp)
     }
   } catch (error) {
-    if (frameNavigationVideoId.value !== videoId) return
-    frameNavigationUnavailable.value = true
+    if (step.signal.aborted) return
     logger.error('frame-navigation.failed', error)
-    toast.error({ text: 'Framegenaue Navigation ist für dieses Video nicht verfügbar.' })
+    toast.error({ text: 'Frame konnte nicht geladen werden. Bitte erneut versuchen.' })
   } finally {
-    frameStepPending.value = false
+    if (pendingStep.value === step) pendingStep.value = null
   }
 }
 
@@ -1253,19 +1271,6 @@ const getSegmentRange = (
   const start = 'start' in segment ? segment.start : segment.startTime
   const end = 'end' in segment ? segment.end : segment.endTime
   return { label: segment.label, start, end }
-}
-
-const rememberDeletedSegment = (segment: Segment | CanonicalSegment): void => {
-  if (segment.isDraft) {
-    return
-  }
-  const range = getSegmentRange(segment)
-  const start = Math.max(0, range.start)
-  const end = Math.max(start, range.end)
-  deletedSegments.value.push({ label: range.label, start, end })
-  if (deletedSegments.value.length > 20) {
-    deletedSegments.value.shift()
-  }
 }
 
 const copySelectedSegment = (): boolean => {
@@ -1301,18 +1306,12 @@ const pasteSegment = (): boolean => {
     return false
   }
   emit('segment-create', { label: clipboardSegment.value.label, start, end })
-  toast.success({ text: 'Segment eingefügt' })
   return true
 }
 
 const undoDelete = (): boolean => {
-  const last = deletedSegments.value.pop()
-  if (!last) {
-    toast.info({ text: 'Nichts zum Rückgängig machen' })
-    return false
-  }
-  emit('segment-create', { label: last.label, start: last.start, end: last.end })
-  toast.success({ text: 'Löschung rückgängig gemacht' })
+  if (!props.selectionMode) return false
+  emit('undo-delete')
   return true
 }
 
@@ -1431,7 +1430,6 @@ const deleteSegment = (segment: Segment | null): void => {
     return
   }
   hideContextMenu()
-  rememberDeletedSegment(segment)
   emit('segment-delete', segment)
 }
 

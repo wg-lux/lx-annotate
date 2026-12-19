@@ -86,17 +86,18 @@
 
     <div v-if="currentPayload && resolvedSelectedExaminationId" class="card p-3">
       <ExaminationInterventions
+        ref="interventionCatalog"
         :examination-id="resolvedSelectedExaminationId"
         :finding-label="getFindingLabel"
         with-indications
         @change="dirtySinceMount = true"
       >
-        <template #finding="{ finding: name }">
+        <template #finding="{ finding: name, intervention }">
           <button
             v-if="canAddRelatedFinding(name)"
             class="btn btn-sm btn-outline-primary ms-2 mb-0"
             type="button"
-            @click="onAddFinding(name)"
+            @click="onAddFinding(name, intervention)"
           >
             + {{ getFindingLabel(name) }}
           </button>
@@ -160,6 +161,19 @@
         </div>
 
         <template v-if="currentRuntimeDraft && currentPayload && captureSections.length">
+          <div class="d-flex flex-wrap align-items-center gap-2 small mb-2">
+            <span>Enter · nächster Befund &nbsp; B · Lesezeichen</span>
+            <button
+              v-for="name in bookmarkedFindings"
+              :key="name"
+              data-testid="finding-bookmark"
+              type="button"
+              class="btn btn-sm btn-outline-secondary mb-0"
+              @click="pendingAnchor = findingAnchorId(name)"
+            >
+              {{ getFindingLabel(name) }}
+            </button>
+          </div>
           <nav
             v-if="capturePages > 1"
             ref="pageControls"
@@ -210,9 +224,14 @@
                 v-for="{ templateFinding } in section.rows"
                 :id="findingAnchorId(templateFinding.finding)"
                 :key="`${section.key}:${templateFinding.finding}`"
-                tabindex="-1"
+                :data-finding-key="normalizeKey(templateFinding.finding)"
+                tabindex="0"
+                role="group"
+                :aria-label="getFindingLabel(templateFinding.finding)"
+                aria-keyshortcuts="Enter B"
                 class="concept-panel border rounded p-3"
                 data-concept-kind="finding"
+                @keydown.self.exact="navigateFinding($event, templateFinding.finding)"
               >
                 <div class="d-flex justify-content-between align-items-start gap-3 mb-3">
                   <div>
@@ -227,6 +246,14 @@
                       · {{ templateFinding.required ? 'erforderlich' : 'optional' }}
                     </div>
                   </div>
+                  <button
+                    type="button"
+                    class="btn btn-sm btn-outline-secondary ms-auto"
+                    :aria-pressed="bookmarks.has(templateFinding.finding)"
+                    @click="toggleBookmark(templateFinding.finding)"
+                  >
+                    {{ bookmarks.has(templateFinding.finding) ? 'Gemerkt' : 'Merken' }}
+                  </button>
                   <button
                     class="btn btn-outline-primary btn-sm"
                     :disabled="!canAddFinding(templateFinding)"
@@ -299,6 +326,15 @@
                         />
                         {{ interventionLabel(intervention) }}
                       </label>
+                      <button
+                        v-for="name in followUpFindings(instance)"
+                        :key="name"
+                        type="button"
+                        class="btn btn-sm btn-outline-primary"
+                        @click="onAddFinding(name)"
+                      >
+                        + {{ getFindingLabel(name) }}
+                      </button>
                     </fieldset>
                     <div class="row g-3">
                       <div
@@ -359,7 +395,7 @@
                           data-testid="classification-suggestion"
                           @click="acceptChoice(instance, classification.name, choice.name)"
                         >
-                          Vorschlag übernehmen: {{ localizedConceptLabel('classificationChoice', choice) }}
+                          {{ classificationReview?.sourceLabel(instance.localId || '') }} · Übernehmen: {{ localizedConceptLabel('classificationChoice', choice) }}
                         </button>
 
                         <div
@@ -937,8 +973,21 @@ function instancesForFinding(findingName: string): ReportTemplateRuntimePatientF
   )
 }
 
+const interventionCatalog = ref<{ causedFindings?: (name: string) => string[] } | null>(null)
+
+function followUpFindings(instance: ReportTemplateRuntimePatientFindingInput) {
+  if (!instance.interventions?.length) return []
+  const candidates = new Set(instance.interventions.flatMap(
+    entry => interventionCatalog.value?.causedFindings?.(entry.intervention) ?? []
+  ))
+  // The colon wound has no causal edge in older catalogs. Offer it for review only.
+  if (instance.finding === 'colon_polyp') candidates.add('colon_post_intervention_wound')
+  return [...candidates].filter(canAddRelatedFinding)
+}
+
 function canAddRelatedFinding(name: string) {
   return captureSections.value.some((section) =>
+    section.name !== 'unresolved_existing_findings' &&
     section.findings.some((item) => item.finding === name && canAddFinding(item))
   )
 }
@@ -1185,24 +1234,19 @@ async function refreshTemplatesForExamination() {
   interventionConcepts.value = null
   templateStatusMessage.value = null
   templateContextError.value = null
-  if (!selectedKbModule.value) {
-    templateStatusMessage.value =
-      'Vorlagen werden angeboten, sobald eine Terminologie aktiviert wurde.'
-    return
-  }
-  const reportingContext = getCatalogContext()
   const examName = selectedExaminationName.value
-  if (!examName) {
-    return
-  }
-  const bundle = terminology.activeBundle
-  if (!bundle) {
-    return
-  }
+  let catalogLoaded = false
   try {
-    if (!reportingContext) {
+    const reportingContext = getCatalogContext()
+    await ensureCatalogLoaded(resolvedSelectedExaminationId.value, reportingContext)
+    if (!isReportingContextCurrent(generation, patientExaminationId, bundleKey, examName)) return
+    catalogLoaded = true
+    if (!selectedKbModule.value) {
+      templateStatusMessage.value =
+        'Vorlagen werden angeboten, sobald eine Terminologie aktiviert wurde.'
       return
     }
+    if (!examName || !reportingContext) return
     const projection = await fetchExaminationReportingContext(
       reportingContext.moduleName,
       reportingContext.moduleVersion,
@@ -1217,6 +1261,7 @@ async function refreshTemplatesForExamination() {
       : `Keine Vorlagen für "${examLabel}" gefunden.`
   } catch (error: unknown) {
     if (!isReportingContextCurrent(generation, patientExaminationId, bundleKey, examName)) return
+    if (!catalogLoaded) void ensureCatalogLoaded(null)
     applyTemplateOptions([])
     templateContextError.value = reportingApiErrorMessage(
       error,
@@ -1225,7 +1270,7 @@ async function refreshTemplatesForExamination() {
   }
 }
 
-function onAddFinding(findingName: string) {
+function onAddFinding(findingName: string, intervention?: string) {
   clearMessages()
   const localId = flow.addFinding({ findingName })
   if (!localId) {
@@ -1233,6 +1278,7 @@ function onAddFinding(findingName: string) {
     return
   }
   dirtySinceMount.value = true
+  if (intervention) flow.setFindingIntervention(localId, intervention, true)
   flow.noteFindingAdded(getFindingDefinitionByName(findingName)?.id || 0)
   successMessage.value = `Befund "${getFindingLabel(findingName)}" wurde dem lokalen Entwurf hinzugefügt.`
 }
@@ -1654,6 +1700,33 @@ const pageControls = ref<HTMLElement | null>(null)
 const route = inject(routeLocationKey, null)
 const router = inject(routerKey, null)
 const pendingAnchor = ref('')
+const bookmarks = ref(new Set<string>())
+const bookmarkedFindings = computed(() => captureRows.value
+  .map(({ templateFinding }) => templateFinding.finding)
+  .filter((name) => bookmarks.value.has(name)))
+
+watch(draftSaveContextKey, () => {
+  bookmarks.value.clear()
+  pendingAnchor.value = ''
+})
+
+function toggleBookmark(name: string) {
+  if (!bookmarks.value.delete(name)) bookmarks.value.add(name)
+}
+
+function navigateFinding(event: KeyboardEvent, name: string) {
+  if (event.isComposing || event.repeat || event.defaultPrevented) return
+  if (event.key.toLowerCase() === 'b') {
+    toggleBookmark(name)
+  } else if (event.key === 'Enter') {
+    const index = captureRows.value.findIndex(({ templateFinding }) => templateFinding.finding === name)
+    if (index < 0) return
+    const next = captureRows.value.at(index + 1)
+    if (!next) return
+    pendingAnchor.value = findingAnchorId(next.templateFinding.finding)
+  } else return
+  event.preventDefault()
+}
 
 async function changePage(delta: number) {
   pendingAnchor.value = ''
@@ -1708,12 +1781,11 @@ onMounted(async () => {
     if (!examinationStore.exams.length) {
       await examinationStore.fetchExaminations()
     }
-    const examination = requireResolvedReportingExamination({
+    requireResolvedReportingExamination({
       catalog: examinationStore.examinationsDropdown,
       selectedExaminationId: flow.selectedExaminationId,
       examinationName: currentPayload.value?.examination
     })
-    await ensureCatalogLoaded(examination.id, getCatalogContext())
     await refreshTemplatesForExamination()
   } catch (error: unknown) {
     errorMessage.value = reportingApiErrorMessage(

@@ -4,6 +4,7 @@ from __future__ import annotations
 import importlib
 import os
 import secrets
+import subprocess
 import sys
 from pathlib import Path
 from types import SimpleNamespace
@@ -519,7 +520,7 @@ def test_settings_prod_import_uses_static_vite_manifest(monkeypatch, tmp_path):
     base.REST_FRAMEWORK["DEFAULT_PERMISSION_CLASSES"] = [
         "rest_framework.permissions.IsAuthenticated",
     ]
-    monkeypatch.setenv("ENFORCE_AUTH", "0")
+    monkeypatch.setenv("ENFORCE_AUTH", "1")
 
     module = _fresh_import("lx_annotate.settings.settings_prod")
 
@@ -561,7 +562,7 @@ def test_settings_prod_import_reads_luxnix_style_service_environment(
         credential.chmod(0o600)
     monkeypatch.setenv("LX_ANNOTATE_DATA_DIR", str(app_data_dir))
     monkeypatch.setenv("DJANGO_SETTINGS_MODULE", "lx_annotate.settings.settings_prod")
-    monkeypatch.setenv("ENFORCE_AUTH", "0")
+    monkeypatch.setenv("ENFORCE_AUTH", "1")
     monkeypatch.delenv("DJANGO_SECRET_KEY", raising=False)
     monkeypatch.setenv("DJANGO_SECRET_KEY_FILE", str(django_secret_file))
     monkeypatch.setenv("DJANGO_ALLOWED_HOSTS", "annotate.example.test,localhost")
@@ -613,6 +614,121 @@ def test_settings_prod_import_reads_luxnix_style_service_environment(
     assert bool(module.OIDC_RP_CLIENT_SECRET)
     assert module.OIDC_RP_SCOPES.split().count("groups") == 1
     assert module.DEBUG is False
+
+
+# Pinned here because this published value must stay rejected in production even
+# if the development fallback is changed later.
+PUBLISHED_DEV_SECRET_KEY = "django-insecure-dev-only-change-me-000000000000"
+
+
+def _probe_settings_prod_import(
+    tmp_path: Path,
+    *,
+    debug: str,
+    secret_key: str | None,
+) -> subprocess.CompletedProcess[str]:
+    """Import settings_prod in a fresh process where only the signing key varies."""
+    from endoreg_db.utils.file_operations import atomic_write_file
+
+    runtime_root = tmp_path / "data"
+    runtime_root.mkdir()
+    # Selected before any repository env file, so host values cannot leak in.
+    (runtime_root / ".env.systemd").write_text("", encoding="utf-8")
+    salt_file = atomic_write_file(
+        destination=tmp_path / "identity-salt",
+        content=(secrets.token_hex(32).encode("ascii"),),
+        file_mode=0o600,
+    )
+    env = {
+        **os.environ,
+        "DJANGO_SETTINGS_MODULE": "lx_annotate.settings.settings_prod",
+        "DJANGO_DEBUG": debug,
+        "DJANGO_SALT_FILE": str(salt_file),
+        "DJANGO_STATIC_ROOT": str(tmp_path / "staticfiles"),
+        "DJANGO_ALLOWED_HOSTS": "annotate.example.test",
+        "DJANGO_CSRF_TRUSTED_ORIGINS": "https://annotate.example.test",
+        "DJANGO_CORS_ALLOWED_ORIGINS": "https://annotate.example.test",
+        "DJANGO_DB_PASSWORD": "synthetic-db-password",
+        "DJANGO_KEYCLOAK_CLIENT_SECRET": "synthetic-keycloak-secret",
+        "ENFORCE_AUTH": "1",
+        "LX_RUNTIME_ROOT": str(runtime_root),
+    }
+    for name in (
+        "DJANGO_SECRET_KEY",
+        "DJANGO_SECRET_KEY_FILE",
+        "DJANGO_SIGNING_KEYRING_FILE",
+        "DJANGO_DB_PASSWORD_FILE",
+        "DJANGO_KEYCLOAK_CLIENT_SECRET_FILE",
+    ):
+        env.pop(name, None)
+    if secret_key is not None:
+        env["DJANGO_SECRET_KEY"] = secret_key
+    probe = (
+        "from lx_annotate.settings import settings_prod as module; "
+        "print('LOADED', module.DEBUG, module.SECRET_KEY)"
+    )
+    return subprocess.run(
+        [sys.executable, "-c", probe],
+        cwd=Path(__file__).resolve().parents[2],
+        env=env,
+        capture_output=True,
+        text=True,
+        check=False,
+        timeout=60,
+    )
+
+
+def test_settings_prod_rejects_missing_secret_key_with_debug_enabled(tmp_path):
+    result = _probe_settings_prod_import(tmp_path, debug="true", secret_key=None)
+
+    assert result.returncode != 0, result.stdout
+    assert "RuntimeError: DJANGO_SECRET_KEY is missing" in result.stderr
+
+
+@pytest.mark.parametrize("debug", ["true", "false"])
+def test_settings_prod_rejects_published_dev_secret_key(tmp_path, debug):
+    result = _probe_settings_prod_import(
+        tmp_path, debug=debug, secret_key=PUBLISHED_DEV_SECRET_KEY
+    )
+
+    assert result.returncode != 0, result.stdout
+    assert "DJANGO_SECRET_KEY is missing/unsafe" in result.stderr
+    assert PUBLISHED_DEV_SECRET_KEY not in result.stderr
+
+
+def test_settings_prod_loads_valid_secret_key_with_debug_enabled(tmp_path):
+    key = "synthetic-production-signing-key-" + "0" * 32
+    result = _probe_settings_prod_import(tmp_path, debug="true", secret_key=key)
+
+    assert result.returncode == 0, result.stderr
+    assert f"LOADED False {key}" in result.stdout
+
+
+@pytest.mark.parametrize("debug", ["true", "false"])
+def test_secret_key_fallback_depends_only_on_settings_dev(monkeypatch, tmp_path, debug):
+    import lx_annotate.settings as settings_package
+
+    name = "lx_annotate.settings.settings_base"
+    # Keep host env files out, and restore the original module after the test.
+    monkeypatch.setattr(
+        config_mod, "load_runtime_environment", lambda root: tmp_path / "absent.env"
+    )
+    monkeypatch.setattr(settings_package, "settings_base", sys.modules[name])
+    monkeypatch.delitem(sys.modules, name)
+    for variable in (
+        "DJANGO_SECRET_KEY",
+        "DJANGO_SECRET_KEY_FILE",
+        "DJANGO_SIGNING_KEYRING_FILE",
+    ):
+        monkeypatch.delenv(variable, raising=False)
+    monkeypatch.setenv("DJANGO_DEBUG", debug)
+
+    monkeypatch.setenv("DJANGO_SETTINGS_MODULE", "lx_annotate.settings.settings_test")
+    with pytest.raises(RuntimeError, match=r"DJANGO_SECRET_KEY is missing"):
+        importlib.import_module(name)
+
+    monkeypatch.setenv("DJANGO_SETTINGS_MODULE", "lx_annotate.settings.settings_dev")
+    assert importlib.import_module(name).SECRET_KEY == PUBLISHED_DEV_SECRET_KEY
 
 
 def test_asgi_module_import_initializes_wrapped_apps():

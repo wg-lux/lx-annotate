@@ -670,6 +670,8 @@ describe('reportTemplatesApi', () => {
         examination: 'star_upper_gi_endoscopy',
         knowledge_base_module: 'report_template_examples',
         knowledge_base_version: '0.1.0',
+        uuid: 'frontend_runtime_exam',
+        patient_interventions: ['biopsy'],
         patient_findings: [
           {
             finding: 'esophagus_polyp',

@@ -24,7 +24,11 @@ from endoreg_db.services.privacy.quality_evaluation import (
 
 from lx_annotate.hub import hub_export_state
 from lx_annotate.hub.hub_export_jobs import mark_resources_for_hub_upload
-from lx_annotate.models import OutboundHubTransferJob
+from lx_annotate.hub.storage_publication import (
+    _validated_source,
+    queue_video_storage_publication,
+)
+from lx_annotate.models import OutboundHubTransferJob, StorageArtifactPublication
 from tests.hub_payload_helpers import create_hub_sensitive_meta
 from tests.media_state_helpers import create_video_state
 
@@ -218,7 +222,16 @@ class HubExportVideoStatePathTests(TestCase):
                 ),
             ),
         )
+        pk = queue_video_storage_publication(video.state, dispatch=False)
+        publication = StorageArtifactPublication.objects.get(pk=pk)
+        with _validated_source(publication) as (source, _, video_id, _):
+            assert source.is_file() and video_id == video.pk
         mark_segment_annotations_stale(video)
+        with (
+            pytest.raises(ValueError, match="generation changed"),
+            _validated_source(publication),
+        ):
+            pytest.fail("Revoked video reached storage publication")
 
         readiness = hub_export_state.resolve_video_hub_export_state(
             self._reload(video),

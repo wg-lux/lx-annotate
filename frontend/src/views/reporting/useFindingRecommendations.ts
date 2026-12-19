@@ -18,7 +18,16 @@ import {
 } from '@/api/findingRecommendations'
 import { useReportingFlowStore } from '@/stores/reportingFlowStore'
 
+export function suggestionSource(source: FindingRecommendation['source']): string {
+  switch (source) {
+    case 'llm': return 'KI-Entwurf'
+    case 'section_note': return 'Abschnittsnotiz'
+    case 'imported_report': return 'Importierter Bericht'
+  }
+}
+
 type ClassificationReview = {
+  sourceLabel(localId: string): string
   suggestions(localId: string, finding: string, classification: string): string[]
   review(
     localId: string,
@@ -145,21 +154,26 @@ export function provideFindingRecommendations(enabled: () => boolean) {
     }
   }
 
-  async function decide(candidate: FindingRecommendation, add?: AddFinding) {
-    if (!candidates.value.includes(toRaw(candidate))) return
+  async function decide(candidate: FindingRecommendation, add?: AddFinding): Promise<boolean> {
+    if (!candidates.value.includes(toRaw(candidate))) return false
     const localId = uuidv4()
     const request = generation
     error.value = ''
+    const scope = scopeGeneration
+    // Assigned inside the commit callback, so keep the declared type wide.
+    let completed = false as boolean
     await submit(
       candidate,
       add ? { action: 'accept', localId } : { action: 'reject' },
       async () => {
         candidates.value = candidates.value.filter((item) => item.id !== candidate.id)
-        if (add && (await add(localId)) !== localId && request === generation) {
+        completed = !add || (await add(localId)) === localId
+        if (!completed && request === generation) {
           error.value = 'Befund konnte nicht übernommen werden. Bitte Vorschläge erneut laden.'
         }
       }
     )
+    return completed && scope === scopeGeneration
   }
 
   function linkedChoices(localId: string, finding: string, classification: string) {
@@ -188,6 +202,10 @@ export function provideFindingRecommendations(enabled: () => boolean) {
   }
 
   const classificationReview: ClassificationReview = {
+    sourceLabel(id) {
+      const candidate = accepted.value.get(id)
+      return candidate ? suggestionSource(candidate.source) : ''
+    },
     suggestions: (id, finding, classification) =>
       unavailable.value || error.value ? [] : linkedChoices(id, finding, classification),
     review,

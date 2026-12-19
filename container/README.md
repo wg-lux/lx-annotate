@@ -38,7 +38,8 @@ nix run .#image-release -- /home/admin/release-artifacts/lx-annotate/new-release
 
 For x86_64 NVIDIA hosts, use the same workflow with `--profile cuda` before the
 output directory. It selects `image-cuda` and `image-check-cuda`, retaining the
-CUDA 12.4 Torch wheels and NVIDIA libraries already pinned in `uv.lock`.
+CUDA 13.0 Torch wheels and NVIDIA libraries already pinned in `uv.lock`.
+The single-host profile excludes optional RDMA and cluster transport plugins.
 The host must provide a compatible NVIDIA driver and Podman CDI device
 `nvidia.com/gpu=all`. On NixOS, the entrypoint preserves the driver directory
 provided by `NVIDIA_CTK_LIBCUDA_DIR`; the image contains CUDA user-space libraries,
@@ -81,8 +82,10 @@ ONNX Runtime, matching their versions in `uv.lock`. Sources are recorded in
 mixing the older Nixpkgs NumPy 1 binaries with the application's NumPy 2
 dependencies. GPU inference/training is not established by the CPU profile. The
 runtime has no Nix daemon and does not require a NixOS container host.
-Torchaudio includes its FFmpeg 6 plugin and matching libraries; its alternative
-FFmpeg 4/5 plugins are omitted. The application's FFmpeg CLI remains separate.
+Image acceptance exercises Torchaudio resampling directly. FFmpeg encodes
+synthetic video and OpenCV decodes the resulting frames.
+Both CPU wheel sets have version checks. The application lock currently
+targets Linux x86-64, so the ARM64 wheel pins alone do not enable an ARM image.
 
 ## Verify a received archive
 
@@ -186,9 +189,11 @@ Use `nix run .#image-check-cuda -- "$IMAGE_ID"` for a loaded CUDA image. Both
 checkers reject an image with a missing or mismatched runtime-profile label.
 
 An absent ID is an error, not a skipped-success test run. Tests create isolated
-credentials and data, and remove their containers and database. The CPU video
-probe uses 64x64 frames; Decord's observed 16x16 channel-padding limitation is not
-an annotation acceptance guarantee for tiny clips.
+credentials and data, and remove their containers and database. FFmpeg encodes
+a synthetic H.264 clip with libx264 at 128×96. The CUDA profile also encodes
+at 256×256 with NVENC. OpenCV must decode exactly five three-channel frames
+at the expected dimensions, with different first and last frames. Both probes
+use CPU decoding. GPU decoding and clinical annotation remain unverified.
 
 ## Replacing current wheel pins
 

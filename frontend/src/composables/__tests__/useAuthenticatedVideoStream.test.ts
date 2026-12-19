@@ -338,8 +338,11 @@ describe('useAuthenticatedVideoStream', () => {
     await flushPromises()
     expect(requireHostVm(wrapper).playbackMode).toBe('preparing')
     expect(hlsMock.instances).toHaveLength(0)
-    await vi.advanceTimersByTimeAsync(2000)
-    await flushPromises()
+    await vi.advanceTimersByTimeAsync(1999)
+    expect(axiosMock.get).toHaveBeenCalledTimes(1)
+    await vi.advanceTimersByTimeAsync(1)
+    expect(axiosMock.get).toHaveBeenCalledTimes(2)
+    await hlsInstance()
     expect(requireHostVm(wrapper).playbackMode).toBe('hls')
   })
 
@@ -620,7 +623,7 @@ describe('useAuthenticatedVideoStream', () => {
   it('serves the validated playlist to hls.js once instead of requesting it again', async () => {
     const playlistText = '#EXTM3U\n#EXT-X-ENDLIST\n'
     axiosMock.get.mockResolvedValue({
-      data: playlistText,
+      data: '\uFEFF \n' + playlistText,
       headers: { 'content-type': 'application/vnd.apple.mpegurl' }
     })
     mountHost()

@@ -187,14 +187,19 @@ async function checkPlayback() {
   if (!failed.value) emit('refresh')
 }
 
+async function resumeMetadata() {
+  const accepted = await store.resumeVideoMetadataImport(props.videoId, missing.value)
+  if (accepted) missing.value = []
+  failed.value = !accepted
+  message.value = accepted ? 'Metadatenimport angefordert.' : 'Metadatenimport nicht bestätigt.'
+}
+
 async function run(command: 'state' | 'playlist' | 'metadata' | 'preview' | 'reset') {
   if (command === 'playlist' ? !props.playback : !props.allowImport) return
   if (disabled.value || (command === 'reset' && !previewReady.value)) return
-  const reasons = missing.value
   busy.value = true
   emit('busy', true)
   previewReady.value = false
-  missing.value = []
   failed.value = false
   try {
     if (command === 'playlist') {
@@ -202,11 +207,10 @@ async function run(command: 'state' | 'playlist' | 'metadata' | 'preview' | 'res
       return
     }
     if (command === 'metadata') {
-      const accepted = await store.resumeVideoMetadataImport(props.videoId, reasons)
-      failed.value = !accepted
-      message.value = accepted ? 'Metadatenimport angefordert.' : 'Metadatenimport nicht bestätigt.'
+      await resumeMetadata()
       return
     }
+    missing.value = []
     await reconcile(command)
   } catch (error) {
     failed.value = true

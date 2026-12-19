@@ -23,6 +23,11 @@ from endoreg_db.utils.storage import ensure_local_file
 
 from lx_annotate.models import StorageArtifactPublication
 
+from .hub_export_payloads import (
+    inspect_report_for_export,
+    require_report_inspection_size,
+)
+from .hub_export_state import resolve_video_hub_export_state
 from .storage_ingest import (
     ProcessedStorageIngestRequest,
     ProcessedStorageIngestResult,
@@ -164,12 +169,11 @@ def _validated_source(
         video = VideoFile.objects.select_related("state", "center").get(
             pk=publication.video_file_id,
         )
-        state = video.state
+        readiness = resolve_video_hub_export_state(video)
         expected = _sha256(publication.processed_sha256)
         if (
-            not state.ready_for_export
-            or _sha256(state.processed_file_sha256) != expected
-            or _sha256(video.processed_video_hash) != expected
+            not readiness.transfer_eligible
+            or readiness.processed_video_hash != expected
             or str(video.processed_file.name or "") != publication.processed_file_name
             or str(video.center.center_key) != publication.source_center_key
         ):
@@ -201,6 +205,8 @@ def _validated_source(
     if _sha256(actual) != expected or _sha256(state.processed_file_sha256) != expected:
         raise ValueError("processed report integrity proof changed before publication")
     with ensure_local_file(report.processed_file, suffix=".pdf") as source:
+        require_report_inspection_size(source.stat().st_size)
+        inspect_report_for_export(source.read_bytes(), expected)
         yield (
             Path(source),
             StorageTransferArtifactKind.PROCESSED_REPORT,
@@ -247,6 +253,7 @@ def publish_storage_artifact(publication_id: UUID) -> ProcessedStorageIngestResu
             result = ingest_processed_storage_artifact(
                 request=ProcessedStorageIngestRequest(
                     artifact_key=artifact_key,
+                    approved_sha256=_sha256(publication.processed_sha256),
                     artifact_kind=artifact_kind,
                     source_path=source_path,
                     residency_key=_residency_key(),

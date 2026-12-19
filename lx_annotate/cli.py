@@ -61,8 +61,12 @@ def web(argv: Sequence[str] | None = None) -> int:
         *args,
         ASGI_APPLICATION,
     ]
-    CommandLineInterface().run(daphne_args)
-    return 0
+    # EndoReg admits startup reconciliation from the server command at argv[1].
+    return _run_with_argv(
+        "lx-annotate-web",
+        ["daphne", *args],
+        lambda: CommandLineInterface().run(daphne_args),
+    )
 
 
 def manage(argv: Sequence[str] | None = None) -> int:

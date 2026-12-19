@@ -15,10 +15,10 @@ def metrics(data, labels):
             column.metric(label, data[field])
 
 
-def table(rows, labels, *, column_config=None):
+def table(rows, labels: dict[str, str], *, column_config=None):
     if rows:
         st.dataframe(
-            pd.DataFrame(rows)[list(labels)].rename(columns=labels),
+            pd.DataFrame(rows).loc[:, list(labels)].rename(columns=labels),
             column_config=column_config,
             placeholder="Nicht bestimmbar",
             hide_index=True,

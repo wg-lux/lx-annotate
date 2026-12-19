@@ -3,6 +3,17 @@
 title: LX-Annotate detailed changelog
 language: en
 unreleased_operator_notices:
+- date: '2026-12-18'
+  title: LX-Annotate 1.9.6 security and recovery update
+  changes:
+  - Require production authentication, verified OIDC certificates and HTTPS endpoints.
+  - Reject malformed mTLS flags and restore periodic recovery of stale HLS and media jobs.
+  - Require EndoReg DB 2.0.1 for scoped media access and maintenance authorization.
+  - Require LX-Anonymizer 1.1.7 for PDF stream cleanup and LX-Dtypes 0.9.4 for typed contracts.
+  - Check dependency compatibility and decode real H.264 frames with OpenCV during installation checks.
+  operator_actions:
+  - Verify the identity provider trust chain before restart. Production refuses disabled authentication or certificate verification.
+  - Review cross-center grants and recheck previously generated PDFs before sharing them.
 - date: '2026-11-02'
   title: LXENC v2 reader rollout and interrupted media migration
   status: Unreleased dependency changes; not proof of packaging, deployment or production approval.

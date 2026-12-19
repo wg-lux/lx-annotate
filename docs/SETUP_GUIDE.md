@@ -1,7 +1,7 @@
 # Local development setup
 
-Use a dedicated checkout and synthetic data. Development allows
-unauthenticated access by default. If you need a checkout, run
+Use a dedicated checkout and synthetic data. This guide runs development
+without a login. If you need a checkout, run
 
 ```sh
 git clone --recursive https://github.com/wg-lux/lx-annotate.git
@@ -9,6 +9,30 @@ cd lx-annotate
 ```
 
 Run the remaining commands from the repository root.
+
+## Quick start
+
+With Nix and devenv installed, run this from the repository root:
+
+```sh
+devenv tasks run dev:start
+```
+
+It installs dependencies, builds the frontend, and creates private credentials
+and a local PostgreSQL database under `.devenv/state`. It then applies
+migrations, loads the catalogue and starts Redis and Django. The first run
+takes several minutes. Later runs reuse your credentials and data.
+
+Open <http://127.0.0.1:8000/>. The server has no login, so it listens only on
+your machine. Stop everything with Ctrl+C.
+
+To prepare the environment without starting it, run
+`devenv tasks run dev:setup`. Then `devenv up` starts the same services with
+login required, which needs [Keycloak settings](guides/settings.md#use-development-settings).
+
+The task never replaces existing credentials or databases. It stops with an
+explanation if the configured database is not local or a password is missing.
+The remaining sections describe the same steps by hand.
 
 ## Enter the development shell
 
@@ -20,7 +44,12 @@ documentation dependencies when syncing.
 ```sh
 uv sync --locked --extra dev --extra docs
 export DJANGO_SETTINGS_MODULE=lx_annotate.settings.settings_dev
+export ENFORCE_AUTH=0
 ```
+
+The development shell enables login by default. `ENFORCE_AUTH=0` opens the API
+for local work. See [development settings](guides/settings.md#use-development-settings)
+to test with Keycloak instead.
 
 ## Configure local credentials and PostgreSQL
 

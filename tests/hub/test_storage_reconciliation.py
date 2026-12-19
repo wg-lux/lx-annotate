@@ -1,14 +1,19 @@
 from __future__ import annotations
 
+from pathlib import Path
 from uuid import uuid4
 
 import pytest
+from django.test import override_settings
 from django.utils import timezone
 from endoreg_db.models import (
     NetworkNode,
     StorageArtifactKind,
     StorageArtifactPlacement,
     StorageNodeState,
+    StorageReconciliationObservation,
+    StorageReconciliationOutcome,
+    StorageReconciliationRun,
 )
 
 from lx_annotate.hub.storage_reconciliation import (
@@ -17,8 +22,12 @@ from lx_annotate.hub.storage_reconciliation import (
 )
 from lx_annotate.hub.storage_transfer_client import (
     StorageInventoryItem,
+    StorageInventoryPage,
     StorageTransferArtifactKind,
+    StorageTransferClient,
 )
+from lx_annotate.tasks import reconcile_storage_inventories_task
+from tests.hub.test_storage_telemetry import _contract_file
 
 
 def test_inventory_run_key_separates_fresh_runs_and_replays() -> None:
@@ -54,11 +63,11 @@ def test_inventory_run_key_separates_fresh_runs_and_replays() -> None:
     assert later != first
 
 
-@pytest.mark.django_db
-def test_empty_inventory_emits_database_only_observation() -> None:
+@pytest.fixture
+def placement(db) -> StorageArtifactPlacement:
     network_node = NetworkNode.objects.create(
-        node_key="gs-01",
-        display_name="gs-01",
+        node_key="storage-telemetry-01",
+        display_name="Storage telemetry 01",
         role=NetworkNode.Role.STORAGE_NODE,
     )
     storage_node = StorageNodeState.objects.create(
@@ -73,7 +82,7 @@ def test_empty_inventory_emits_database_only_observation() -> None:
         committed_bytes=1_000,
         observed_at=timezone.now(),
     )
-    placement = StorageArtifactPlacement.objects.create(
+    return StorageArtifactPlacement.objects.create(
         storage_node=storage_node,
         artifact_key="anonymized-video:17",
         artifact_kind=StorageArtifactKind.ANONYMIZED_VIDEO,
@@ -85,11 +94,17 @@ def test_empty_inventory_emits_database_only_observation() -> None:
         policy_version="placement-v1",
         committed_at=timezone.now(),
     )
+
+
+@pytest.mark.django_db
+def test_empty_inventory_emits_database_only_observation(
+    placement: StorageArtifactPlacement,
+) -> None:
     observed_at = timezone.now()
 
     observations = _observations_for_inventory(
-        storage_node_id=storage_node.pk,
-        node_key=network_node.node_key,
+        storage_node_id=placement.storage_node_id,
+        node_key=placement.storage_node.node.node_key,
         items=(),
         observed_at=observed_at,
     )
@@ -101,6 +116,54 @@ def test_empty_inventory_emits_database_only_observation() -> None:
     assert observation.remote_present is False
     assert observation.remote_copy_count == 0
     assert observation.remote_sha256 == ""
+
+
+@pytest.mark.django_db(transaction=True)
+@override_settings(ENDOREG_ENABLE_STORAGE_BALANCING=True)
+def test_replayed_reconciliation_persists_one_discrepancy(
+    placement: StorageArtifactPlacement, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    for key, value in {
+        "NODES_FILE": str(_contract_file(tmp_path)),
+        "SCHEMA_VERSION": "1",
+        "DEPLOYMENT_ROLE": "central_hub",
+        "POLICY_VERSION": "placement-v1",
+        "TELEMETRY_MAX_AGE_SECONDS": "120",
+        "SAFETY_MARGIN_BYTES": "1000",
+        "RESERVATION_TTL_SECONDS": "600",
+        "CAPACITY_PRESSURE_BASIS_POINTS": "9000",
+        "CAPACITY_TARGET_BASIS_POINTS": "7000",
+        "MINIMUM_FILESYSTEM_HEADROOM_BYTES": "1000",
+        "MAX_WORK_ITEMS": "2",
+    }.items():
+        monkeypatch.setenv(f"HUB_STORAGE_{key}", value)
+
+    def empty_inventory(
+        client: StorageTransferClient, **kwargs: object
+    ) -> StorageInventoryPage:
+        return StorageInventoryPage(
+            contract_version="lx-hub-storage-v1",
+            node_id=client.peer.node_key,
+            items=[],
+            next_cursor=None,
+        )
+
+    monkeypatch.setattr(StorageTransferClient, "inventory", empty_inventory)
+    receipt_id = str(uuid4())
+    task = reconcile_storage_inventories_task.run
+    result = task(receipt_id)
+    assert result["observations"] == 1
+    run = StorageReconciliationRun.objects.get()
+    assert run.discrepancy_count == 1
+    observation = StorageReconciliationObservation.objects.get()
+    assert observation.run == run and observation.placement == placement
+    outcome = StorageReconciliationOutcome.objects.get()
+    assert outcome.observation == observation
+
+    assert task(receipt_id) == result
+    assert StorageReconciliationRun.objects.get() == run
+    assert StorageReconciliationObservation.objects.get() == observation
+    assert StorageReconciliationOutcome.objects.get() == outcome
 
 
 def test_request_key_rejects_no_identity_collisions_for_distinct_nodes() -> None:

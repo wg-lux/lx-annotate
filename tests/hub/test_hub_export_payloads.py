@@ -68,6 +68,14 @@ class HubExportPayloadTests(TestCase):
         validated = validate_transfer_payload(payload)
         return validated
 
+    def test_unknown_name_does_not_authorize_hub_linkage(self):
+        meta = create_hub_sensitive_meta(center=self.center, first_name="unknown")
+        meta.refresh_from_db()
+        self.assertIsNone(meta.pseudo_patient_id)
+        self.assertIsNone(meta.pseudo_examination_id)
+        with self.assertRaises(ValueError):
+            build_hub_identity_payload(meta, hub_node_key=self.hub_node.node_key)
+
     def test_identity_retries_preserve_persisted_uuids(self):
         meta = create_hub_sensitive_meta(center=self.center)
         first = build_hub_identity_payload(meta, hub_node_key=self.hub_node.node_key)

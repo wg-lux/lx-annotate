@@ -31,18 +31,28 @@ describe('reportingKnowledgeBaseContext', () => {
     null,
     [],
     {},
+    { knowledgeBaseModule: '', knowledgeBaseVersion: '' },
+    { knowledge_base_module: null, knowledge_base_version: null }
+  ])('recognizes an unbound examination %p', (payload) => {
+    expect(readReportingKnowledgeBaseIdentity(payload)).toBeNull()
+  })
+
+  it.each([
     { knowledgeBaseModule: 'clinical_reporting' },
-    { knowledgeBaseVersion: '2.0.0' },
-    { knowledgeBaseModule: ' ', knowledgeBaseVersion: '2.0.0' }
-  ])('rejects incomplete persisted identity %p', (payload) => {
-    // Arrange
-    const persisted: unknown = payload
-
-    // Act
-    const identity = readReportingKnowledgeBaseIdentity(persisted)
-
-    // Assert
-    expect(identity).toBeNull()
+    { knowledge_base_version: '2.0.0' },
+    { knowledgeBaseModule: ' ', knowledgeBaseVersion: '2.0.0' },
+    { knowledge_base_module: 'clinical@reporting', knowledge_base_version: '2' },
+    { knowledgeBaseModule: 'clinical_reporting', knowledgeBaseVersion: '2@3' },
+    { knowledgeBaseModule: 'clinical_reporting', knowledgeBaseVersion: 2 },
+    { knowledgeBaseModule: 'a', knowledge_base_module: 'b', knowledgeBaseVersion: '2' }
+  ])('blocks active bundle substitution for an invalid pin %p', (payload) => {
+    expect(() =>
+      resolveReportingKnowledgeBaseContext({
+        patientExaminationId: 314,
+        pinnedIdentity: readReportingKnowledgeBaseIdentity(payload),
+        activeBundle: { moduleName: 'clinical_reporting', version: '2.0.0' }
+      })
+    ).toThrow(/Terminologiebindung/)
   })
 
   it('prefers the matching active bundle while retaining examination scope', () => {

@@ -4,7 +4,7 @@ orphan: true
 
 # LX-Annotate dependency inventory
 
-Version 1.9.4. [Python requirements](../pyproject.toml) use the GPU extra of lx-anonymizer and binary and pool extras of psycopg. Versions and wheel availability come from [uv.lock](../uv.lock) for CPython 3.12 on Linux x86-64. A locked wheel does not establish installation success or other platform support. License labels come from matching installed distribution metadata and the [frontend lock](../frontend/package-lock.json). Open refers to declared software licenses. Weight rights require separate evidence.
+Version 1.9.6 candidate. [Python requirements](../pyproject.toml) use the GPU and training extras of endoreg-db, the GPU extra of lx-anonymizer and binary and pool extras of psycopg. Versions and wheel availability come from [uv.lock](../uv.lock) for CPython 3.12 on Linux x86-64. A locked wheel does not establish installation success or other platform support. License labels come from matching installed distribution metadata and the [frontend lock](../frontend/package-lock.json). Open refers to declared software licenses. Weight rights require separate evidence.
 
 ## Python
 
@@ -15,7 +15,6 @@ Version 1.9.4. [Python requirements](../pyproject.toml) use the GPU extra of lx-
 | Runtime | celery | 5.6.3 | Yes, BSD-3-Clause | Yes |
 | Runtime | cryptography | 48.0.1 | Yes, Apache-2.0 OR BSD-3-Clause | Yes |
 | Runtime | daphne | 4.2.2 | Yes, BSD | Yes |
-| Runtime | decord | 0.6.0 | Yes, Apache (version unspecified) | Yes |
 | Runtime | django-cors-headers | 4.9.0 | Yes, MIT | Yes |
 | Runtime | django-environ | 0.13.0 | Yes, MIT | Yes |
 | Runtime | django-extensions | 4.1 | Yes, MIT | Yes |
@@ -26,13 +25,14 @@ Version 1.9.4. [Python requirements](../pyproject.toml) use the GPU extra of lx-
 | Runtime | django | 6.0.11 | Yes, BSD-3-Clause | Yes |
 | Runtime | djangorestframework | 3.18.3 | Yes, BSD-3-Clause | Yes |
 | Runtime | drf-spectacular | 0.29.0 | Yes, BSD-3-Clause | Yes |
-| Runtime | endoreg-db | 2.0.0 | Yes, GPLv3 | Yes |
+| Runtime | endoreg-db | 2.0.1 | Yes, GPLv3 | Yes |
 | Runtime | gunicorn | 26.0.0 | Yes, MIT | Yes |
-| Runtime | lx-anonymizer | 1.1.6 | Yes, MIT License | Yes |
-| Runtime | lx-dtypes | 0.9.3 | Yes, MIT License | Yes |
+| Runtime | lx-anonymizer | 1.1.7 | Yes, MIT License | Yes |
+| Runtime | lx-dtypes | 0.9.4 | Yes, MIT License | Yes |
 | Runtime | mozilla-django-oidc | 5.0.2 | Yes, MPL-2.0 | Yes |
 | Runtime | numba | 0.65.1 | Yes, BSD | Yes |
 | Runtime | numpy | 2.4.6 | Yes, BSD-3-Clause AND 0BSD AND MIT AND Zlib AND CC0-1.0 | Yes |
+| Runtime | onnxruntime-gpu | 1.32.0 | Yes, MIT | Yes |
 | Runtime | pillow | 13.0.0 | Yes, MIT-CMU | Yes |
 | Runtime | psycopg | 3.3.4 | Yes, LGPL-3.0-only | Yes |
 | Runtime | pydantic-settings | 2.14.1 | Yes, MIT | Yes |
@@ -152,7 +152,7 @@ Largest selected wheel downloads in the uv environment. These compressed sizes e
 | torch | 2.11.0 | Yes, BSD-3-Clause | 506.1 |
 | nvidia-cublas | 13.1.0.3 | No, NVIDIA proprietary | 403.5 |
 | nvidia-cudnn-cu13 | 9.19.0.56 | No, NVIDIA proprietary | 349.1 |
-| onnxruntime-gpu | 1.26.0 | Yes, MIT | 264.1 |
+| onnxruntime-gpu | 1.32.0 | Yes, MIT | 239.8 |
 | nvidia-cufft | 12.0.0.61 | No, NVIDIA proprietary | 204.2 |
 | nvidia-cusolver | 12.0.4.66 | No, NVIDIA proprietary | 191.6 |
 
@@ -160,7 +160,7 @@ Vite emits the asset manifest. Removing django-webpack-loader and the unused pyl
 
 The frontend declares both npm-run-all and npm-run-all2 for overlapping commands, plus rollup-plugin-webpack-stats without a Vite registration. Changing this graph requires validating the [Nix npm hash](../frontend/default.nix) and build.
 
-The [container checks](../container/tests/test_image.py) require torchaudio and numba independently of EndoReg. Direct requirements preserve their existing locked versions. The torchaudio requirement is exact because 2.11.1 fails to load with torch 2.11.0. The [Nix CPU pins](../nix/cpu-wheels.nix) select torchaudio 2.5.1 while uv locks 2.11.0. The installed 2.11.0 distribution lacks the torio.utils.ffmpeg_utils module exercised by the image check. Validate the CPU and CUDA images separately before treating those environments as equivalent. ONNX Runtime GPU comes through lx-anonymizer’s GPU extra.
+The [container checks](../container/tests/test_image.py) require torchaudio and numba independently of EndoReg. Torch and torchaudio must match at 2.11.0 with torchvision 0.26.0. The GPU profile requires the CUDA 13 build of ONNX Runtime. The [Nix CPU profile](../nix/cpu-wheels.nix) substitutes CPU wheels. Verify real media decoding on each image because torchaudio 2.11.0 no longer provides `torio.utils.ffmpeg_utils`.
 
 ## Model weights
 

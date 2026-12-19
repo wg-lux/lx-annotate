@@ -44,6 +44,13 @@ def save(root: Path, data: dict, directory: str = ".") -> None:
     write(root / directory / "structure.yml", yaml.safe_dump(data))
 
 
+@pytest.fixture(autouse=True)
+def isolated_git(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Keep a surrounding git command, such as a commit hook, out of temp repositories."""
+    for name in ("GIT_DIR", "GIT_INDEX_FILE", "GIT_WORK_TREE", "GIT_PREFIX"):
+        monkeypatch.delenv(name, raising=False)
+
+
 @pytest.fixture
 def source_tree(tmp_path: Path) -> Path:
     subprocess.run(["git", "init", "-q", str(tmp_path)], check=True)
@@ -64,6 +71,24 @@ def source_tree(tmp_path: Path) -> Path:
 
 def test_repository_graph() -> None:
     assert validate(ROOT) == []
+
+
+def test_discovered_manifest_cannot_resolve_outside_repository(
+    source_tree: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    root_manifest = source_tree / "structure.yml"
+    resolve = Path.resolve
+
+    def resolve_manifest(path: Path) -> Path:
+        return (
+            source_tree.parent / path.name if path == root_manifest else resolve(path)
+        )
+
+    monkeypatch.setattr(Path, "resolve", resolve_manifest)
+    assert any(
+        error.startswith("structure.yml: manifest: path escapes repository")
+        for error in validate(source_tree)
+    )
 
 
 def test_valid_graph_preserves_custom_metadata(source_tree: Path) -> None:

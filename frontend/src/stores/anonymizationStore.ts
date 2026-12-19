@@ -89,6 +89,7 @@ export type AiPredictionStatus = WorkflowToken<'aiPredictionStatus'>
 
 export interface FileItem {
   id: number
+  previouslyRejected?: boolean
   filename: string
   mediaType: 'pdf' | 'video' | 'unknown'
   anonymizationStatus: AnonymizationStatus
@@ -197,6 +198,7 @@ export interface AnonymizationState {
   overview: FileItem[]
   pollingHandles: Partial<Record<string, ReturnType<typeof setTimeout>>>
   isPolling: boolean
+  pendingVideoReimports: Set<number>
   reimportQueuedIds: number[]
 }
 
@@ -457,6 +459,7 @@ export const useAnonymizationStore = defineStore('anonymization', {
     overview: [],
     pollingHandles: {},
     isPolling: false,
+    pendingVideoReimports: new Set<number>(),
     reimportQueuedIds: []
   }),
 
@@ -862,17 +865,23 @@ export const useAnonymizationStore = defineStore('anonymization', {
     async requestVideoReimport(fileId: number) {
       const file = this.overview.find((row) => row.id === fileId && row.mediaType === 'video')
       if (!file || !canReimport(file) || isUploadJobActive(file)) return false
-      await axiosInstance.post(
-        r(endpoints.media.videoReimport(fileId)),
-        {
-          refresh_predictions: false
-        },
-        silentRequestConfig()
-      )
-      this.error = null
-      await this.fetchOverview()
-      this.startPolling(fileId, 'video')
-      return true
+      if (this.pendingVideoReimports.has(fileId)) return false
+      this.pendingVideoReimports.add(fileId)
+      try {
+        await axiosInstance.post(
+          r(endpoints.media.videoReimport(fileId)),
+          {
+            refresh_predictions: false
+          },
+          silentRequestConfig()
+        )
+        this.error = null
+        await this.fetchOverview()
+        this.startPolling(fileId, 'video')
+        return true
+      } finally {
+        this.pendingVideoReimports.delete(fileId)
+      }
     },
 
     async resumeVideoMetadataImport(fileId: number, missing: string[]): Promise<boolean> {

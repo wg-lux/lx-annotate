@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import os
+import secrets
 import subprocess
 from pathlib import Path
 
@@ -59,7 +60,7 @@ def test_packaged_one_shot_readiness_and_retry(tmp_path):
         "DJANGO_SALT",
     ):
         path = secret_dir / variable.lower()
-        value = "isolated-watcher-acceptance-test-only-00000000000000"
+        value = secrets.token_hex(32)
         if variable == "DJANGO_DB_PASSWORD":
             # pytest-postgresql normally uses local trust; preserve a configured
             # fixture password if authentication was explicitly requested.
@@ -169,9 +170,8 @@ atexit.register(observe)
         timeout=90,
     )
     assert failed.returncode != 0
-    assert (
-        "FileExistsError" in failed.stdout + failed.stderr
-        or "NotADirectoryError" in failed.stdout + failed.stderr
+    assert failed.stderr.rstrip().endswith(
+        f"RuntimeError: Runtime root does not exist or is not a directory: {tmp_path / 'unprovisioned'}"
     )
     assert json.loads(metrics.read_text())["ocr"] is False
 

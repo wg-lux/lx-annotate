@@ -165,6 +165,14 @@ def _create_certificate_paths(tmp_path: Path) -> _CertificatePaths:
     return paths
 
 
+def _server_context(paths: _CertificatePaths) -> ssl.SSLContext:
+    context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+    context.load_cert_chain(paths.server_certificate, paths.server_key)
+    context.load_verify_locations(cafile=paths.ca)
+    context.verify_mode = ssl.CERT_REQUIRED
+    return context
+
+
 def _tls_contexts(
     paths: _CertificatePaths,
     transport: HubTransportConfig,
@@ -175,17 +183,12 @@ def _tls_contexts(
         )
     client_certificate, client_key = transport.cert
 
-    server_context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
-    server_context.load_cert_chain(paths.server_certificate, paths.server_key)
-    server_context.load_verify_locations(cafile=paths.ca)
-    server_context.verify_mode = ssl.CERT_REQUIRED
-
     client_context = ssl.create_default_context(
         ssl.Purpose.SERVER_AUTH,
         cafile=transport.verify,
     )
     client_context.load_cert_chain(client_certificate, client_key)
-    return client_context, server_context
+    return client_context, _server_context(paths)
 
 
 def _transfer_tls_records(source: ssl.MemoryBIO, target: ssl.MemoryBIO) -> None:

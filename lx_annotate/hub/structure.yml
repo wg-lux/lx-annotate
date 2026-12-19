@@ -18,6 +18,9 @@ entrypoints:
   - name: "contracts"
     file: "hub_export_contracts.py"
     purpose: "Typed export requests and resource kinds"
+  - name: "storage recovery"
+    file: "storage_recovery.py"
+    purpose: "Scan ordered work through refusals and bound redispatches and refusal diagnostics independently."
   - name: "worker"
     file: "hub_export_worker.py"
     purpose: "Execute export jobs; persist preparation lease/probe failures through native failure transitions."
@@ -41,7 +44,7 @@ contracts:
     doc: "../../docs/guides/hub-storage-load-balancing.md"
 tests:
   directory: "../../tests/hub"
-  command: "python -m pytest tests/hub/test_hub_export_payloads.py tests/hub/test_hub_export_worker.py tests/hub/test_hub_export_reconciliation.py tests/hub/test_hub_export_cleanup.py tests/hub/test_hub_export_api.py tests/hub/test_hub_export_concurrency.py -q"
+  command: "python -m pytest tests/hub/test_storage_recovery.py tests/hub/test_hub_export_payloads.py tests/hub/test_hub_export_worker.py tests/hub/test_hub_export_reconciliation.py tests/hub/test_hub_export_cleanup.py tests/hub/test_hub_export_api.py tests/hub/test_hub_export_concurrency.py -q"
 
 files:
   - hub_export_status.py

@@ -1,3 +1,4 @@
+import { examinationInterventions } from '@/views/reporting/reportingInterventionContract'
 import { getCoreConceptLocalizedName } from '@/types/coreConcepts'
 import axiosInstance, { dtypesApi } from '@/api/axiosInstance'
 import {
@@ -1296,10 +1297,11 @@ function serializeRuntimeClassificationChoices(
   })
 }
 
+const patientExaminationKey = 'frontend_runtime_exam'
+
 function serializeRuntimePatientFindings(
   patientFindings: ReportTemplateRuntimePatientFindingInput[]
 ) {
-  const patientExaminationKey = 'frontend_runtime_exam'
   return patientFindings.map((patientFinding, findingIndex) => {
     const findingKey =
       patientFinding.localId || `${patientExaminationKey}_finding_${String(findingIndex + 1)}`
@@ -1338,7 +1340,9 @@ function serializeRuntimePatientFindings(
 }
 
 function serializeRuntimePayload(payload: ReportTemplateRuntimePayload) {
+  const { names } = examinationInterventions(payload)
   return {
+    uuid: patientExaminationKey,
     patient: payload.patient,
     examiners: payload.examiners,
     ...(payload.date ? { date: payload.date } : {}),
@@ -1347,15 +1351,15 @@ function serializeRuntimePayload(payload: ReportTemplateRuntimePayload) {
     ...(payload.knowledgeBaseVersion
       ? { knowledge_base_version: payload.knowledgeBaseVersion }
       : {}),
-    ...(payload.patientInterventions ? { patient_interventions: payload.patientInterventions } : {}),
+    ...(names ? { patient_interventions: names } : {}),
     patient_findings: serializeRuntimePatientFindings(payload.patientFindings),
     ...(payload.patientIndications
       ? {
           patient_indications: payload.patientIndications.map((indication, index) => {
-            const key = `frontend_runtime_exam_indication_${String(index + 1)}`
+            const key = `${patientExaminationKey}_indication_${String(index + 1)}`
             return {
               indication: indication.indication,
-              patient_examination: 'frontend_runtime_exam',
+              patient_examination: patientExaminationKey,
               uuid: key,
               patient_indication_classifications: indication.classifications.map(
                 (classification, choiceIndex) => ({

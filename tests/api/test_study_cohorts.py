@@ -457,6 +457,27 @@ def test_independent_study_crud_and_statistics_on_shared_dataset(
     assert examination_count(first_url) == 1
 
 
+def test_cohort_validation_does_not_echo_submitted_values(setup_cohorts):
+    client, _, _, datasets = setup_cohorts
+    invalid = "sensitive-input"
+    payload = definition([invalid])
+    saved = client.post(BASE, definition(), format="json")
+    detail_url = f"{BASE}{saved.data['id']}/"
+    link_url = (
+        f"/endoreg-api/settings/application/ai_datasets/{datasets[0].pk}/study_cohorts/"
+    )
+    for method, url, data in (
+        (client.post, BASE, payload),
+        (client.post, f"{BASE}preview/", payload),
+        (client.post, link_url, {"cohort_id": invalid, "linked": True}),
+        (client.delete, detail_url, {"collection_entry_count": invalid}),
+    ):
+        response = method(url, data, format="json")
+        assert response.status_code == 400
+        assert invalid.encode() not in response.content
+    assert StudyCohort.objects.get().pk == saved.data["id"]
+
+
 def test_cohort_definition_validated_at_model_and_api_boundaries(setup_cohorts):
     client, user, _, _ = setup_cohorts
     assert (
@@ -911,8 +932,10 @@ def test_unavailable_terminology_fails_before_save_or_preview(setup_cohorts):
             {"module": "missing-study-package", "version": "9.0.0"}
         ]
     }
-    assert client.post(BASE, data, format="json").status_code == 400
-    assert client.post(f"{BASE}preview/", data, format="json").status_code == 400
+    for url in (BASE, f"{BASE}preview/"):
+        response = client.post(url, data, format="json")
+        assert response.status_code == 400
+        assert b"missing-study-package" not in response.content
     assert not StudyCohort.objects.exists()
 
 

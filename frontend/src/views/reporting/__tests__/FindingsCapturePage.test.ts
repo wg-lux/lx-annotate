@@ -392,6 +392,7 @@ function mountPage(attachTo?: HTMLElement, review?: ReturnType<typeof vi.fn>) {
     global: {
       provide: {
         ...(review ? { [classificationReviewKey as symbol]: {
+          sourceLabel: () => 'KI-Entwurf',
           suggestions: (id: string, _finding: string, name: string) =>
             id === 'finding_1' && name === 'size_mm' ? ['size_mm', 'unknown'] : [],
           busy: ref(false),
@@ -467,7 +468,89 @@ describe('FindingsCapturePage runtime draft flow', () => {
     expect(payload).toMatchObject({ patientInterventions: ['biopsy'], patientFindings: [] })
     await wrapper.get('[data-concept-kind="intervention"] button').trigger('click')
     expect(payload.patientFindings[0]?.finding).toBe('esophagus_polyp')
+    expect(hoisted.flowRef.current.setFindingIntervention).toHaveBeenCalledWith(
+      'finding_1', 'biopsy', true
+    )
     wrapper.unmount()
+  })
+
+  it('offers catalog consequences only on the linked polyp and waits for confirmation', async () => {
+    hoisted.templateControls.annotationOnly = true
+    const flow = hoisted.flowRef.current
+    flow.selectedTemplateName = null
+    const selectors = hoisted.findingSelectorsRef.current
+    const base = selectors.catalogFindings.value[0]
+    const wound = 'colon_post_intervention_wound'
+    const names = ['colon_polyp', wound, 'post_resection_wound']
+    selectors.catalogFindings = computed(() => names.map((name, id) => ({
+      ...base, id: id + 1, name, displayName: name, classifications: []
+    })))
+    hoisted.catalog.mockImplementation((path: string) => Promise.resolve({
+      data: path.endsWith('/interventions/') ? [{
+        name: 'resection',
+        findings: ['colon_polyp'],
+        causedFindings: ['post_resection_wound', 'outside_catalog']
+      }] : []
+    }))
+    const payload = flow.currentRuntimeDraft.payload
+    payload.patientFindings = ['one', 'two'].map(localId => ({
+      localId, finding: 'colon_polyp', classificationChoices: []
+    }))
+    const wrapper = mountPage()
+    await flushPromises()
+    expect(wrapper.find('fieldset button').exists()).toBe(false)
+    payload.patientFindings[0].interventions = [{ intervention: 'resection' }]
+    await flushPromises()
+    const checkbox = wrapper.get<HTMLInputElement>('input[value="resection"]')
+    expect(checkbox.element.checked).toBe(true)
+    expect(checkbox.element.disabled).toBe(true)
+    expect(payload.patientFindings).toHaveLength(2)
+    const buttons = wrapper.findAll('fieldset button')
+    expect(buttons.map(button => button.text())).toEqual(['+ post_resection_wound', '+ ' + wound])
+    await buttons[1].trigger('click')
+    expect(payload.patientFindings[2]).toMatchObject({ finding: wound })
+    expect(flow.setFindingIntervention).not.toHaveBeenCalled()
+    payload.patientFindings[0].interventions = []
+    await flushPromises()
+    expect(wrapper.find('fieldset button').exists()).toBe(false)
+    expect(checkbox.element.checked).toBe(false)
+    wrapper.unmount()
+  })
+
+  it('moves across pages with Enter and returns to a draft-scoped bookmark without editing', async () => {
+    const flow = hoisted.flowRef.current
+    const payload = flow.currentRuntimeDraft.payload
+    payload.patientFindings = Array.from({ length: 10 }, (_, i) => ({
+      localId: String(i), finding: 'saved_' + String(i), classificationChoices: []
+    }))
+    const before = JSON.stringify(payload)
+    const wrapper = mountPage(document.body)
+    try {
+      await flushPromises()
+      const cards = wrapper.findAll('[aria-keyshortcuts="Enter B"]')
+      const last = cards[7]
+      const anchor = last.attributes('id')
+      await last.trigger('keydown', { key: 'b' })
+      expect(last.get('[aria-pressed]').attributes('aria-pressed')).toBe('true')
+      await last.get('button').trigger('keydown', { key: 'Enter' })
+      await last.trigger('keydown', { key: 'Enter', isComposing: true })
+      expect(wrapper.get('nav[aria-label="Befunderfassung"]').text()).toContain('Seite 1')
+      await last.trigger('keydown', { key: 'Enter' })
+      await flushPromises()
+      expect(wrapper.get('nav[aria-label="Befunderfassung"]').text()).toContain('Seite 2')
+      expect(document.activeElement).toBe(wrapper.get('[aria-keyshortcuts="Enter B"]').element)
+      expect(document.activeElement?.getAttribute('data-finding-key')).toBe('saved_7')
+      await wrapper.get('[data-testid="finding-bookmark"]').trigger('click')
+      await flushPromises()
+      expect(document.activeElement?.id).toBe(anchor)
+      expect(document.activeElement?.getAttribute('data-finding-key')).toBe('saved_6')
+      expect(JSON.stringify(payload)).toBe(before)
+      flow.patientExaminationId = 987
+      await flushPromises()
+      expect(wrapper.find('[data-testid="finding-bookmark"]').exists()).toBe(false)
+    } finally {
+      wrapper.unmount()
+    }
   })
 
   it('reveals off-page evidence and section links without changing the draft', async () => {
@@ -669,6 +752,7 @@ describe('FindingsCapturePage runtime draft flow', () => {
     await flushPromises()
 
     expect(wrapper.text()).toContain('Befunderfassung ohne Berichtsvorlage')
+    expect(hoisted.findingSelectorsRef.current.ensureCatalogLoaded).toHaveBeenCalledWith(7, undefined)
     expect(wrapper.text()).toContain('Oesophagus Polyp')
     expect(wrapper.find('[data-testid="validation-panel-stub"]').exists()).toBe(false)
     expect(hoisted.validateRuntime).not.toHaveBeenCalled()
@@ -891,6 +975,7 @@ describe('FindingsCapturePage runtime draft flow', () => {
     await flushPromises()
     const chips = wrapper.findAll('[data-testid="classification-suggestion"]')
     expect(chips).toHaveLength(1)
+    expect(chips[0].text()).toContain('KI-Entwurf')
     await chips[0].trigger('click')
     expect(flow.updateClassificationValue).not.toHaveBeenCalled()
     expect(review).toHaveBeenCalledWith('finding_1', 'esophagus_polyp', 'size_mm', 'size_mm', expect.any(Function))
@@ -1023,6 +1108,19 @@ describe('FindingsCapturePage runtime draft flow', () => {
       patientExaminationId: 42
     })
     expect(wrapper.text()).toContain('Oesophagus Polyp')
+  })
+
+  it('reloads the findings catalogue when switching cases on the same page', async () => {
+    const wrapper = mountPage()
+    await flushPromises()
+    hoisted.flowRef.current.patientExaminationId = 43
+    await flushPromises()
+    expect(hoisted.findingSelectorsRef.current.ensureCatalogLoaded).toHaveBeenLastCalledWith(7, {
+      moduleName: 'report_template_examples',
+      moduleVersion: '1.0.0',
+      patientExaminationId: 43
+    })
+    wrapper.unmount()
   })
 
   it('loads colonoscopy findings and templates when only the canonical name is persisted', async () => {

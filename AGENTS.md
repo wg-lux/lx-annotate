@@ -105,6 +105,36 @@ system design.
   logs. Do not attempt unsafe auto-recovery that compromises cryptographic
   integrity.
   
+### Security and privacy tripwires
+
+Stop the affected operation if a required check fails or its evidence is
+missing. Preserve non-sensitive diagnostics and report the gap. See the
+[threat model and regression checks](docs/lx-annotate-threat-model.md).
+
+- **Identity continuity.** If prior enrollment is evident and salt copies are
+  missing or inconsistent, block identity writes until authorized recovery
+  establishes the center and epoch. Never silently generate a replacement.
+  Preserve versioned HMAC domains and verify historical linkage before migration.
+- **Patient matching.** Require approved purpose, peer identity, key epoch,
+  expiry, replay protection and query limits. Never merge patients solely on
+  a pseudonym or cryptographic match. Preserve clinician adjudication.
+- **Media access.** Check role, center, object and artifact type on every
+  access path, including HLS playlists, keys, segments and range requests.
+  Require explicit cross-center authorization and evidence of anonymization
+  review. A processed flag or successful decryption is insufficient.
+- **AI and tools.** Validate token issuer, resource audience, expiry and scopes
+  independently of client identity. Treat retrieved content and model output
+  as untrusted data. Never let them authorize tool calls, exports, writes or
+  clinical signoff. Keep actions within the user's explicit grant.
+- **Deletion and audit.** Trace derivatives, caches, partner copies and backup
+  restores before claiming erasure. Record outstanding copies and holds.
+  Reconcile sensitive actions with durable audit receipts. Report missing
+  events without exposing patient data, prompts, tokens or keys.
+- **Verification.** Use isolated synthetic data and credentials for security
+  tests. Exercise denial and outage paths. Distinguish source evidence from
+  deployed guarantees. Pseudonymization alone cannot establish anonymity,
+  and technical controls alone cannot establish legal compliance.
+
 ## Environment Variable Lifecycle
 
 Configuration and secret management across the environment operate across four distinct lifecycle layers:

@@ -9,31 +9,26 @@ const emit = defineEmits<{ close: [] }>()
 
 <template>
   <div
-    class="alert alert-secondary historical-report-read-only"
+    class="d-flex align-items-start gap-2 small bg-light border rounded px-2 py-1 mb-2"
     data-testid="historical-report-read-only"
   >
-    <div class="d-flex justify-content-between gap-3 align-items-start">
-      <div>
-        <strong>Historischer Bericht (nur lesbar)</strong>
-        <div class="small mt-1">
-          {{ identityLabel }}
-        </div>
-      </div>
-      <button
-        type="button"
-        class="btn btn-sm btn-outline-secondary"
-        data-testid="close-historical-report"
-        @click="emit('close')"
-      >
-        Schließen
-      </button>
-    </div>
-    <textarea
-      class="form-control mt-2"
-      rows="8"
-      readonly
-      :value="renderedText"
-      aria-label="Historischer Berichtstext"
-    ></textarea>
+    <details class="flex-grow-1 text-break">
+      <summary>Historischer Bericht (nur lesbar)</summary>
+      <div class="text-muted">{{ identityLabel }}</div>
+      <textarea
+        class="form-control form-control-sm mt-1"
+        rows="4"
+        readonly
+        :value="renderedText"
+        aria-label="Historischer Berichtstext"
+      />
+    </details>
+    <button
+      type="button"
+      class="btn-close"
+      aria-label="Historischen Bericht schließen"
+      data-testid="close-historical-report"
+      @click="emit('close')"
+    />
   </div>
 </template>

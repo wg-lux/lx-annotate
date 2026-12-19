@@ -525,3 +525,113 @@ def test_backfill_reset_is_explicit_scoped_and_audited(
         client.post(url, {"reset_to": "import"}, content_type="application/json")
     backfill_video.state.refresh_from_db()
     assert backfill_video.state.ready_for_export
+
+
+def test_rejection_survives_deletion_and_renamed_reimport(client, operator):
+    from endoreg_db.models.state.audit_ledger import AuditLedger
+
+    user, center = operator
+    digest = "f" * 64
+    overview = "/api/anonymization/items/overview/"
+    video = VideoFile.objects.create(
+        center=center,
+        raw_video_hash=digest,
+        original_file_name="original.mp4",
+        state=create_video_state(),
+    )
+    assert client.get(overview).json()[0]["previously_rejected"] is False
+    response = client.delete(f"/api/anonymization/rejections/video/{video.pk}/")
+    assert response.status_code == 200
+    assert not VideoFile.objects.filter(pk=video.pk).exists()
+    entry = AuditLedger.objects.get(object_type="AnonymizationReview", user=user)
+    assert entry.data["decision"] == "delete"
+    assert digest not in str(entry.data)
+    create_upload_job_state(
+        source_center=center,
+        content_hash=digest,
+        original_filename="renamed.mp4",
+        status="error",
+        error_code="processing_failed",
+        content_type="video/mp4",
+    )
+    row = client.get(overview).json()[0]
+    assert row["import_only"] and row["previously_rejected"]
+    replacement = VideoFile.objects.create(
+        center=center,
+        raw_video_hash=digest,
+        original_file_name="renamed.mp4",
+        state=create_video_state(),
+    )
+    distinct = VideoFile.objects.create(
+        center=center,
+        raw_video_hash="c" * 64,
+        original_file_name="original.mp4",
+        state=create_video_state(),
+    )
+    rows = client.get(overview).json()
+    assert {row["id"]: row["previously_rejected"] for row in rows} == {
+        replacement.pk: True,
+        distinct.pk: False,
+    }
+    assert entry.object_pk not in str(rows)
+    other = Center.objects.create(name="other", center_key="other")
+    PortalUserInfo.objects.get(user=user).centers.add(other)
+    other_job = create_upload_job_state(
+        source_center=other,
+        content_hash=digest,
+        content_type="video/mp4",
+        status="error",
+        error_code="processing_failed",
+    )
+    row = next(row for row in client.get(overview).json() if row.get("import_only"))
+    assert row["upload_job"]["id"] == str(other_job.pk)
+    assert row["previously_rejected"] is False
+
+
+def test_rejected_correction_preserves_pdf_and_limits_warning_scope(client, operator):
+    from endoreg_db.models import RawPdfFile
+
+    from tests.media_state_helpers import create_report_state
+
+    user, center = operator
+    other = Center.objects.create(name="other", center_key="other")
+    digest = "e" * 64
+    pdf = RawPdfFile.objects.create(
+        center=center, pdf_hash=digest, state=create_report_state()
+    )
+    video = VideoFile.objects.create(
+        center=center, raw_video_hash=digest, state=create_video_state()
+    )
+    hidden = VideoFile.objects.create(center=other, raw_video_hash="hidden")
+    assert (
+        client.delete(f"/api/anonymization/rejections/video/{hidden.pk}/").status_code
+        == 404
+    )
+    endpoint = f"/api/anonymization/rejections/pdf/{pdf.pk}/"
+    assert client.post(endpoint).status_code == 200
+    rows = client.get("/api/anonymization/items/overview/").json()
+    assert {
+        (row["media_type"], row["id"]): row["previously_rejected"] for row in rows
+    } == {("pdf", pdf.pk): True, ("video", video.pk): False}
+    user.groups.clear()
+    user.groups.add(Group.objects.get_or_create(name="data:read")[0])
+    assert client.delete(endpoint).status_code == 403
+    pdf.refresh_from_db()
+
+
+def test_blocked_rejection_deletion_leaves_no_warning(client, operator):
+    from endoreg_db.models.state.audit_ledger import AuditLedger
+
+    _, center = operator
+    video = VideoFile.objects.create(
+        center=center, raw_video_hash="d" * 64, state=create_video_state()
+    )
+    create_upload_job_state(
+        source_center=center,
+        content_hash=video.raw_video_hash,
+        content_type="video/mp4",
+    )
+    response = client.delete(f"/api/anonymization/rejections/video/{video.pk}/")
+    assert response.status_code == 409
+    video.refresh_from_db()
+    assert not AuditLedger.objects.filter(object_type="AnonymizationReview").exists()

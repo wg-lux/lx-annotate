@@ -157,10 +157,12 @@ describe('annotationStatsStore', () => {
 
   it('rejects an unknown examination status instead of counting it as pending', async () => {
     mockStatsResponses({ examinations: { results: [{ status: 'unexpected' }] } })
+    const store = useAnnotationStatsStore()
     await expectAtomicFailure(
-      useAnnotationStatsStore(),
+      store,
       'Patient examination list contains an invalid status row'
     )
+    expect(store.error).not.toContain('unexpected')
   })
 
   it('rejects malformed sensitive-metadata verification flags atomically', async () => {

@@ -10,6 +10,12 @@ boundaries:
   - "Do not mark features ready from passing builds or documentation alone."
   - "Do not acknowledge unreviewed feedback."
 entrypoints:
+  - name: "LX-Annotate 1.9.6 release coordination"
+    file: "reports/lx-1.9.6.yml"
+    purpose: "Publication hold, participating reviewers and outstanding verification"
+  - name: "Clinical value pilot"
+    file: "reports/clinical-value-pilot.md"
+    purpose: "Proposed single-site evaluation of verified endoscopy research data and operating costs"
   - name: "electrical lane acceptance evidence"
     file: "reports/electrical-lane-acceptance.yml"
     purpose: "Focused tests, supplied Activations input checks and explicit production sign-off blockers"

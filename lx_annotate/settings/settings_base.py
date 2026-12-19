@@ -189,14 +189,14 @@ else:
 SECRET_KEY = config.secret_key
 SECRET_KEY_FALLBACKS = config.secret_key_fallbacks
 
+# Publicly known, so only settings_dev may use it and settings_prod rejects it.
+# Lowercase because Django and settings_prod export every uppercase name.
+_insecure_dev_secret_key = "django-insecure-dev-only-change-me-000000000000"
+
 # Fallback Logic
 if not SECRET_KEY:
-    if _is_dev_settings or os.getenv("DJANGO_DEBUG", "").lower() in {
-        "1",
-        "true",
-        "yes",
-    }:
-        SECRET_KEY = "django-insecure-dev-only-change-me-000000000000"
+    if _is_dev_settings:
+        SECRET_KEY = _insecure_dev_secret_key
     else:
         raise RuntimeError(
             "DJANGO_SECRET_KEY is missing. Set DJANGO_SECRET_KEY or "
@@ -238,14 +238,14 @@ HUB_STORAGE_POLICY_VERSION = str(
 HUB_STORAGE_TELEMETRY_MAX_AGE_SECONDS = int(
     str(os.getenv("HUB_STORAGE_TELEMETRY_MAX_AGE_SECONDS", "0") or "0").strip(),
 )
-ENDOREG_HUB_TRANSFER_REQUIRE_SECURE_TRANSPORT = os.getenv(
+ENDOREG_HUB_TRANSFER_REQUIRE_SECURE_TRANSPORT = env_bool(
     "ENDOREG_HUB_TRANSFER_REQUIRE_SECURE_TRANSPORT",
-    "1",
-).strip().lower() in {"1", "true", "yes", "on"}
-ENDOREG_HUB_TRANSFER_REQUIRE_MTLS = os.getenv(
+    True,
+)
+ENDOREG_HUB_TRANSFER_REQUIRE_MTLS = env_bool(
     "ENDOREG_HUB_TRANSFER_REQUIRE_MTLS",
-    "1" if ENDOREG_DEPLOYMENT_ROLE == "central_hub" else "0",
-).strip().lower() in {"1", "true", "yes", "on"}
+    ENDOREG_DEPLOYMENT_ROLE == "central_hub",
+)
 ENDOREG_HUB_TRANSFER_MTLS_META_KEY = str(
     os.getenv("ENDOREG_HUB_TRANSFER_MTLS_META_KEY", "") or "",
 ).strip()
@@ -266,10 +266,10 @@ LX_ANNOTATE_HUB_EXPORT_AUTO_QUEUE = os.getenv(
     "LX_ANNOTATE_HUB_EXPORT_AUTO_QUEUE",
     "0",
 ).strip().lower() in {"1", "true", "yes", "on"}
-LX_ANNOTATE_HUB_EXPORT_REQUIRE_MTLS = os.getenv(
+LX_ANNOTATE_HUB_EXPORT_REQUIRE_MTLS = env_bool(
     "LX_ANNOTATE_HUB_EXPORT_REQUIRE_MTLS",
-    "1",
-).strip().lower() in {"1", "true", "yes", "on"}
+    True,
+)
 LX_ANNOTATE_HUB_EXPORT_CLIENT_CERT_FILE = str(
     os.getenv("LX_ANNOTATE_HUB_EXPORT_CLIENT_CERT_FILE", "") or "",
 ).strip()
@@ -363,10 +363,6 @@ CELERY_TASK_DEFAULT_QUEUE = str(_celery_default_queue or "").strip() or "default
 CELERY_PIPELINE_QUEUE = (
     str(os.getenv("CELERY_PIPELINE_QUEUE", "pipeline") or "").strip() or "pipeline"
 )
-CELERY_FRAME_EXTRACTION_QUEUE = (
-    str(os.getenv("CELERY_FRAME_EXTRACTION_QUEUE", "frame_extraction") or "").strip()
-    or "frame_extraction"
-)
 CELERY_FFMPEG_MEDIA_QUEUE = (
     str(os.getenv("CELERY_FFMPEG_MEDIA_QUEUE", "ffmpeg_media") or "").strip()
     or "ffmpeg_media"
@@ -404,7 +400,6 @@ CELERY_TASK_QUEUES = tuple(
     for queue_name in (
         CELERY_TASK_DEFAULT_QUEUE,
         CELERY_PIPELINE_QUEUE,
-        CELERY_FRAME_EXTRACTION_QUEUE,
         CELERY_FFMPEG_MEDIA_QUEUE,
         CELERY_INFERENCE_QUEUE,
         CELERY_TRAINING_QUEUE,
@@ -446,10 +441,6 @@ CELERY_TASK_ROUTES = {
         "queue": CELERY_FFMPEG_MEDIA_QUEUE,
         "routing_key": CELERY_FFMPEG_MEDIA_QUEUE,
     },
-    "endoreg_db.frame_extraction_request": {
-        "queue": CELERY_FRAME_EXTRACTION_QUEUE,
-        "routing_key": CELERY_FRAME_EXTRACTION_QUEUE,
-    },
     "endoreg_db.video_temporal_inference": {
         "queue": CELERY_INFERENCE_QUEUE,
         "routing_key": CELERY_INFERENCE_QUEUE,
@@ -471,14 +462,6 @@ CELERY_TASK_ROUTES = {
         "routing_key": CELERY_PIPELINE_QUEUE,
     },
     "endoreg_db.refresh_audit_ledger_integrity_status": {
-        "queue": CELERY_MAINTENANCE_QUEUE,
-        "routing_key": CELERY_MAINTENANCE_QUEUE,
-    },
-    "endoreg_db.retry_due_model_training_runs": {
-        "queue": CELERY_MAINTENANCE_QUEUE,
-        "routing_key": CELERY_MAINTENANCE_QUEUE,
-    },
-    "endoreg_db.retry_due_upload_jobs": {
         "queue": CELERY_MAINTENANCE_QUEUE,
         "routing_key": CELERY_MAINTENANCE_QUEUE,
     },
@@ -587,12 +570,21 @@ CELERY_BEAT_SCHEDULE = {
         },
     },
 }
-for _job in ("upload_jobs", "model_training_runs"):
-    _task = f"endoreg_db.retry_due_{_job}"
-    CELERY_BEAT_SCHEDULE[f"retry-due-{_job.replace('_', '-')}"] = {
+for _job, _interval, _expires in (
+    ("retry_due_upload_jobs", 60.0, 55),
+    ("retry_due_model_training_runs", 60.0, 55),
+    ("recover_stale_media_recovery", 300.0, 290),
+    ("recover_stale_hls_dispatches", 300.0, 290),
+):
+    _task = f"endoreg_db.{_job}"
+    CELERY_TASK_ROUTES[_task] = {
+        "queue": CELERY_MAINTENANCE_QUEUE,
+        "routing_key": CELERY_MAINTENANCE_QUEUE,
+    }
+    CELERY_BEAT_SCHEDULE[_job.replace("_", "-")] = {
         "task": _task,
-        "schedule": 60.0,
-        "options": {**CELERY_TASK_ROUTES[_task], "expires": 55},
+        "schedule": _interval,
+        "options": {**CELERY_TASK_ROUTES[_task], "expires": _expires},
     }
 if celery_audit_ledger_integrity_beat_enabled():
     _audit_interval = get_celery_audit_ledger_integrity_interval_seconds()
@@ -621,12 +613,7 @@ if _IDLE_ACTIVE_LEARNING_JSON:
             "expires": 290,
         },
     }
-if os.getenv("ENDOREG_ENABLE_STORAGE_BALANCING", "0").strip().lower() in {
-    "1",
-    "true",
-    "yes",
-    "on",
-}:
+if ENDOREG_ENABLE_STORAGE_BALANCING:
     ENDOREG_REMOTE_PROCESSED_VIDEO_PROVIDER = (
         "lx_annotate.hub.storage_provider.materialize_current_processed_video"
     )

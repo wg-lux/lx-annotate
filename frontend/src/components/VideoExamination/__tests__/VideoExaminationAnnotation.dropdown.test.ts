@@ -363,6 +363,10 @@ describe('VideoExaminationAnnotation dropdown status display', () => {
       path: '/reporting/314/frame-selector',
       query: { video: '10', segment: '17' }
     })
+    store.removeSegment(17)
+    await flushPromises()
+    expect(button.text()).toContain('Videobilder für den Bericht auswählen')
+    expect(button.attributes('disabled')).toBeUndefined()
     wrapper.unmount()
   })
 
@@ -562,6 +566,7 @@ describe('VideoExaminationAnnotation dropdown status display', () => {
   it('bounds metadata requests and discards late results after closing the picker', async () => {
     const wrapper = mountComponent()
     await flushPromises()
+    const get: (url: string) => unknown = requireDefined(apiMocks.get.getMockImplementation(), 'API fixture')
     const pending: Array<() => void> = []
     const signals: AbortSignal[] = []
     apiMocks.get.mockImplementation((url: string, config: { signal: AbortSignal }) => {
@@ -1270,6 +1275,121 @@ describe('VideoExaminationAnnotation dropdown status display', () => {
     }
   })
 
+  it('undoes only confirmed deletes, retries failed restores and clears history across videos', async () => {
+    const wrapper = mountComponent()
+    try {
+      await flushPromises()
+      await selectVideoFromDropdown(wrapper, 'ready-for-reporting.mp4')
+      const store = useVideoStore()
+      const segment = { id: 801, videoID: 8, label: 'outside', labelID: 1, startTime: 5, endTime: 7, avgConfidence: 1 }
+      const remove = () => { wrapper.getComponent(Timeline).vm.$emit('segment-delete', segment); }
+      const undo = () => { wrapper.getComponent(Timeline).vm.$emit('undo-delete'); }
+      let finishDelete!: (result: boolean) => void
+      const deletion = vi.spyOn(store, 'deleteSegment').mockResolvedValue(true)
+      deletion.mockImplementationOnce(() => new Promise((resolve) => { finishDelete = resolve }))
+      const create = vi.spyOn(store, 'createSegment').mockResolvedValue(segment)
+      remove()
+      undo()
+      finishDelete(false)
+      await flushPromises()
+      undo()
+      expect(create).not.toHaveBeenCalled()
+
+      remove()
+      await flushPromises()
+      create.mockResolvedValueOnce(null)
+      undo()
+      undo()
+      await flushPromises()
+      expect(create).toHaveBeenCalledTimes(1)
+      expect(wrapper.text()).toContain('Segment konnte nicht erstellt werden.')
+      expect(wrapper.text()).not.toContain('Löschung rückgängig gemacht')
+      undo()
+      await flushPromises()
+      expect(create).toHaveBeenLastCalledWith(8, 'outside', 5, 7)
+      expect(wrapper.text()).toContain('Löschung rückgängig gemacht')
+      undo()
+      expect(create).toHaveBeenCalledTimes(2)
+
+      remove()
+      await flushPromises()
+      deletion.mockImplementationOnce(() => new Promise((resolve) => { finishDelete = resolve }))
+      remove()
+      await selectVideoFromDropdown(wrapper, 'already-segment-validated.mp4')
+      await selectVideoFromDropdown(wrapper, 'ready-for-reporting.mp4')
+      finishDelete(true)
+      await flushPromises()
+      undo()
+      expect(create).toHaveBeenCalledTimes(2)
+    } finally {
+      wrapper.unmount()
+    }
+  })
+
+  it('preserves validation after a failed paste or a late paste from another video', async () => {
+    const wrapper = mountComponent()
+    await flushPromises()
+    await selectVideoFromDropdown(wrapper, 'ready-for-reporting.mp4')
+    const store = useVideoStore()
+    const create = vi.spyOn(store, 'createSegment').mockResolvedValueOnce(null)
+    const paste = () => {
+      wrapper.getComponent(Timeline).vm.$emit('segment-create', {
+        label: 'outside', start: 5, end: 7
+      })
+    }
+    const blacken = () => wrapper.get('[data-test="blacken-outside-segments-button"]')
+    paste()
+    await flushPromises()
+    expect(wrapper.text()).toContain('Segment konnte nicht erstellt werden.')
+    expect(blacken().attributes('disabled')).toBeUndefined()
+    let finish!: (value: Awaited<ReturnType<typeof store.createSegment>>) => void
+    create.mockImplementationOnce(() => new Promise((resolve) => { finish = resolve }))
+    paste()
+    await selectVideoFromDropdown(wrapper, 'already-segment-validated.mp4')
+    finish({ id: 801, videoID: 8, label: 'outside', labelID: 1, startTime: 5, endTime: 7, avgConfidence: 1 })
+    await flushPromises()
+    expect(blacken().attributes('disabled')).toBeUndefined()
+    expect(wrapper.text()).not.toContain('Segment erstellt:')
+    wrapper.unmount()
+  })
+
+  it('discards edits only from the active source and reports a failed reload', async () => {
+    const wrapper = mountComponent()
+    await flushPromises()
+    await selectVideoFromDropdown(wrapper, 'ready-for-reporting.mp4')
+    const discard = requireDefined(findButtonByText(wrapper, 'Änderungen verwerfen'), 'Discard')
+    apiMocks.get.mockClear()
+    apiMocks.get.mockRejectedValueOnce(new Error('reload failed'))
+    await discard.trigger('click')
+    await flushPromises()
+    expect(apiMocks.get).toHaveBeenCalledWith(
+      'media/videos/8/segments/',
+      expect.objectContaining({ params: { source_kind: 'manual' } })
+    )
+    expect(wrapper.text()).toContain('Fehler beim Laden der Videosegmente.')
+    expect(wrapper.text()).not.toContain('Lokale Änderungen verworfen')
+    wrapper.unmount()
+  })
+
+  it('does not replace the next video timeline after a delayed prediction import', async () => {
+    const wrapper = mountComponent()
+    await flushPromises()
+    await selectVideoFromDropdown(wrapper, 'ready-for-reporting.mp4')
+    await wrapper.get('select.source-select').setValue('prediction')
+    await flushPromises()
+    let finish!: (value: AxiosResponse<unknown>) => void
+    apiMocks.post.mockImplementationOnce(() => new Promise((resolve) => { finish = resolve }))
+    await requireDefined(findButtonByText(wrapper, 'Als manuelle Segmente übernehmen'), 'Import')
+      .trigger('click')
+    await selectVideoFromDropdown(wrapper, 'already-segment-validated.mp4')
+    const reload = vi.spyOn(useVideoStore(), 'fetchAllSegments')
+    finish(apiResponse({}))
+    await flushPromises()
+    expect(reload).not.toHaveBeenCalled()
+    expect(wrapper.text()).not.toContain('als separater Korrektur-Track übernommen')
+    wrapper.unmount()
+  })
+
   it('keeps delayed KI submission bound to its original video', async () => {
     const wrapper = mountComponent()
     await flushPromises()
@@ -1656,6 +1776,19 @@ describe('VideoExaminationAnnotation dropdown status display', () => {
     expect(routerMocks.replace).toHaveBeenLastCalledWith({ query: { video: 12 } })
     expect(wrapper.text()).toContain('Dieses Video ist noch nicht für die Segmentansicht nutzbar')
     expect(wrapper.text()).not.toContain('Video löschen?')
+  })
+
+  it('does not let a segment edit override bypass pending anonymization approval', async () => {
+    routerMocks.query = { editSegments: '1' }
+    mediaVideosFactory = () => baseMediaVideos().map((video) =>
+      video.id === 6 ? { ...video, segmentAnnotationsValidated: true } : video
+    )
+    const wrapper = mountComponent()
+    await flushPromises()
+    await selectVideoFromDropdown(wrapper, 'needs-validation.mp4')
+    expect(wrapper.get('[data-cy="label-select"]').attributes('disabled')).toBeDefined()
+    expect(wrapper.get('[data-test="blacken-outside-segments-button"]').attributes('disabled')).toBeDefined()
+    wrapper.unmount()
   })
 
   it('keeps processed videos pending anonymization validation viewable but not mutable', async () => {

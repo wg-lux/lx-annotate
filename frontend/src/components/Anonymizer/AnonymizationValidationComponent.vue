@@ -62,6 +62,9 @@
 
       <!-- Main Content When Data is Available -->
       <template v-if="currentItem">
+        <div v-if="previouslyRejected" class="alert alert-warning" role="status">
+          Diese Datei wurde bereits abgelehnt. Bitte prüfen Sie die Anonymisierung erneut.
+        </div>
         <!-- Content Type Indicator -->
         <div class="row mb-3">
           <div class="col-12">
@@ -108,6 +111,7 @@
             <select
               id="noMoreNamesConfirmation"
               v-model="noMoreNamesConfirmation"
+              :disabled="isApproving"
               class="form-select"
             >
               <StudyVocabularyOptions :options="vocabulary.options('name_confirmation')" />
@@ -162,7 +166,7 @@
           <!-- Patient Information & Annotation Section (Reduced Width) -->
           <div class="col-md-5">
             <div class="card bg-light mb-4">
-              <div class="card-body">
+              <fieldset class="card-body" :disabled="isApproving">
                 <h5 class="card-title">Patienteninformationen</h5>
                 <div class="mb-3">
                   <label class="form-label">Vorname:</label>
@@ -446,7 +450,7 @@
                     placeholder="Freitext für Hinweise wie Nachkontrolle oder Ausschluss"
                   ></textarea>
                 </div>
-              </div>
+              </fieldset>
 
               <!-- Annotation Section -->
               <div class="card bg-light">
@@ -720,17 +724,19 @@
           <div class="col-12 d-flex justify-content-between">
             <button
               class="btn btn-secondary"
-              :disabled="isApproving"
+              :disabled="actionPending"
               @click="skipItem"
             >
               Überspringen
             </button>
-            <div class="d-flex gap-2">
-              <!-- Correction Button - for videos and PDFs -->
+            <div class="d-flex flex-wrap gap-2">
+              <span v-if="rejecting" class="align-self-center" role="status">
+                Datei korrigieren oder dauerhaft löschen?
+              </span>
               <button
                 v-if="currentItem && (isVideo || isPdf)"
                 class="btn btn-warning position-relative"
-                :disabled="isApproving"
+                :disabled="actionPending"
                 :title="
                   isVideo
                     ? 'Video-Korrektur: Maskierung, Frame-Entfernung, etc.'
@@ -751,16 +757,28 @@
               </button>
 
               <button
-                class="btn btn-danger me-2"
-                :disabled="isApproving"
-                @click="rejectItem"
+                v-if="rejecting"
+                class="btn btn-danger"
+                :disabled="actionPending || !deletionTarget"
+                @click="deleteRejectedFile"
               >
-                Ablehnen
+                {{ isDeleting ? 'Wird gelöscht…' : 'Dauerhaft löschen' }}
+              </button>
+              <span v-if="rejecting && !deletionTarget" class="align-self-center" role="alert">
+                Datei nicht eindeutig verfügbar oder noch in Verarbeitung. Bitte Übersicht prüfen.
+              </span>
+              <button
+                :class="rejecting ? 'btn btn-secondary' : 'btn btn-danger me-2'"
+                :disabled="actionPending"
+                @click="rejecting = !rejecting"
+              >
+                {{ rejecting ? 'Abbrechen' : 'Ablehnen' }}
               </button>
 
               <button
+                v-if="!rejecting"
                 class="btn btn-success"
-                :disabled="isApproving || !canApprove"
+                :disabled="actionPending || !canApprove"
                 :title="approvalBlockReason"
                 @click="approveItem"
               >
@@ -779,7 +797,7 @@
                 <strong>
                   Bitte hier den Medientyp eingeben - Der mediaStore hat einen Fehler
                 </strong>
-                <select v-model="mediaInferral">
+                <select v-model="mediaInferral" :disabled="isApproving">
                   <StudyVocabularyOptions :options="vocabulary.options('media_type')" />
                 </select>
               </div>
@@ -873,7 +891,7 @@ import AnonymizationPdfPreview from './AnonymizationPdfPreview.vue'
 import FindingSuggestionReview from './FindingSuggestionReview.vue'
 import { ref, computed, watch, onMounted, onBeforeUnmount } from 'vue'
 import { useRouter } from 'vue-router'
-import { useAnonymizationStore, type SensitiveMeta } from '@/stores/anonymizationStore'
+import { canUseImportAction, isUploadJobActive, useAnonymizationStore, type FileItem, type SensitiveMeta } from '@/stores/anonymizationStore'
 import { useToastStore } from '@/stores/toastStore'
 import { useMediaTypeStore, type MediaScope } from '@/stores/mediaTypeStore'
 import { useAuthKcStore } from '@/stores/auth_kc'
@@ -886,6 +904,7 @@ import { useStudyVocabularyStore } from '@/stores/studyVocabularyStore'
 import { createRuntimeLogger } from '@/utils/runtimeLogger'
 
 import axiosInstance, { r } from '@/api/axiosInstance'
+import { isAnonymizationProcessing, isHlsMaterializationActive } from './overviewPresentation'
 import { isAxiosError } from 'axios'
 import { endpoints } from '@/types/api/endpoints'
 import {
@@ -1323,6 +1342,10 @@ const selectedPatientExaminationIdForRouting = computed(() =>
 )
 
 const review_file_id = computed(() => resolveFileIdFromContext())
+const previouslyRejected = computed(() => anonymizationStore.overview.some(
+  file => file.id === review_file_id.value && file.mediaType === sourceMediaScope.value &&
+    file.previouslyRejected === true
+))
 
 const hasValidPatientExaminationSelection = computed(
   () =>
@@ -1465,7 +1488,12 @@ const phiRegionFrameAnnotationRoute = computed(() => ({
   }
 }))
 
+let caseRequest: AbortController | undefined
+
 async function fetchCaseResolution(): Promise<void> {
+  caseRequest?.abort()
+  const request = new AbortController()
+  caseRequest = request
   const targetFileId = resolveFileIdFromContext()
   const targetScope = sourceMediaScope.value
 
@@ -1480,14 +1508,14 @@ async function fetchCaseResolution(): Promise<void> {
       : endpoints.media.videoCaseResolution(targetFileId)
 
   try {
-    const { data } = await axiosInstance.get<CaseResolutionPayload>(r(endpoint))
-    caseResolution.value = data
+    const { data } = await axiosInstance.get<CaseResolutionPayload>(r(endpoint), { signal: request.signal })
+    if (!request.signal.aborted) caseResolution.value = data
   } catch (_error) {
-    logger.warn('case-resolution-lookup-failed')
+    if (!request.signal.aborted) logger.warn('case-resolution-lookup-failed')
   }
 }
 
-async function fetchVideoAnonymizationStatus(): Promise<void> {
+async function fetchVideoAnonymizationStatus(signal: AbortSignal): Promise<void> {
   videoAnonymizationStatus.value = null
   videoAnonymizationError.value = ''
   if (!isVideo.value) {
@@ -1503,16 +1531,17 @@ async function fetchVideoAnonymizationStatus(): Promise<void> {
   isLoadingVideoAnonymization.value = true
   try {
     const { data } = await axiosInstance.get<VideoAnonymizationStatus>(
-      r(endpoints.media.videoCorrectionAnonymization(targetFileId))
+      r(endpoints.media.videoCorrectionAnonymization(targetFileId)), { signal }
     )
-    videoAnonymizationStatus.value = data
+    if (!signal.aborted) videoAnonymizationStatus.value = data
   } catch (error: unknown) {
+    if (signal.aborted) return
     videoAnonymizationError.value = getErrorMessage(
       error,
       'Release-Artefakt konnte nicht geprüft werden.'
     )
   } finally {
-    isLoadingVideoAnonymization.value = false
+    if (!signal.aborted) isLoadingVideoAnonymization.value = false
   }
 }
 
@@ -1698,16 +1727,7 @@ function addOrReplacePatientExaminationOption(
   target.push(option)
 }
 
-async function fetchPatientExaminationOptions(): Promise<void> {
-  if (!isPdf.value) {
-    patientExaminationOptions.value = []
-    patientExaminationLoadError.value = ''
-    return
-  }
-
-  if (isLoadingPatientExaminations.value) {
-    return
-  }
+async function fetchPatientExaminationOptions(signal: AbortSignal): Promise<void> {
   isLoadingPatientExaminations.value = true
   patientExaminationLoadError.value = ''
 
@@ -1723,8 +1743,9 @@ async function fetchPatientExaminationOptions(): Promise<void> {
 
   try {
     const pdfDetailResponse = await axiosInstance.get<unknown>(
-      r(endpoints.media.pdfDetail(pdfFileId))
+      r(endpoints.media.pdfDetail(pdfFileId)), { signal }
     )
+    signal.throwIfAborted()
     const pdfDetail = pdfDetailResponse.data
 
     const suggestedPatientExaminationId =
@@ -1740,8 +1761,9 @@ async function fetchPatientExaminationOptions(): Promise<void> {
     if (patientId !== null) {
       const peResponse = await axiosInstance.get<unknown>(
         r(endpoints.examination.patientExaminationList),
-        { params: { patient_id: patientId } }
+        { params: { patient_id: patientId }, signal }
       )
+      signal.throwIfAborted()
       const rows = rowsFromListResponse(peResponse.data)
       rows.forEach((row: unknown) => {
         const normalized = normalizePatientExaminationOption(row)
@@ -1756,6 +1778,7 @@ async function fetchPatientExaminationOptions(): Promise<void> {
 
     patientExaminationOptions.value = options.sort((a, b) => b.id - a.id)
   } catch (error: unknown) {
+    if (signal.aborted) return
     logger.error('patient-examinations-load-failed', error)
     patientExaminationOptions.value = options
     patientExaminationLoadError.value = getErrorMessage(
@@ -1763,7 +1786,7 @@ async function fetchPatientExaminationOptions(): Promise<void> {
       'Untersuchungen konnten nicht geladen werden.'
     )
   } finally {
-    isLoadingPatientExaminations.value = false
+    if (!signal.aborted) isLoadingPatientExaminations.value = false
   }
 }
 
@@ -1906,34 +1929,33 @@ function reconcileStudyChoices(): void {
 
 watch(() => vocabulary.groups, reconcileStudyChoices)
 
-// Watch
+watch(currentItem, (item) => {
+  if (item) loadCurrentItemData(item)
+}, { immediate: true })
+
 watch(
-  currentItem,
-  async (newItem) => {
-    if (!newItem) {
-      return
+  [currentItem, sourceFileId, sourceMediaScope, isPdf, isVideo],
+  ([item], _, onCleanup) => {
+    const controller = new AbortController()
+    onCleanup(() => {
+      controller.abort()
+      caseRequest?.abort()
+    })
+    patientExaminationOptions.value = []
+    patientExaminationLoadError.value = ''
+    isLoadingPatientExaminations.value = false
+    isLoadingVideoAnonymization.value = false
+    if (!isPdf.value) {
+      selectedPatientExaminationOption.value = ''
+      manualPatientExaminationId.value = ''
     }
-    loadCurrentItemData(newItem)
-    await fetchCaseResolution()
-    await fetchVideoAnonymizationStatus()
-    if (isPdf.value) {
-      await fetchPatientExaminationOptions()
-    }
+    if (!item) return
+    void fetchCaseResolution()
+    void fetchVideoAnonymizationStatus(controller.signal)
+    if (isPdf.value) void fetchPatientExaminationOptions(controller.signal)
   },
   { immediate: true }
 )
-
-watch(isPdf, async (pdfMode) => {
-  if (!pdfMode) {
-    patientExaminationOptions.value = []
-    selectedPatientExaminationOption.value = ''
-    manualPatientExaminationId.value = ''
-    return
-  }
-
-  await fetchCaseResolution()
-  await fetchPatientExaminationOptions()
-})
 
 const fetchNextItem = async () => {
   try {
@@ -1952,15 +1974,17 @@ const dirty = computed(
     !shallowEqual(editedPatient.value, original.value.patient)
 )
 
-// ✅ NEW: Can save computed property
-const canSave = computed(() => {
-  // Can save if we have a current item and data is not currently being processed
-  return currentItem.value && !isApproving.value
-})
-
 // Concurrency guards
 const isApproving = ref(false)
+const rejecting = ref(false)
+const isDeleting = ref(false)
+const recordingCorrection = ref(false)
+const actionPending = computed(() => isApproving.value || isDeleting.value || recordingCorrection.value)
 let approvalViewActive = true
+function isCurrentApproval(fileId: number): boolean {
+  return approvalViewActive && resolveFileIdFromContext() === fileId
+}
+
 onBeforeUnmount(() => {
   approvalViewActive = false
 })
@@ -2093,13 +2117,17 @@ function clearValidationErrors() {
 // End Phase 2.2
 // ============================================================================
 
+const returnToOverview = async () => {
+  try {
+    if (!await router.push({ name: 'Anonymisierung Übersicht' })) return
+  } catch (error) {
+    logger.error('overview-navigation-failed', error)
+  }
+  toast.error({ text: 'Übersicht konnte nicht geöffnet werden.' })
+}
+
 const skipItem = async () => {
-  if (isApproving.value) {
-    return
-  }
-  if (currentItem.value) {
-    await fetchNextItem()
-  }
+  if (!actionPending.value) await returnToOverview()
 }
 
 function toPositiveInteger(value: unknown): number | null {
@@ -2293,9 +2321,7 @@ const navigateAfterApproval = async (
     approvedItem
   )
 
-  if (!approvalViewActive || resolveFileIdFromContext() !== approvedFileId) {
-    return
-  }
+  if (!isCurrentApproval(approvedFileId)) return
 
   if (resolvedPatientExaminationId !== null) {
     sessionStorage.setItem('last:patientExaminationId', String(resolvedPatientExaminationId))
@@ -2307,6 +2333,7 @@ const navigateAfterApproval = async (
   }
 
   await fetchCaseResolution()
+  if (!isCurrentApproval(approvedFileId)) return
   await router.push(caseResolutionRoute.value)
   toast.warning({
     text: 'Die automatische Fallzuordnung war nicht eindeutig. Bitte pruefen Sie den Ausnahmefall.'
@@ -2410,7 +2437,7 @@ interface ApprovalContext {
 }
 
 function approvalCanStart(): boolean {
-  return Boolean(currentItem.value) && Boolean(canSave.value) && !isApproving.value
+  return Boolean(currentItem.value) && !actionPending.value && !rejecting.value
 }
 
 function approvalIsBlocked(): boolean {
@@ -2475,9 +2502,7 @@ const approveItem = async () => {
       validationPayload
     )
     validation_drafts.clear(context.mediaKind, context.validationFileId)
-    if (!approvalViewActive || resolveFileIdFromContext() !== context.validationFileId) {
-      return
-    }
+    if (!isCurrentApproval(context.validationFileId)) return
     persistApprovedReportFileId(response.data)
 
     logger.info('approval-complete')
@@ -2503,16 +2528,92 @@ const approveItem = async () => {
   }
 }
 
-const rejectItem = async () => {
-  if (isApproving.value) {
-    return
+type ReviewTarget = { id: number; mediaType: 'pdf' | 'video' }
+
+function reviewedFileIdentity(): ReviewTarget | null {
+  // A metadata ID or a remembered session target cannot authorize deletion.
+  const { fileId: id, mediaType } = props
+  if (!Number.isSafeInteger(id) || id <= 0 || id !== sourceFileId.value) return null
+  if (mediaType !== 'pdf' && mediaType !== 'video') return null
+  if (mediaType !== sourceMediaScope.value ||
+      isPdf.value !== (mediaType === 'pdf') || isVideo.value !== (mediaType === 'video')) return null
+  return { id, mediaType }
+}
+
+function allowsDeletion(file: FileItem): boolean {
+  return !file.importOnly && !file.quarantined && !isAnonymizationProcessing(file) &&
+    !isUploadJobActive(file) && canUseImportAction(file, 'delete') &&
+    !(file.mediaType === 'video' && anonymizationStore.isVideoReimportQueued(file.id)) &&
+    !isHlsMaterializationActive(file)
+}
+
+const deletionTarget = computed(() => {
+  const target = reviewedFileIdentity()
+  if (!target) return null
+  const matches = anonymizationStore.overview.filter(
+    file => file.id === target.id && file.mediaType === target.mediaType
+  )
+  return matches.length === 1 && allowsDeletion(matches[0]) ? target : null
+})
+
+async function recordRejection({ id, mediaType }: ReviewTarget, decision: 'correction' | 'delete'): Promise<boolean> {
+  const url = r(endpoints.anonymization.rejection(id, mediaType))
+  try {
+    const response = decision === 'delete'
+      ? await axiosInstance.delete<unknown>(url)
+      : await axiosInstance.post<unknown>(url)
+    const result = objectRecord(response.data)
+    if (result?.fileId === id && result.fileType === mediaType) return true
+  } catch {
+    toast.error({ text: 'Ablehnung konnte nicht bestätigt werden. Bitte Übersicht prüfen.' })
+    return false
   }
-  if (currentItem.value) {
-    await fetchNextItem()
+  toast.error({ text: 'Datei stimmt nicht mit der Bestätigung überein. Bitte Übersicht prüfen.' })
+  return false
+}
+
+async function rejectForCorrection(): Promise<boolean> {
+  const target = reviewedFileIdentity()
+  if (!target) {
+    toast.error({ text: 'Datei für Ablehnung konnte nicht bestimmt werden.' })
+    return false
+  }
+  const item = currentItem.value
+  recordingCorrection.value = true
+  try {
+    if (!await recordRejection(target, 'correction')) return false
+    const row = anonymizationStore.overview.find(
+      file => file.id === target.id && file.mediaType === target.mediaType
+    )
+    if (row) row.previouslyRejected = true
+    return approvalViewActive && currentItem.value === item
+  } finally {
+    recordingCorrection.value = false
+  }
+}
+
+async function deleteRejectedFile(): Promise<void> {
+  const target = deletionTarget.value
+  const item = currentItem.value
+  if (!rejecting.value || actionPending.value || !item || !target) return
+  const { id, mediaType } = target
+  if (!window.confirm(`${mediaType === 'pdf' ? 'PDF' : 'Video'} #${String(id)} dauerhaft löschen? Dies kann nicht rückgängig gemacht werden.`)) return
+
+  isDeleting.value = true
+  try {
+    if (!await recordRejection(target, 'delete')) return
+    validation_drafts.clear(mediaType, id)
+    if (!approvalViewActive || currentItem.value !== item) return
+    anonymizationStore.current = null
+    toast.success({ text: 'Datei wurde gelöscht.' })
+    await returnToOverview()
+  } finally {
+    isDeleting.value = false
   }
 }
 
 const navigateToCorrection = async () => {
+  if (actionPending.value) return
   if (!currentItem.value) {
     toast.error({ text: 'Kein Element zur Korrektur ausgewählt.' })
     return
@@ -2525,6 +2626,7 @@ const navigateToCorrection = async () => {
       return
     }
     const media_type = sourceMediaScope.value || (isVideo.value ? 'video' : 'pdf')
+    if (rejecting.value && !await rejectForCorrection()) return
     rememberValidationDraft(correctionFileId, media_type)
     await router.push({
       name: 'Anonymisierung Korrektur',
@@ -2552,10 +2654,6 @@ onMounted(async () => {
 
   if (!initializedFromRoute && !anonymizationStore.current) {
     await fetchNextItem()
-  } else if (anonymizationStore.current) {
-    loadCurrentItemData(anonymizationStore.current)
-    await fetchCaseResolution()
-    await fetchVideoAnonymizationStatus()
   }
 })
 

@@ -129,13 +129,14 @@ def test_watcher_command_reports_keyboard_interrupt(monkeypatch) -> None:
 def test_watcher_command_wraps_runtime_failure(monkeypatch) -> None:
     monkeypatch.setattr(
         "lx_annotate.file_watcher.run_file_watcher",
-        MagicMock(side_effect=RuntimeError("watcher failed")),
+        MagicMock(side_effect=PermissionError("patient-name.pdf")),
     )
 
-    with pytest.raises(CommandError, match="watcher failed") as raised:
+    with pytest.raises(CommandError, match="watcher failed: PermissionError") as raised:
         WatcherCommand().handle()
 
-    assert isinstance(raised.value.__cause__, RuntimeError)
+    assert "patient-name.pdf" not in str(raised.value)
+    assert raised.value.__suppress_context__
 
 
 def test_route_manifest_excludes_admin_when_non_api_routes_are_included() -> None:

@@ -5,8 +5,9 @@ Development settings.
 from __future__ import annotations
 
 import os
-import secrets
 from typing import Any
+
+from endoreg_db.config.env import env_bool
 
 from lx_annotate.settings.oidc import oidc_scopes_with_center_groups
 
@@ -16,8 +17,6 @@ from .settings_base import *  # noqa: F403
 # Daphne supplies the WebSocket-capable development runserver for embedded analytics.
 INSTALLED_APPS = ["daphne", *base.INSTALLED_APPS]
 ASGI_APPLICATION = "lx_annotate.asgi.application"
-
-DJANGO_SALT = str(secrets.token_hex(32).encode("ascii"))
 
 REST_FRAMEWORK = base.REST_FRAMEWORK.copy()
 MIDDLEWARE = base.MIDDLEWARE.copy()
@@ -36,7 +35,13 @@ DATABASES = {"default": _default_database}
 
 # -----------------------------------------------------------------------------
 # 1. CORE OVERRIDES
-DEBUG = True
+# Login is required unless it is explicitly disabled for local synthetic data.
+ENFORCE_AUTH = env_bool("ENFORCE_AUTH", True)
+# EndoReg skips role checks if either debug source is true, so enforced login
+# must turn off both to exercise real permissions.
+DEBUG = not ENFORCE_AUTH
+if ENFORCE_AUTH:
+    os.environ["DJANGO_DEBUG"] = "False"
 ALLOWED_HOSTS = ["*"]
 
 # 2. VITE (Built Assets)
@@ -53,13 +58,11 @@ CORS_ALLOW_ALL_ORIGINS = True
 CORS_ALLOW_CREDENTIALS = True
 CSRF_TRUSTED_ORIGINS = ["http://127.0.0.1:5173", "http://localhost:5173"]
 
-# 4. AUTHENTICATION TOGGLE (Dev Convenience)
-ENFORCE_AUTH = os.getenv("ENFORCE_AUTH", "0") == "1"
-
-# 5. TERMINOLOGY ROOT PROVISIONING
+# 4. TERMINOLOGY ROOT PROVISIONING
 TERMINOLOGY_AUTO_PROVISION = base.TERMINOLOGY_AUTO_PROVISION
 TERMINOLOGY_ROOT = base.TERMINOLOGY_ROOT
 
+# 5. AUTHENTICATION
 if ENFORCE_AUTH:
     print("🔒 AUTH: ENFORCED (Keycloak Mock/Real)")
     try:
@@ -76,7 +79,10 @@ if ENFORCE_AUTH:
         KEYCLOAK_BASE_URL = KEYCLOAK.KEYCLOAK_BASE_URL
         KEYCLOAK_REALM = KEYCLOAK.KEYCLOAK_REALM
         OIDC_RP_CLIENT_ID = KEYCLOAK.OIDC_RP_CLIENT_ID
-        OIDC_RP_CLIENT_SECRET = KEYCLOAK.OIDC_RP_CLIENT_SECRET
+        # AppConfig also resolves DJANGO_KEYCLOAK_CLIENT_SECRET_FILE.
+        OIDC_RP_CLIENT_SECRET = (
+            base.config.keycloak_client_secret or KEYCLOAK.OIDC_RP_CLIENT_SECRET
+        )
         OIDC_OP_DISCOVERY_ENDPOINT = KEYCLOAK.OIDC_OP_DISCOVERY_ENDPOINT
         OIDC_OP_AUTHORIZATION_ENDPOINT = KEYCLOAK.OIDC_OP_AUTHORIZATION_ENDPOINT
         OIDC_OP_TOKEN_ENDPOINT = KEYCLOAK.OIDC_OP_TOKEN_ENDPOINT
@@ -94,20 +100,12 @@ if ENFORCE_AUTH:
             "rest_framework.permissions.IsAuthenticated",
             "endoreg_db.authz.permissions.PolicyPermission",
         ]
-        import os
+        print("OIDC_RP_CLIENT_ID =", OIDC_RP_CLIENT_ID)
+        print("OIDC_OP_TOKEN_ENDPOINT =", OIDC_OP_TOKEN_ENDPOINT)
+        print("OIDC_RP_CLIENT_SECRET set? =", bool(OIDC_RP_CLIENT_SECRET))
 
-        print("OIDC_RP_CLIENT_ID =", os.getenv("OIDC_RP_CLIENT_ID"))
-        print(
-            "OIDC_OP_TOKEN_ENDPOINT =",
-            os.getenv("OIDC_OP_TOKEN_ENDPOINT") or OIDC_OP_TOKEN_ENDPOINT,
-        )
-        print("OIDC_RP_CLIENT_SECRET set? =", bool(os.getenv("OIDC_RP_CLIENT_SECRET")))
-
-    except ImportError:
-        print(
-            "⚠️  WARNING: endoreg_db Keycloak integration is not installed in the "
-            "active environment, falling back to basic auth",
-        )
+    except ImportError as e:
+        raise RuntimeError("Development Keycloak integration failed to load") from e
 else:
     print("🔓 AUTH: DISABLED (Open Access)")
     REST_FRAMEWORK["DEFAULT_PERMISSION_CLASSES"] = [

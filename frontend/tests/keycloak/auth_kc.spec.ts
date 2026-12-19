@@ -11,6 +11,8 @@
 
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { setActivePinia, createPinia } from 'pinia'
+import Cookies from 'js-cookie'
+import { useToastStore } from '@/stores/toastStore'
 import { useAuthKcStore } from '@/stores/auth_kc'
 
 const mocks = vi.hoisted(() => ({
@@ -95,8 +97,32 @@ describe('auth_kc store', () => {
     expect(mocks.axiosGet).toHaveBeenCalledTimes(2)
   })
 
+  it('submits one same-origin logout POST using the current CSRF cookie', () => {
+    const store = useAuthKcStore()
+    const submit = vi.spyOn(HTMLFormElement.prototype, 'submit').mockImplementation(function (this: HTMLFormElement) {
+      expect(this.isConnected).toBe(true)
+      expect(this.method).toBe('post')
+      expect(this.getAttribute('action')).toBe('/oidc/logout/')
+      expect(new FormData(this).get('csrfmiddlewaretoken')).toBe(Cookies.get('csrftoken'))
+    })
+    Cookies.set('csrftoken', 'csrf-test')
+    try {
+      store.logout()
+      expect(submit).toHaveBeenCalledOnce()
+      expect(document.querySelector('form[action="/oidc/logout/"]')).toBeNull()
+    } finally {
+      Cookies.remove('csrftoken')
+    }
+  })
+
+  it('reports a missing CSRF cookie without submitting a logout request', () => {
+    const submit = vi.spyOn(HTMLFormElement.prototype, 'submit')
+    useAuthKcStore().logout()
+    expect(submit).not.toHaveBeenCalled()
+    expect(useToastStore().toasts[0]?.status).toBe('error')
+  })
+
   it('never restores authentication from a response arriving after logout', async () => {
-    vi.stubGlobal('window', { location: { href: '' } })
     let complete!: (value: { data: unknown }) => void
     mocks.axiosGet.mockReturnValueOnce(
       new Promise((resolve) => {
@@ -122,7 +148,6 @@ describe('auth_kc store', () => {
   })
 
   it('does not let an older failure erase a newer session', async () => {
-    vi.stubGlobal('window', { location: { href: '' } })
     let fail!: (error: Error) => void
     mocks.axiosGet.mockReturnValueOnce(
       new Promise((_resolve, reject) => {

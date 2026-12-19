@@ -2,6 +2,12 @@
 
 Vue 3 + TypeScript frontend for annotation workflows in LX-Annotate.
 
+## Night mode
+
+Use **Nachtmodus** in the top bar to dim interface colors. The browser remembers
+the switch locally. Clinical images, video, canvas pixels and printed output
+keep their original colors. The screen palette requires CSS relative RGB support.
+
 ## Architecture
 
 - Vue 3 SPA with TypeScript
@@ -35,9 +41,8 @@ frontend/
 
 ## Prerequisites
 
-- Node.js 18+
+- Node.js 22 (provided by the repository shells)
 - Rust with the `wasm32-unknown-unknown` target for Vite and Vitest
-- Running Django backend
 
 The frontend Nix and devenv shells provide the compiler and linker. With a
 rustup-managed toolchain, install the target with
@@ -49,36 +54,37 @@ offsets. The client uses the exact presentation timestamps returned by Django.
 Use the [frontend Rust and WebAssembly guide](../docs/guides/frontend-rust-webassembly.md)
 to choose migration candidates and verify their safety and performance.
 
-Optional for auth-related flows:
-
-- `endoreg_db` installed in the backend environment
+In a repository checkout, `npm run build` includes `npm run type-check`,
+which checks the OpenAPI schemas and generated TypeScript against Django.
+This needs the backend dependencies installed in `.devenv/state/venv` or
+an equivalent Python interpreter selected with `PYTHON`. The server does
+not need to be running for these checks.
 
 ## Installation
 
+For a working application, follow the [local setup guide](../docs/SETUP_GUIDE.md)
+from the repository root. It includes the frontend installation and first build.
+To install just the frontend dependencies from the lockfile, run
+
 ```bash
-cd frontend
-npm install
+npm --prefix frontend ci
 ```
 
 ## Development
 
-Run Vite dev server:
+After setup, keep the local database running. In the configured development
+shell at the repository root, start Django and open <http://127.0.0.1:8000/>.
+Use only synthetic data because development allows unauthenticated access.
 
 ```bash
-cd frontend
-npm run dev
+python manage.py runserver 127.0.0.1:8000 --nostatic
 ```
 
-Run Django in another terminal:
-
-```bash
-export DJANGO_SETTINGS_MODULE=lx_annotate.settings.settings_dev
-python manage.py runserver
-```
-
-If you want Django templates to load assets from Vite dev server, enable:
-
-- `DJANGO_VITE["default"]["dev_mode"] = True`
+Django reads `staticfiles/.vite/manifest.json` by default. After editing
+frontend files, run `npm --prefix frontend run build-only` from the root
+and refresh the page. This rebuilds assets without type checking.
+`npm run dev` in `frontend/` starts Vite, but Django's development settings
+keep `dev_mode` off and continue serving the built files.
 
 ## Production Build
 
@@ -392,15 +398,9 @@ Example template usage:
 {% load django_vite %} {% vite_asset 'src/main.ts' %}
 ```
 
-Example settings snippet:
-
-```python
-DJANGO_VITE = {
-    "default": {
-        "dev_mode": False,
-    }
-}
-```
+See the [base template](../lx_annotate/templates/base.html) and
+[development settings](../lx_annotate/settings/settings_dev.py) for the
+entry point and manifest configuration.
 
 ## Troubleshooting
 

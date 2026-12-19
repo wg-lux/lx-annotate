@@ -53,20 +53,22 @@ After setup, with the same development environment and database running, use
 Development permits unauthenticated access by default. Keep it on loopback
 and use synthetic data only.
 
-## Backend Test Execution
+## Tests
 
-If NumPy or another native dependency fails to import, the shell may lack Nix
-runtime libraries. Run the backend wrapper to load the `devenv` environment:
-
-```bash
-./scripts/run-backend-checks.sh
-```
-
-Equivalent Make target:
+After setup, try a single backend test from the repository root in the
+development shell. It checks that the repository map is connected and its
+references resolve. The `-n 0` flag disables parallel workers.
 
 ```bash
-make test-real
+python -m pytest -n 0 tests/system/test_structure_manifests.py::test_repository_graph
 ```
+
+For the full backend suite, run `make test-real`. It validates the repository
+map and runs pytest through `./scripts/run-backend-checks.sh`. The wrapper
+loads the Nix runtime libraries and accepts pytest arguments if a focused
+test fails to import a native dependency such as NumPy.
+
+Run the frontend suite once with `npm --prefix frontend run test:unit -- --run`.
 
 ## Environment Variables and Secrets
 
@@ -103,38 +105,18 @@ See `docs/guides/wheel-deployment.md` for the full runtime contract and
 
 ## Frontend
 
-```bash
-cd frontend
-npm ci
-npm run build
-```
-
-Hot-reload development:
-
-```bash
-cd frontend
-npm run dev
-```
-
-In another terminal:
-
-```bash
-export DJANGO_SETTINGS_MODULE=lx_annotate.settings.settings_dev
-python manage.py runserver --nostatic
-```
+See the [frontend guide](frontend/README.md) for Vite development,
+build commands, and TypeScript checks.
 
 ## File Watcher
 
-The file watcher ingests media placed in:
+Django's development server starts the watcher automatically. Use only
+synthetic files in the three folders under `$LX_RUNTIME_ROOT/import/` —
+`video_import/`, `report_import/`, and `preanonymized_import/`.
 
-- `data/import/video_import/`
-- `data/import/report_import/`
-
-```bash
-./scripts/start_filewatcher.sh dev
-# or
-python manage.py run_filewatcher
-```
+To run the watcher on its own, stop the development server and run
+`python manage.py run_filewatcher` in the same development environment.
+See the [watcher guide](docs/guides/watcher-scans.md) for one-shot scans.
 
 ## Production HLS Materialization
 
@@ -255,6 +237,11 @@ The sender-side workflow contract is documented in
 
 ## Headless installation
 
+**Clinical LX-Annotate on LuxNix requires verified LUKS2 root encryption.**
+Run [`devenv shell luxnix setup`](https://github.com/wg-lux/luxnix/blob/main/docs/getting-started.md#choose-a-root-encryption-workflow)
+from the LuxNix checkout. After a cold boot, choose **2** on the installed
+host to verify storage before clinical use.
+
 | Target | Start here |
 | --- | --- |
 | Rootless Podman, CPU or NVIDIA | [Build, verify and recheck an image candidate](container/README.md) |
@@ -329,17 +316,6 @@ The operational state matrix, retry policy, error-code catalog, diagnostics,
 and quarantine workflow are maintained in the endoreg-db
 `docs/hub_ingest_operations.md` runbook. Feature readiness is tracked only in
 `feature-tracking/ImportMonitoring.yml` in endoreg-db.
-
-## Tests
-
-```bash
-pytest
-```
-
-```bash
-cd frontend
-npm run test:unit
-```
 
 ## License
 

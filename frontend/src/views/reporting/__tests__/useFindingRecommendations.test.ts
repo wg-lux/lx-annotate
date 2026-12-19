@@ -86,10 +86,10 @@ describe('finding recommendations', () => {
     const row = wrapper.vm.candidates[0]
     const add = vi.fn((id: string) => Promise.resolve(id))
     api.post.mockResolvedValueOnce({ data: { recorded: false } })
-    await wrapper.vm.accept(row, add)
+    expect(await wrapper.vm.accept(row, add)).toBe(false)
     expect(add).not.toHaveBeenCalled()
     expect(wrapper.vm.error).toBeTruthy()
-    await wrapper.vm.accept(row, add)
+    expect(await wrapper.vm.accept(row, add)).toBe(true)
     expect(api.post).toHaveBeenLastCalledWith('patient-examinations/7/finding-recommendations/', {
       action: 'accept',
       revision: 3,
@@ -137,6 +137,7 @@ describe('finding recommendations', () => {
       accepted: [{ localId: 'one', candidate }]
     })
     await flushPromises()
+    expect(review.sourceLabel('one')).toBe('Abschnittsnotiz')
     expect(review.suggestions('two', 'polyp', 'form')).toEqual([])
     expect(review.suggestions('one', 'polyp', 'form')).toEqual(['flat'])
     const apply = vi.fn()

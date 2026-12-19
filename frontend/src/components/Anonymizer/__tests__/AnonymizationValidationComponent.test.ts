@@ -13,6 +13,7 @@ interface AnonymizationStoreFixture {
   error: string | null
   current: Record<string, unknown>
   overview: Array<Record<string, unknown>>
+  isVideoReimportQueued: (id: number) => boolean
   isAnyFileProcessing: boolean
   processingFiles: unknown[]
   fetchOverview: ReturnType<typeof vi.fn>
@@ -41,6 +42,7 @@ interface HoistedTestState {
   toastStoreRef: { current: ToastStoreFixture | undefined }
   axiosGet: ReturnType<typeof vi.fn>
   axiosPost: ReturnType<typeof vi.fn>
+  axiosDelete: ReturnType<typeof vi.fn>
   routerPush: ReturnType<typeof vi.fn>
   useAuthenticatedVideoStream: ReturnType<typeof vi.fn>
 }
@@ -57,6 +59,7 @@ const hoisted = vi.hoisted((): HoistedTestState => ({
   },
   axiosGet: vi.fn(),
   axiosPost: vi.fn(),
+  axiosDelete: vi.fn(),
   routerPush: vi.fn(),
   useAuthenticatedVideoStream: vi.fn()
 }))
@@ -101,13 +104,16 @@ function requireToastStore(): ToastStoreFixture {
 vi.mock('@/api/axiosInstance', () => ({
   default: {
     get: hoisted.axiosGet,
-    post: hoisted.axiosPost
+    post: hoisted.axiosPost,
+    delete: hoisted.axiosDelete
   },
+  endoregApi: (value: string) => value,
   r: (value: string) => value,
   dtypesApi: (value: string) => `dtypes-api/${value}`
 }))
 
-vi.mock('@/stores/anonymizationStore', () => ({
+vi.mock('@/stores/anonymizationStore', async (importOriginal) => ({
+  ...await importOriginal<typeof import('@/stores/anonymizationStore')>(),
   useAnonymizationStore: () => requireAnonymizationStore()
 }))
 
@@ -139,6 +145,7 @@ vi.mock('vue-router', () => ({
 vi.mock('@/types/api/endpoints', () => ({
   endpoints: {
     anonymization: {
+      rejection: (id: number, kind: string) => `anonymization/rejections/${kind}/${String(id)}/`,
       validate: (fileId: number) => `anonymization/${String(fileId)}/validate/`
     },
     media: {
@@ -234,6 +241,7 @@ describe('AnonymizationValidationComponent', () => {
       error: null,
       current: buildPdfItem(),
       overview: [buildPdfItem()],
+      isVideoReimportQueued: () => false,
       isAnyFileProcessing: false,
       processingFiles: [],
       fetchOverview: vi.fn().mockResolvedValue(undefined),
@@ -613,7 +621,196 @@ describe('AnonymizationValidationComponent', () => {
     wrapper.unmount()
   })
 
-  it('disables Skip and Reject until the submitted approval completes', async () => {
+  function action(wrapper: ReturnType<typeof mountComponent>, label: string) {
+    return requireDefined(wrapper.findAll('button').find(button => button.text() === label), label)
+  }
+
+  it('returns to the overview on Skip without changing the file', async () => {
+    const wrapper = mountComponent()
+    await flushPromises()
+    await action(wrapper, 'Überspringen').trigger('click')
+    expect(hoisted.routerPush).toHaveBeenCalledWith({ name: 'Anonymisierung Übersicht' })
+    expect(requireAnonymizationStore().fetchNext).not.toHaveBeenCalled()
+    expect(hoisted.axiosPost).not.toHaveBeenCalled()
+    expect(hoisted.axiosDelete).not.toHaveBeenCalled()
+    wrapper.unmount()
+  })
+
+  it('only warns about earlier rejections of the selected media type', async () => {
+    const store = requireAnonymizationStore()
+    store.overview = [{ id: 5, mediaType: 'video', previouslyRejected: true }, { id: 5, mediaType: 'pdf' }]
+    const wrapper = mountComponent()
+    await flushPromises()
+    expect(wrapper.text()).not.toContain('bereits abgelehnt')
+    store.overview[1].previouslyRejected = true
+    await flushPromises()
+    expect(wrapper.text()).toContain('bereits abgelehnt')
+    wrapper.unmount()
+  })
+
+  it('keeps the review open if recording rejection fails', async () => {
+    const wrapper = mountComponent()
+    await flushPromises()
+    await action(wrapper, 'Ablehnen').trigger('click')
+    hoisted.axiosPost.mockRejectedValueOnce(new Error('failed'))
+    await open_correction(wrapper)
+    expect(hoisted.routerPush).not.toHaveBeenCalled()
+    expect(requireToastStore().error).toHaveBeenCalled()
+    expect(action(wrapper, 'Abbrechen').attributes('disabled')).toBeUndefined()
+    wrapper.unmount()
+  })
+
+  it('offers correction with the review draft after rejection', async () => {
+    const wrapper = mountComponent()
+    await flushPromises()
+    await action(wrapper, 'Ablehnen').trigger('click')
+    hoisted.axiosPost.mockResolvedValueOnce(apiResponse({ fileId: 5, fileType: 'pdf' }))
+    await open_correction(wrapper)
+    expect(hoisted.axiosPost).toHaveBeenCalledWith('anonymization/rejections/pdf/5/')
+    expect(hoisted.routerPush).toHaveBeenCalledWith({
+      name: 'Anonymisierung Korrektur', params: { fileId: '5' }, query: { mediaType: 'pdf' }
+    })
+    expect(useAnonymizationValidationDraftStore().draft?.file_id).toBe(5)
+    expect(hoisted.axiosDelete).not.toHaveBeenCalled()
+    wrapper.unmount()
+  })
+
+  it.each(['video', 'pdf'])('requires confirmation and deletes only the selected %s', async (mediaType) => {
+    const store = requireAnonymizationStore()
+    store.current = buildPdfItem({ id: 99 })
+    store.overview = ['video', 'pdf'].map(kind => ({ id: 5, mediaType: kind, anonymizationPhase: 'awaiting_validation' }))
+    requireMediaStore().isPdf = mediaType === 'pdf'
+    requireMediaStore().isVideo = mediaType === 'video'
+    const wrapper = mountComponent({ fileId: 5, mediaType })
+    const confirm = vi.spyOn(window, 'confirm').mockReturnValueOnce(false).mockReturnValue(true)
+    try {
+      await flushPromises()
+      await action(wrapper, 'Ablehnen').trigger('click')
+      const remove = action(wrapper, 'Dauerhaft löschen')
+      await remove.trigger('click')
+      expect(hoisted.axiosDelete).not.toHaveBeenCalled()
+      let finish!: (value: AxiosResponse<unknown>) => void
+      hoisted.axiosDelete.mockImplementationOnce(() => new Promise(resolve => { finish = resolve }))
+      await remove.trigger('click')
+      expect(hoisted.axiosDelete).toHaveBeenCalledWith(`anonymization/rejections/${mediaType}/5/`)
+      expect(action(wrapper, 'Überspringen').attributes('disabled')).toBeDefined()
+      expect(action(wrapper, 'Abbrechen').attributes('disabled')).toBeDefined()
+      expect(wrapper.find('button.btn-success').exists()).toBe(false)
+      finish(apiResponse({ fileId: 5, fileType: mediaType }))
+      await flushPromises()
+      expect(useAnonymizationValidationDraftStore().resume_target).toBeNull()
+      expect(hoisted.routerPush).toHaveBeenCalledWith({ name: 'Anonymisierung Übersicht' })
+      expect(hoisted.axiosPost).not.toHaveBeenCalled()
+    } finally {
+      confirm.mockRestore()
+      wrapper.unmount()
+    }
+  })
+
+  it('blocks video deletion during queued playback preparation', async () => {
+    requireMediaStore().isPdf = false
+    requireMediaStore().isVideo = true
+    requireAnonymizationStore().overview = [{
+      id: 5, mediaType: 'video', anonymizationPhase: 'awaiting_validation',
+      hlsMaterializations: [{ artifactKind: 'processed', status: 'queued' }]
+    }]
+    const wrapper = mountComponent({ fileId: 5, mediaType: 'video' })
+    await flushPromises()
+    await action(wrapper, 'Ablehnen').trigger('click')
+    expect(action(wrapper, 'Dauerhaft löschen').attributes('disabled')).toBeDefined()
+    expect(hoisted.axiosDelete).not.toHaveBeenCalled()
+    wrapper.unmount()
+  })
+
+  it.each([{ fileId: 6, fileType: 'pdf' }, { fileId: 5, fileType: 'video' }])(
+    'retains review when deletion returns a different target %o', async receipt => {
+      requireAnonymizationStore().overview = [{ id: 5, mediaType: 'pdf', anonymizationPhase: 'awaiting_validation' }]
+      const wrapper = mountComponent()
+      const confirm = vi.spyOn(window, 'confirm').mockReturnValue(true)
+      try {
+        await flushPromises()
+        await action(wrapper, 'Ablehnen').trigger('click')
+        hoisted.axiosDelete.mockResolvedValueOnce(apiResponse(receipt))
+        await action(wrapper, 'Dauerhaft löschen').trigger('click')
+        await flushPromises()
+        expect(requireToastStore().error).toHaveBeenCalled()
+        expect(requireToastStore().success).not.toHaveBeenCalled()
+        expect(hoisted.routerPush).not.toHaveBeenCalled()
+        expect(useAnonymizationValidationDraftStore().resume_target).toEqual({ file_id: 5, media_type: 'pdf' })
+      } finally {
+        confirm.mockRestore()
+        wrapper.unmount()
+      }
+    }
+  )
+
+  it('blocks ambiguous or busy deletion and keeps a failed deletion in review', async () => {
+    const store = requireAnonymizationStore()
+    const file = { id: 5, mediaType: 'pdf', anonymizationPhase: 'awaiting_validation' }
+    store.overview = [file, file]
+    const wrapper = mountComponent()
+    const confirm = vi.spyOn(window, 'confirm').mockReturnValue(true)
+    try {
+      await flushPromises()
+      await action(wrapper, 'Ablehnen').trigger('click')
+      const remove = action(wrapper, 'Dauerhaft löschen')
+      expect(remove.attributes('disabled')).toBeDefined()
+      store.overview = [{ ...file, anonymizationPhase: 'in_progress' }]
+      await flushPromises()
+      expect(remove.attributes('disabled')).toBeDefined()
+      store.overview = [file]
+      await flushPromises()
+      hoisted.axiosDelete.mockRejectedValueOnce(new Error('failed'))
+      await remove.trigger('click')
+      await flushPromises()
+      expect(requireToastStore().error).toHaveBeenCalled()
+      expect(hoisted.routerPush).not.toHaveBeenCalled()
+      expect(remove.attributes('disabled')).toBeUndefined()
+      await action(wrapper, 'Abbrechen').trigger('click')
+      expect(action(wrapper, 'Bestätigen').exists()).toBe(true)
+    } finally {
+      confirm.mockRestore()
+      wrapper.unmount()
+    }
+  })
+
+  it('discards delayed case and examination lookups after replacing the review item', async () => {
+    const requests: AbortSignal[] = []
+    const finish: Array<() => void> = []
+    hoisted.axiosGet.mockImplementation((url: string, config: { signal: AbortSignal }) => {
+      const isCase = url.endsWith('/case-resolution/')
+      requests.push(config.signal)
+      if (requests.length <= 2) {
+        return new Promise((resolve) => {
+          finish.push(() => {
+            resolve(apiResponse(isCase
+              ? { pseudoPatient: { id: 8181 } }
+              : { patientExaminationId: 9191 }))
+          })
+        })
+      }
+      return resolvedApiResponse(isCase
+        ? { pseudoPatient: { id: 8282 } }
+        : { patientExaminationId: 9292 })
+    })
+    const wrapper = mountComponent()
+    await flushPromises()
+    expect(requests).toHaveLength(2)
+    requireAnonymizationStore().current = buildPdfItem({ id: 99 })
+    await flushPromises()
+    expect(requests).toHaveLength(4)
+    expect(requests.slice(0, 2).every((signal) => signal.aborted)).toBe(true)
+    for (const complete of finish) complete()
+    await flushPromises()
+    expect(wrapper.text()).toContain('8282')
+    expect(wrapper.text()).not.toContain('8181')
+    expect(wrapper.find('option[value="9292"]').exists()).toBe(true)
+    expect(wrapper.find('option[value="9191"]').exists()).toBe(false)
+    wrapper.unmount()
+    expect(requests.every((signal) => signal.aborted)).toBe(true)
+  })
+
+  it('locks review inputs, Skip and Reject until the submitted approval completes', async () => {
     let complete!: (value: AxiosResponse<unknown>) => void
     hoisted.axiosPost.mockImplementation(
       () =>
@@ -632,6 +829,12 @@ describe('AnonymizationValidationComponent', () => {
     }
     expect(skip.attributes('disabled')).toBeDefined()
     expect(reject.attributes('disabled')).toBeDefined()
+    const inputs = [
+      field(wrapper, 'Vorname:'),
+      wrapper.get('textarea[rows="6"]'),
+      wrapper.get('#noMoreNamesConfirmation')
+    ]
+    expect(inputs.every((input) => input.element.matches(':disabled'))).toBe(true)
     complete(apiResponse({ case_resolution: { patient_examination_id: 42 } }))
     await flushPromises()
     expect(hoisted.routerPush).toHaveBeenCalledWith('/reporting/42/report-editor')
@@ -648,6 +851,7 @@ describe('AnonymizationValidationComponent', () => {
     await wrapper.find('button.btn.btn-success').trigger('click')
     await flushPromises()
     expect(requireToastStore().error).toHaveBeenCalledWith({ text })
+    expect(wrapper.get('textarea[rows="6"]').element.matches(':disabled')).toBe(false)
     expect(requireToastStore().success).not.toHaveBeenCalled()
     expect(hoisted.routerPush).not.toHaveBeenCalled()
     wrapper.unmount()

@@ -7,6 +7,7 @@
     >
 
     <ReportingHeader
+      ref="reportHeader"
       :patient="patientHeaderLabel"
       :birth-date="patientBirthDateLabel"
       :examination="examinationTypeLabel"
@@ -394,88 +395,89 @@
         Finalisierung und vorlagenabhängiger Export werden nach Paketaktivierung ergänzt.
       </div>
     </section>
-    <div
-      v-if="inBuilder && route.path === reportEditorStepTarget"
-      class="d-flex gap-2 flex-wrap align-items-end mb-3"
-    >
+    <Teleport :to="reportAiTarget ?? 'body'" :disabled="!reportAiTarget">
       <div
-        v-if="llmReport.servers.value.length"
-        class="d-flex flex-column flex-lg-row flex-lg-wrap gap-2 mt-2"
+        v-if="inBuilder && route.path === reportEditorStepTarget"
+        class="d-flex gap-2 flex-wrap align-items-center"
       >
-        <div class="reporting-setting-field">
-          <label
-            class="form-label form-label-sm mb-1"
-            for="llm-model-select"
-          >
-            KI-Modell
-          </label>
-          <select
-            id="llm-model-select"
-            class="form-select"
-            data-testid="llm-model-select"
-            :value="llmSelectionValue"
-            :disabled="llmReport.busy.value"
-            @change="onLlmModelChange"
-          >
-            <optgroup
-              v-for="server in llmReport.servers.value"
-              :key="server.id"
-              :label="server.ready ? server.label : `${server.label} (nicht erreichbar)`"
+        <div
+          v-if="llmReport.servers.value.length"
+          class="flex-grow-1 report-model-picker"
+        >
+          <div class="reporting-setting-field">
+            <label
+              class="visually-hidden"
+              for="llm-model-select"
             >
-              <option
-                v-for="model in server.models"
-                :key="`${server.id}::${model}`"
-                :value="`${server.id}::${model}`"
+              KI-Modell
+            </label>
+            <select
+              id="llm-model-select"
+              class="form-select form-select-sm"
+              data-testid="llm-model-select"
+              :value="llmSelectionValue"
+              :disabled="llmReport.busy.value"
+              @change="onLlmModelChange"
+            >
+              <optgroup
+                v-for="server in llmReport.servers.value"
+                :key="server.id"
+                :label="server.ready ? server.label : `${server.label} (nicht erreichbar)`"
               >
-                {{ model }}
-              </option>
-            </optgroup>
-          </select>
+                <option
+                  v-for="model in server.models"
+                  :key="`${server.id}::${model}`"
+                  :value="`${server.id}::${model}`"
+                >
+                  {{ model }}
+                </option>
+              </optgroup>
+            </select>
+          </div>
         </div>
+        <button
+          class="btn btn-outline-primary btn-sm mb-0"
+          type="button"
+          data-testid="generate-llm-report"
+          :disabled="llmReport.busy.value || !llmReport.available.value"
+          :aria-busy="llmReport.busy.value"
+          @click="llmReport.generate"
+        >
+          <span
+            v-if="llmReport.busy.value"
+            class="spinner-border spinner-border-sm me-1"
+            aria-hidden="true"
+          ></span>
+          {{
+            llmReport.phase.value === 'checking'
+              ? 'KI-Verfügbarkeit prüfen…'
+              : llmReport.phase.value === 'graph'
+                ? 'Untersuchungskontext laden…'
+                : llmReport.phase.value === 'generating'
+                  ? 'KI-Bericht erstellen…'
+                  : 'KI-Bericht erstellen'
+          }}
+        </button>
+
+        <small v-if="!llmReport.available.value">{{ llmReport.disabledReason.value }}</small>
       </div>
-      <button
-        class="btn btn-outline-primary btn-sm"
-        type="button"
-        data-testid="generate-llm-report"
-        :disabled="llmReport.busy.value || !llmReport.available.value"
-        :aria-busy="llmReport.busy.value"
-        @click="llmReport.generate"
+      <div
+        v-if="llmReport.error.value"
+        class="alert alert-danger py-2"
+        role="alert"
+        data-testid="llm-report-error"
       >
-        <span
-          v-if="llmReport.busy.value"
-          class="spinner-border spinner-border-sm me-1"
-          aria-hidden="true"
-        ></span>
-        {{
-          llmReport.phase.value === 'checking'
-            ? 'KI-Verfügbarkeit prüfen…'
-            : llmReport.phase.value === 'graph'
-              ? 'Untersuchungskontext laden…'
-              : llmReport.phase.value === 'generating'
-                ? 'KI-Bericht erstellen…'
-                : 'KI-Bericht erstellen'
-        }}
-      </button>
-
-      <small v-if="!llmReport.available.value">{{ llmReport.disabledReason.value }}</small>
-    </div>
-    <div
-      v-if="llmReport.error.value"
-      class="alert alert-danger py-2"
-      role="alert"
-      data-testid="llm-report-error"
-    >
-      {{ llmReport.error.value }}
-    </div>
-    <div
-      v-if="llmReport.notice.value"
-      class="alert alert-info py-2"
-      role="status"
-      data-testid="llm-report-notice"
-    >
-      {{ llmReport.notice.value }}
-    </div>
-
+        {{ llmReport.error.value }}
+      </div>
+      <div
+        v-if="llmReport.notice.value"
+        class="alert alert-info py-2"
+        role="status"
+        data-testid="llm-report-notice"
+      >
+        {{ llmReport.notice.value }}
+      </div>
+    </Teleport>
     <div
       class="reporting-workspace-grid"
       :class="{ 'has-inspector': showInspector }"
@@ -552,8 +554,8 @@
           :busy="busy"
           :selected-id="selectedEvidence?.id"
           @inspect="inspectSuggestion"
-          @accept="acceptSuggestion"
-          @reject="reject"
+          @accept="decideSuggestion"
+          @reject="decideSuggestion"
           @retry="reload"
           @add="addFindingFromRail"
           @clear="selectedSuggestionId = null"
@@ -648,6 +650,7 @@
         class="reporting-main-region"
         tabindex="-1"
         aria-label="Bericht bearbeiten"
+        @focusin="followFindingFocus"
       >
         <section
           v-if="showReadOnlyRestoredDraft"
@@ -793,7 +796,7 @@ import { normalizeReportingIndicationSelections } from './reportingIndicationCon
 import { requireResolvedReportingExamination } from './reportingExaminationResolution'
 import { useReportingKnowledgeBase } from './useReportingKnowledgeBase'
 import { reportTemplateSelectionContextKey } from './reportTemplateSelectionContext'
-import { reportBuilderContextKey } from './reportBuilderContext'
+import { reportAiTargetKey, reportBuilderContextKey } from './reportBuilderContext'
 import {
   SupersededReportingDagError,
   commitReportingDagAtomically,
@@ -925,6 +928,7 @@ const templateSelectionError = ref<string | null>(null)
 const templateAvailability = ref<TemplateAvailabilityItem[]>([])
 const templateAvailabilityError = ref<string | null>(null)
 const selectedReferenceFindingKey = ref<string | null>(null)
+const selectedSuggestionId = ref<string | null>(null)
 const findingCatalog = ref<Finding[]>([])
 let draftBootstrapGeneration = 0
 let patientOptionsRequestGeneration = 0
@@ -992,6 +996,8 @@ const activePatientExaminationId = computed(
 )
 watch([activePatientExaminationId, () => flow.authSubject], () => {
   flow.setPreferredReportFrame(null, 'idle')
+  selectedReferenceFindingKey.value = null
+  selectedSuggestionId.value = null
 })
 const findingsStepTarget = computed(() =>
   activePatientExaminationId.value
@@ -1117,6 +1123,23 @@ const stages = computed(() =>
     status: stepStatusLabel(item)
   }))
 )
+const reportAiTarget = ref<HTMLElement | null>(null)
+provide(reportAiTargetKey, reportAiTarget)
+
+// Patient context wraps at narrow widths. Keep the editor below its sticky header.
+const reportHeader = ref<{ $el: HTMLElement } | null>(null)
+watch(reportAiTarget, (target, _, onCleanup) => {
+  const header = reportHeader.value?.$el
+  const panel = target?.closest<HTMLElement>('.report-preview-panel')
+  if (!header || !panel || typeof ResizeObserver === 'undefined') return
+  const observer = new ResizeObserver(() => {
+    panel.style.setProperty('--report-header-height', `${String(header.offsetHeight)}px`)
+  })
+  observer.observe(header)
+  onCleanup(() => {
+    observer.disconnect()
+  })
+})
 provide(reportBuilderContextKey, { stages, technicalDetails: isTechnicalInspectorOpen })
 const stageIndex = computed(() => stages.value.findIndex((stage) => stage.path === route.path))
 const inBuilder = computed(() => stageIndex.value >= 0 && !!activePatientExaminationId.value)
@@ -1937,8 +1960,19 @@ function refocusAnchor(hash: string) {
   if (route.hash === hash) document.getElementById(hash.slice(1))?.focus()
 }
 
+function followFindingFocus(event: FocusEvent) {
+  if (!(event.target instanceof HTMLElement)) return
+  const key = event.target.closest<HTMLElement>('[data-finding-key]')?.dataset.findingKey
+  if (key) setReferenceFinding(key)
+}
+
+function setReferenceFinding(key: string) {
+  if (selectedReferenceFindingKey.value !== key) selectedSuggestionId.value = null
+  selectedReferenceFindingKey.value = key
+}
+
 function selectReferenceFinding(row: FindingStatusRow) {
-  selectedReferenceFindingKey.value = row.normalizedKey
+  setReferenceFinding(row.normalizedKey)
   refocusAnchor(`#${row.anchorId}`)
 }
 
@@ -4088,7 +4122,6 @@ const suggestions = computed(() =>
     return row ? [{ candidate, row }] : []
   })
 )
-const selectedSuggestionId = ref<string | null>(null)
 const selectedEvidence = computed(
   () =>
     suggestions.value.find(({ candidate }) => candidate.id === selectedSuggestionId.value)
@@ -4098,9 +4131,19 @@ function inspectSuggestion(candidate: FindingRecommendation, row: FindingStatusR
   selectedReferenceFindingKey.value = row.normalizedKey
   selectedSuggestionId.value = candidate.id
 }
-function acceptSuggestion(candidate: FindingRecommendation, row: FindingStatusRow) {
-  if (canAddFindingFromRail(row))
-    void accept(candidate, (localId) => addFindingFromRail(row, localId))
+async function decideSuggestion(candidate: FindingRecommendation, row?: FindingStatusRow) {
+  if (busy.value || (row && !canAddFindingFromRail(row))) return
+  const selected = selectedSuggestionId.value
+  const index = suggestions.value.findIndex((item) => item.candidate.id === candidate.id)
+  if (index < 0) return
+  // When deciding the last suggestion, move back one or clear the selection.
+  const next = suggestions.value.at(index + 1) ?? suggestions.value.at(-2)
+  const confirmed = row
+    ? await accept(candidate, (localId) => addFindingFromRail(row, localId))
+    : await reject(candidate)
+  if (!confirmed || selected !== selectedSuggestionId.value) return
+  if (next) inspectSuggestion(next.candidate, next.row)
+  else selectedSuggestionId.value = null
 }
 </script>
 <style scoped>
@@ -4128,6 +4171,11 @@ function acceptSuggestion(candidate: FindingRecommendation, row: FindingStatusRo
 
 .reporting-skip-link:focus {
   clip-path: none;
+}
+
+.report-model-picker {
+  flex-basis: 9rem;
+  min-width: 0;
 }
 
 .reporting-setting-field {

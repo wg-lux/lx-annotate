@@ -93,10 +93,14 @@ def cohort_response(cohort: StudyCohort) -> dict[str, object]:
     }
 
 
+class _CohortUserError(ValueError):
+    """Only fixed guidance that can safely be displayed to the caller."""
+
+
 def validated_datasets(ids: list[int], user: object) -> list[AIDataSet]:
     datasets = list(AIDataSet.objects.filter(pk__in=ids).order_by("pk"))
     if len(datasets) != len(ids):
-        raise ValueError(
+        raise _CohortUserError(
             "One or more datasets no longer exist. Reload the dataset list."
         )
     for dataset in datasets:
@@ -160,6 +164,16 @@ def dataset_examination_scope(
     return cases, counts
 
 
+def _cohort_input_error(error: ValueError) -> Response:
+    # Schema and terminology exceptions can contain submitted values and paths.
+    detail = (
+        str(error)
+        if isinstance(error, _CohortUserError)
+        else "Invalid study cohort input."
+    )
+    return Response({"detail": detail}, status=400)
+
+
 def save_definition(request: Request, cohort: StudyCohort | None = None) -> Response:
     actor_id = request.user.pk
     if actor_id is None:
@@ -197,7 +211,7 @@ def save_definition(request: Request, cohort: StudyCohort | None = None) -> Resp
                         study_id != cohort.study_id
                         or metadata.vocabulary != effective.vocabulary
                     ):
-                        raise ValueError(
+                        raise _CohortUserError(
                             "Edit the published vocabulary on its source machine."
                         )
                     # Preserve the local definition for ledger replay and YAML export.
@@ -234,8 +248,8 @@ def save_definition(request: Request, cohort: StudyCohort | None = None) -> Resp
             cohort.save()
             cohort.datasets.set(datasets)
             persist_study_definition(cohort)
-    except (ValidationError, ValueError) as error:
-        return Response({"detail": str(error)}, status=400)
+    except ValueError as error:
+        return _cohort_input_error(error)
     return Response(
         cohort_response(cohort), status=200 if request.method == "PUT" else 201
     )
@@ -277,7 +291,7 @@ def delete_cohort(request: Request, cohort: StudyCohort) -> Response:
         try:
             command = StudyCohortDelete.model_validate(request.data)
         except ValidationError as error:
-            return Response({"detail": str(error)}, status=400)
+            return _cohort_input_error(error)
     with transaction.atomic():
         cohort = StudyCohort.objects.select_for_update().get(
             pk=cohort.pk, created_by_id=request.user.pk
@@ -358,7 +372,7 @@ def dataset_study_cohorts(request: Request, dataset_id: int) -> Response:
         try:
             link = CohortDatasetLink.model_validate(request.data)
         except ValidationError as error:
-            return Response({"detail": str(error)}, status=400)
+            return _cohort_input_error(error)
         with transaction.atomic():
             dataset = AIDataSet.objects.select_for_update().get(pk=dataset_id)
             require_dataset_access(request.user, dataset)
@@ -486,8 +500,8 @@ def study_cohort_preview(request: Request) -> Response:
             )
         validate_study_terminology(definition.study_metadata)
         datasets = validated_datasets(definition.dataset_ids, request.user)
-    except (ValidationError, ValueError) as error:
-        return Response({"detail": str(error)}, status=400)
+    except ValueError as error:
+        return _cohort_input_error(error)
     cases, membership_counts = dataset_examination_scope(
         datasets, imported_ids, request.user
     )

@@ -193,6 +193,19 @@ def test_status_accepts_installed_model(configured, monkeypatch):
     assert response.data == {"ready": True, "model": "clinical-test"}
 
 
+@pytest.mark.parametrize("entry", [None, {}, {"name": []}, {"name": " "}])
+def test_invalid_model_tags_fail_closed(configured, monkeypatch, entry):
+    tags = {"models": [{"name": "clinical-test:latest"}, entry]}
+    monkeypatch.setattr(service, "request_json", lambda *_: tags)
+    status = views.report_llm_status(request("GET"))
+    assert status.status_code == 502
+    assert status.data["code"] == "invalid_response"
+    server = views.report_llm_models(request("GET")).data["servers"][0]
+    assert server["ready"] is False
+    assert server["code"] == "invalid_response"
+    assert server["models"] == []
+
+
 def test_cloud_alias_is_not_a_local_model(configured, monkeypatch):
     monkeypatch.setattr(
         service,

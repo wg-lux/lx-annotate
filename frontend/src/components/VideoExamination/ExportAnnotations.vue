@@ -625,7 +625,11 @@ const useFramePkPaths = ref(false)
 const isExporting = ref(false)
 const exportMessage = ref<ExportMessage | null>(null)
 const isBackfilling = ref(false)
-const exportJob = ref<FrameAnnotationExportJob | null>(null)
+const jobsByVideo = ref(new Map<number, FrameAnnotationExportJob>())
+const exportJob = computed(() => {
+  const id = selectedVideoId.value
+  return id === null ? null : jobsByVideo.value.get(id) ?? null
+})
 const isSaving = ref(false)
 const saveProgress = ref<ExportSaveProgress | null>(null)
 const directoryPicker = getDirectoryPicker()
@@ -638,7 +642,6 @@ watch(
   () => {
     selectionVersion++
     timelineState.value = 'ready'
-    exportJob.value = null
     exportMessage.value = null
     saveProgress.value = null
   },
@@ -843,15 +846,15 @@ const startExport = async () => {
   })
 
   isExporting.value = true
-  exportJob.value = null
+  jobsByVideo.value.delete(videoId)
   saveProgress.value = null
   try {
     const job = await startFrameAnnotationExport(payload)
-    if (selection !== selectionVersion) return
-    exportJob.value = job
+    jobsByVideo.value.set(videoId, job)
+    if (selectedVideoId.value !== videoId) return
     exportMessage.value = {
       type: 'success',
-      text: `Export ${exportJob.value.outputDir} wurde gestartet. Der Status aktualisiert sich automatisch.`
+      text: `Export ${job.outputDir} wurde gestartet. Der Status aktualisiert sich automatisch.`
     }
   } catch (error: unknown) {
     log.error('annotation-export.failed', error)
@@ -897,8 +900,9 @@ const describeFinishedJob = (job: FrameAnnotationExportJob): ExportMessage | nul
 usePolling({
   intervalMs: EXPORT_JOB_POLL_INTERVAL_MS,
   task: async () => {
+    const videoId = selectedVideoId.value
     const job = exportJob.value
-    if (!job || !ACTIVE_EXPORT_JOB_STATUSES.includes(job.status)) {
+    if (videoId === null || !job || !ACTIVE_EXPORT_JOB_STATUSES.includes(job.status)) {
       return
     }
     const next = await fetchFrameAnnotationExportJob(job.id).catch((error: unknown) => {
@@ -908,7 +912,7 @@ usePolling({
     if (!next || exportJob.value !== job || job.id !== next.id) {
       return
     }
-    exportJob.value = next
+    jobsByVideo.value.set(videoId, next)
     const finished = describeFinishedJob(next)
     if (finished) {
       exportMessage.value = finished

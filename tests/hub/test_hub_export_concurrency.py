@@ -1,7 +1,9 @@
 from __future__ import annotations
 
 from concurrent.futures import ThreadPoolExecutor
+from queue import Queue
 from threading import Event
+from time import monotonic, sleep
 from typing import cast
 from unittest.mock import Mock
 
@@ -90,7 +92,8 @@ def test_concurrent_completion_and_failure_preserve_success(
             "envelope_receipt": receipt.model_dump(mode="json"),
         },
     )
-    first_written, stale_loaded = Event(), Event()
+    first_written = Event()
+    stale_writer_pid: Queue[int] = Queue()
 
     def write_status(current: OutboundHubTransferJob, complete: bool) -> None:
         if complete:
@@ -117,9 +120,19 @@ def test_concurrent_completion_and_failure_preserve_success(
                 )
                 write_status(current, completion_first)
                 first_written.set()
-                assert stale_loaded.wait(10), (
-                    "Second thread did not load its stale snapshot"
-                )
+                pid = stale_writer_pid.get(timeout=10)
+                deadline = monotonic() + 10
+                with connections["default"].cursor() as cursor:
+                    while monotonic() < deadline:
+                        cursor.execute(
+                            "SELECT pg_backend_pid() = ANY(pg_blocking_pids(%s))",
+                            [pid],
+                        )
+                        if cursor.fetchone()[0]:
+                            break
+                        sleep(0.01)
+                    else:
+                        pytest.fail("Second writer never blocked on the first writer")
         finally:
             connections.close_all()
 
@@ -129,7 +142,9 @@ def test_concurrent_completion_and_failure_preserve_success(
             assert first_written.wait(10), "First thread did not reach its write"
             stale = OutboundHubTransferJob.objects.get(pk=job.pk)
             assert stale.local_status == "uploading"
-            stale_loaded.set()
+            with connections["default"].cursor() as cursor:
+                cursor.execute("SELECT pg_backend_pid()")
+                stale_writer_pid.put(cursor.fetchone()[0])
             write_status(stale, not completion_first)
         finally:
             connections.close_all()

@@ -8,6 +8,7 @@ import os
 from importlib import import_module
 from pathlib import Path
 from typing import Any, cast
+from urllib.parse import urlsplit
 
 from endoreg_db.config.env import env_bool
 from endoreg_db.config.identity_hashing import load_identity_salt
@@ -32,6 +33,7 @@ from .settings_base import (
     STATICFILES_STORAGE,
     STORAGES,
     TEMPLATES,
+    _insecure_dev_secret_key,
     config,
 )
 
@@ -84,7 +86,6 @@ CELERY_RESULT_BACKEND_TRANSPORT_OPTIONS = (
 )
 CELERY_TASK_DEFAULT_QUEUE = base_settings.CELERY_TASK_DEFAULT_QUEUE
 CELERY_PIPELINE_QUEUE = base_settings.CELERY_PIPELINE_QUEUE
-CELERY_FRAME_EXTRACTION_QUEUE = base_settings.CELERY_FRAME_EXTRACTION_QUEUE
 CELERY_FFMPEG_MEDIA_QUEUE = base_settings.CELERY_FFMPEG_MEDIA_QUEUE
 CELERY_INFERENCE_QUEUE = base_settings.CELERY_INFERENCE_QUEUE
 CELERY_TRAINING_QUEUE = base_settings.CELERY_TRAINING_QUEUE
@@ -110,7 +111,11 @@ if static_root_path == vite_source_root:
 # 1. SECURITY
 DEBUG = False
 
-if SECRET_KEY.startswith("***UNSAFE") or not SECRET_KEY:
+if (
+    not SECRET_KEY
+    or SECRET_KEY.startswith("***UNSAFE")
+    or SECRET_KEY == _insecure_dev_secret_key
+):
     raise RuntimeError(
         "🚨 PRODUCTION ERROR: DJANGO_SECRET_KEY is missing/unsafe! "
         "Set DJANGO_SECRET_KEY or DJANGO_SECRET_KEY_FILE.",
@@ -236,7 +241,12 @@ if not DATABASES["default"]["PASSWORD"]:
         "Set DJANGO_DB_PASSWORD or DJANGO_DB_PASSWORD_FILE.",
     )
 
-ENFORCE_AUTH = os.getenv("ENFORCE_AUTH", "1") == "1"  # default OFF
+ENFORCE_AUTH = env_bool("ENFORCE_AUTH", True)
+OIDC_VERIFY_SSL = env_bool("OIDC_VERIFY_SSL", True)
+if not ENFORCE_AUTH:
+    raise RuntimeError("ENFORCE_AUTH must be enabled in production")
+if not OIDC_VERIFY_SSL:
+    raise RuntimeError("OIDC_VERIFY_SSL must be enabled in production")
 
 TERMINOLOGY_AUTO_PROVISION = base_settings.TERMINOLOGY_AUTO_PROVISION
 TERMINOLOGY_ROOT = base_settings.TERMINOLOGY_ROOT
@@ -262,7 +272,6 @@ try:
     OIDC_OP_TOKEN_ENDPOINT = KEYCLOAK.OIDC_OP_TOKEN_ENDPOINT
     OIDC_OP_USER_ENDPOINT = KEYCLOAK.OIDC_OP_USER_ENDPOINT
     OIDC_OP_JWKS_ENDPOINT = KEYCLOAK.OIDC_OP_JWKS_ENDPOINT
-    OIDC_VERIFY_SSL = KEYCLOAK.OIDC_VERIFY_SSL
     OIDC_RP_SCOPES = oidc_scopes_with_center_groups(KEYCLOAK.OIDC_RP_SCOPES)
     OIDC_RP_SIGN_ALGO = KEYCLOAK.OIDC_RP_SIGN_ALGO
     OIDC_OP_LOGOUT_ENDPOINT = KEYCLOAK.OIDC_OP_LOGOUT_ENDPOINT
@@ -282,13 +291,25 @@ try:
 
     print("🔒 ENFORCE_AUTH=1 → Keycloak enabled (session SSO) + RBAC ON")
 except ImportError as e:
-    print(f"❌ Keycloak integration failed to load from installed packages: {e}")
-    if ENFORCE_AUTH:
-        raise RuntimeError(
-            "🚨 SECURITY ERROR: ENFORCE_AUTH=1 but Keycloak integration failed to load!",
-        ) from e
-    else:
-        print("🔓 ENFORCE_AUTH=0 → Keycloak disabled, no authentication")
+    raise RuntimeError("Production Keycloak integration failed to load") from e
+
+for _name in (
+    "KEYCLOAK_BASE_URL",
+    "OIDC_OP_DISCOVERY_ENDPOINT",
+    "OIDC_OP_AUTHORIZATION_ENDPOINT",
+    "OIDC_OP_TOKEN_ENDPOINT",
+    "OIDC_OP_USER_ENDPOINT",
+    "OIDC_OP_JWKS_ENDPOINT",
+    "OIDC_OP_LOGOUT_ENDPOINT",
+):
+    _endpoint = urlsplit(globals()[_name])
+    if (
+        _endpoint.scheme != "https"
+        or not _endpoint.hostname
+        or _endpoint.username is not None
+    ):
+        raise RuntimeError(f"{_name} requires HTTPS without embedded credentials")
+
 # Stable Hosting using NGINX, so we can trust the X-Forwarded-* headers
 USE_X_FORWARDED_HOST = True
 SECURE_PROXY_SSL_HEADER = ("HTTP_X_FORWARDED_PROTO", "https")

@@ -17,6 +17,151 @@ source_documents:
   disposition: reference
   note: Cross-repository runtime and LuxNix deployment contract.
 definition_of_done:
+- id: web_admission
+  category: functionality
+  title: Audit 3. Admit packaged web recovery through the backend
+  acceptance:
+  - Both web aliases expose Daphne at ASGI import. Management and worker invocations remain excluded and
+    argv is restored on failure.
+  required: true
+  verification:
+    kind: manual
+    instructions: Run tests/system/test_console_scripts_contract.py and check startup using the installed
+      release.
+    timeout_seconds: 600
+  assessment:
+    status: in_progress
+    evidence:
+    - kind: command
+      reference: python -m pytest -n 0 tests/system/test_console_scripts_contract.py::test_web_admits_recovery_at_asgi_import_only
+    note: Daphne import admission and argv restoration passed in the installed EndoReg 1.9.9 environment.
+      Packaged release startup still needs verification.
+    assessed_by: codex-lx-route-f4e1
+    assessed_at: '2026-12-17T15:42:46.193234Z'
+- id: release_interface
+  category: requirements
+  title: Audit 5. Verify the installed application interface
+  acceptance:
+  - Compare each LuxNix invocation with installed console scripts and management commands. Reject absent
+    required capabilities before activation.
+  required: true
+  verification:
+    kind: manual
+    instructions: Inspect the release artifact and run the installed console and service integration tests.
+    timeout_seconds: 600
+  assessment:
+    status: verified
+    evidence:
+    - kind: command
+      reference: python -m pytest -n 0 tests/system/test_console_scripts_contract.py
+    - kind: command
+      reference: PACKAGE_VERSION=1.9.4 PYTEST_DISABLE_PLUGIN_AUTOLOAD=1 python -I -m pytest -c /dev/null
+        -p no:cacheprovider --noconftest -q tests/system/test_console_scripts_contract.py::test_installed_service_interface
+    - kind: document
+      reference: docs/guides/wheel-deployment.md
+    - kind: test
+      reference: v1.9.5 local wheel SHA256 5dd0d6d829d13267ee252691147621862d91a60dee5cb888aec65c9a289cd2fe
+        tests/system/test_console_scripts_contract.py::test_installed_service_interface and tests/system/test_production_celery_routing.py
+        production routes and registered late-ack tasks
+    - kind: test
+      reference: Published 1.9.5 wheel SHA256 b599ce436ab89d917cb3c5d982a556c936bfeeb07031de017711e5c58a48136d
+        tests/system/test_console_scripts_contract.py::test_installed_service_interface and test_reject_incompatible_backend
+        with tests/system/test_production_celery_routing.py production routes and registered late-ack
+        tasks
+    - kind: command
+      reference: PACKAGE_VERSION=1.9.5 python -I -m pytest -q --noconftest tests/system/test_console_scripts_contract.py::test_installed_service_interface
+        (clean sparse environment, 1 passed in 44.82s). Nix environments used the same node plus test_reject_incompatible_backend
+        and test_reject_release_without_storage_sweep on both releases.
+    - kind: command
+      reference: PACKAGE_VERSION=1.9.5 PYTEST_DISABLE_PLUGIN_AUTOLOAD=1 python -I -m pytest -q --noconftest
+        tests/system/test_console_scripts_contract.py::test_installed_service_interface (clean sparse
+        environment, 1 passed in 9.83s)
+    note: Immutable Nix environments passed all three service interface checks for published wheels 1.9.4
+      (12.42s) and 1.9.5 (10.29s) covering 15 launchers, 28 commands, dependency constraints and native
+      HLS v1 active versus stale decisions. Missing sweep and incompatible versions failed as intended.
+      A disposable install without the native module failed on import. The sparse publication command
+      passed using isolated production settings, temporary paths and plugin autoload disabled. LuxNix
+      admission passed against temporary gc-02 state. Live activation remains separate.
+    assessed_by: codex-lx-route-f4e1
+    assessed_at: '2026-12-18T09:18:12.836553Z'
+- id: storage_replay
+  category: operations
+  title: Audit 6. Bound retries and prevent starvation
+  acceptance:
+  - Require a documented balancing use case before enablement. Concurrent dispatch and restart must preserve
+    one clinical effect per intent. Valid rows beyond refused work must progress.
+  required: true
+  verification:
+    kind: manual
+    instructions: Review hub_storage_load_balancing and run concurrent dispatch and recovery tests with
+      balancing on and off.
+    timeout_seconds: 600
+  assessment:
+    status: in_progress
+    evidence:
+    - kind: command
+      reference: python -m pytest -n 0 tests/hub/test_tasks.py
+    note: 21 dispatch tests passed including concurrent receipt delivery. See hub_storage_load_balancing
+      for recovery results and outstanding deployment checks.
+    assessed_by: codex-lx-route-f4e1
+    assessed_at: '2026-12-17T15:44:16.942347Z'
+- id: queue_retirement
+  category: testing
+  title: Audit 7. Retire the unused frame extraction queue
+  acceptance:
+  - Production settings expose no retired queue or task route. Media backfill, rendering and hub workloads
+    retain their assigned queues. Confirm legacy producers and pending messages have drained before rollout.
+  required: true
+  verification:
+    kind: manual
+    instructions: Run tests/system/test_production_celery_routing.py and review broker inventory before
+      rollout.
+    timeout_seconds: 600
+  assessment:
+    status: in_progress
+    evidence:
+    - kind: command
+      reference: python -m pytest -n 0 tests/system/test_production_celery_routing.py tests/system/test_secretspec_environment_contract.py
+    - kind: test
+      reference: tests/system/test_production_celery_routing.py
+    - kind: document
+      reference: docs/guides/segment-annotation-workflow.md
+    - kind: test
+      reference: tests/system/test_production_celery_redis_recovery.py::test_legacy_backlog_survives_current_queue_drain
+    - kind: code
+      reference: scripts/check_queue_retirement.py
+    note: Both prior routing probes passed with EndoReg DB 1.9.9. The 1.9.4 wheel retains the stale route.
+      The isolated Redis regression passed with real prefork workers using 1.9.5 release environment dependencies.
+      Priority 3 backlog, a reserved message and a legacy subscription each blocked retirement. Missing
+      worker and stopped broker returned incomplete visibility. The FFmpeg-only worker passed when idle.
+      Check historical Redis prefixes, deployed producers, worker names and broker inventory through visibility
+      and retry windows before retirement.
+    assessed_by: codex-drain-13cc
+    assessed_at: '2026-12-18T08:54:15.248694Z'
+- id: envelope_interoperability
+  category: security
+  title: Audit 8. Share the envelope protocol and retain independent tests
+  acceptance:
+  - One reviewed protocol owns key derivation and authenticated encoding. Existing envelopes remain readable.
+    Wrong recipients, altered context and truncated data fail closed without plaintext staging.
+  required: true
+  verification:
+    kind: manual
+    instructions: Exercise sender and receiver fixtures against supported release pairs including interrupted
+      transfers.
+    timeout_seconds: 600
+  assessment:
+    status: in_progress
+    evidence:
+    - kind: command
+      reference: python -m pytest -n 0 tests/hub/test_hub_export_envelope.py
+    - kind: test
+      reference: tests/contracts/hub_media_envelope_v1.yml
+    note: 12 tests passed against EndoReg DB 1.9.9 including exact replay after recipient rotation and
+      receiver authentication of a synthetic LX-Annotate 1.8.4 bundle. Adopt derive_hub_media_wrapping_key
+      when the pinned EndoReg DB release exports it. Neither 1.9.9 nor 2.0.0 provides that API.
+    assessed_by: codex-envelope-8472
+    assessed_at: '2026-12-18T08:15:26.195453Z'
 - id: guarded_model_state_consumers
   category: functionality
   title: Media repair and test fixtures preserve backend model write guards

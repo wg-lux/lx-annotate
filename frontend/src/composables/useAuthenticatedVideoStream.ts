@@ -213,7 +213,7 @@ function playlistNeedsRetry(
       { status: response.status, url }
     )
   }
-  if (/^#EXTM3U(?:\r?\n|$)/.test(response.data)) return false
+  if (/^\s*#EXTM3U(?:\r?\n|$)/.test(response.data)) return false
   if (!retriedBody) return true
   throw new AuthenticatedVideoStreamError(
     'hls_playlist_invalid_response',
@@ -256,7 +256,7 @@ async function validateHlsPlaylist(
   try {
     while (!signal.aborted) {
       const response = await requestPlaylist(url, signal, Math.max(1, deadline - Date.now()))
-      if (!playlistNeedsRetry(response, url, retriedBody)) return response.data
+      if (!playlistNeedsRetry(response, url, retriedBody)) return response.data.trimStart()
       if (response.status === 200) retriedBody = true
       onPreparing()
       await waitForPreparation(preparationDelay(response, deadline, url), signal)

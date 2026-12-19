@@ -15,13 +15,7 @@
           <h6>Textstelle</h6>
           <mark>{{ evidence.evidence }}</mark>
           <div>
-            {{
-              evidence.source === 'imported_report'
-                ? 'Importierter Bericht'
-                : evidence.source === 'llm'
-                  ? 'KI-Entwurf'
-                  : 'Abschnittsnotiz'
-            }}
+            {{ suggestionSource(evidence.source) }}
             · Zeichen {{ evidence.start + 1 }}–{{ evidence.end }}
           </div>
           <small
@@ -42,7 +36,7 @@
             class="kb-focus-block concept-panel mb-3"
             data-concept-kind="finding"
           >
-            <span class="kb-focus-label">Aktiver Befund</span>
+            <span class="kb-focus-label">Terminologie · Aktiver Befund</span>
             <strong class="kb-focus-value">{{ activeReferenceFinding }}</strong>
             <small class="kb-focus-description">{{ activeFindingDescription }}</small>
             <template v-if="tags">
@@ -188,6 +182,7 @@
 </template>
 <script setup lang="ts">
 import type { KbClassificationReference, KbAdviceRow } from './reportingFindingReference'
+import { suggestionSource } from './useFindingRecommendations'
 import type { FindingRecommendation } from '@/api/findingRecommendations'
 
 defineProps<{

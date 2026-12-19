@@ -175,7 +175,11 @@ describe('typed anonymization polling and retry', () => {
         data: url.includes('quarantine') ? { files: [] } : [row('pdf'), row('video')]
       })
     )
-    expect(await store.reimportVideo(15)).toBe(true)
+    const first = store.reimportVideo(15)
+    expect(await store.requestVideoReimport(15)).toBe(false)
+    expect(await first).toBe(true)
+    expect(post).toHaveBeenCalledTimes(1)
+    expect(store.pendingVideoReimports.size).toBe(0)
     expect(post).toHaveBeenCalledWith(
       '/api/media/videos/15/reimport/',
       {
@@ -195,6 +199,7 @@ describe('typed anonymization polling and retry', () => {
       ]
       post.mockRejectedValue(new Error(detail))
       expect(await store.reimportVideo(15)).toBe(false)
+      expect(store.pendingVideoReimports.size).toBe(0)
       expect(store.overview[0].anonymizationStatus).toBe('failed')
       expect(store.overview[0].annotationStatus).toBe('validated')
       expect(store.error).toBeNull()

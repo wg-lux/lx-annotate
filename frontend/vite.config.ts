@@ -1,4 +1,5 @@
 import { defineConfig } from 'vite'
+import type { Plugin } from 'postcss'
 import vue from '@vitejs/plugin-vue'
 import vueJsx from '@vitejs/plugin-vue-jsx'
 import vueDevTools from 'vite-plugin-vue-devtools'
@@ -8,6 +9,34 @@ import { rustWasm } from './vite.config.wasm'
 
 const __filename = fileURLToPath(import.meta.url)
 const __dirname = dirname(__filename)
+
+// Shade CSS paints only. A filter on the app would also change clinical media.
+const nightPalette: Plugin = {
+  postcssPlugin: 'lx-night-palette',
+  OnceExit(root) {
+    const colors = new Map<string, string>()
+    const literal = /#[\da-f]{3,8}\b|\b(?:rgba?|hsla?)\([\d.,% /]+\)|(?<![\w-])white(?![\w-])/gi
+    const paint = /^(?:--|background|border|color|outline|box-shadow|text-shadow|fill|stroke|caret-color|accent-color|scrollbar-color|text-decoration)/
+    root.walkDecls((decl) => {
+      if (!paint.test(decl.prop)) return
+      if (/url\(|['"]/.test(decl.value)) return
+      decl.value = decl.value.replace(literal, (color) => {
+        const name = '--lx-night-' + Buffer.from(color).toString('hex')
+        colors.set(name, color)
+        return `var(${name}, ${color})`
+      })
+    })
+    if (!colors.size) return
+    const channels = ['r', 'g', 'b'].map((c) => `calc(${c} * var(--lx-brightness))`).join(' ')
+    const palette = Array.from(colors, ([name, color]) => `${name}:rgb(from ${color} ${channels});`)
+    // Vue scopes style blocks after PostCSS. The palette belongs to the document.
+    const selector = ':root[data-night-mode]'
+    const scoped = root.source?.input.file?.includes('&scoped=')
+    root.append(`@media screen { @supports (color: rgb(from red r g b)) {
+      ${scoped ? `:global(${selector})` : selector} { ${palette.join('')} }
+    } }`)
+  }
+}
 
 export default defineConfig(({ mode }) => ({
   define: {
@@ -90,6 +119,7 @@ export default defineConfig(({ mode }) => ({
   },
 
   css: {
+    postcss: { plugins: [nightPalette] },
     preprocessorOptions: {
       scss: {
         additionalData: `@import "@/public/assets/scss/material-dashboard/_variables.scss";`
