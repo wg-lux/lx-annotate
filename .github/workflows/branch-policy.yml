@@ -1,0 +1,14 @@
+# Canonical copy: wg-lux/lx-ecosystem/standards/workflows/branch-policy.yml
+# Enforces BRANCHING.md for pull requests to main.
+name: Branch policy
+
+on:
+  pull_request:
+    branches: [main]
+    types: [opened, reopened, synchronize, edited]
+
+permissions: {}
+
+jobs:
+  branch-policy:
+    uses: wg-lux/lx-ecosystem/.github/workflows/reusable-branch-policy.yml@main
