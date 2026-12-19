@@ -1557,6 +1557,19 @@ describe('ReportingShell media preload', () => {
 
     expect(toggle?.attributes('aria-expanded')).toBe('true')
     expect(wrapper.get('#reporting-technical-inspector').text()).toContain('case-uuid-314')
+    Object.assign(hoisted.flowRef.current, {
+      draftPersistenceStatus: 'conflict',
+      draftConflict: { patientExaminationId: 314, expectedRevision: 3, currentRevision: 7 },
+      draftPersistenceError: 'private error detail'
+    })
+    await wrapper.vm.$nextTick()
+    const diagnostics = wrapper.get('[data-testid="draft-diagnostics"]').text()
+    expect(JSON.parse(diagnostics)).toMatchObject({
+      status: 'conflict',
+      localRevision: 3,
+      conflictingRevision: 7
+    })
+    expect(diagnostics).not.toMatch(/case-uuid|314|private error detail|patient/i)
   })
 
   it.each([2, 3])('protects unsaved indications when the server revision is %i', async (revision) => {
@@ -2358,12 +2371,12 @@ describe('ReportingShell media preload', () => {
     )
   })
 
-  it('prefers canonical German finding and classification labels over raw display names', async () => {
+  it.each(['Polyp', ''])('distinguishes a German finding label (%s) from a canonical code', async (nameDe) => {
     hoisted.findingsApi.getExaminationFindings.mockResolvedValue([
       {
         id: 1,
         name: 'star_upper_gi_polyp',
-        nameDe: 'Polyp',
+        nameDe,
         displayName: 'star_upper_gi_polyp',
         description: '',
         examinations: ['colonoscopy'],
@@ -2440,7 +2453,8 @@ describe('ReportingShell media preload', () => {
     const wrapper = mountShell()
     await flushPromises()
 
-    expect(wrapper.get('.kb-focus-block strong').text()).toBe('Polyp')
+    expect(wrapper.get('.kb-focus-block strong').text()).toBe(nameDe || 'star_upper_gi_polyp')
+    expect(wrapper.find('[data-testid="missing-finding-labels"]').exists()).toBe(!nameDe)
     const verbosity = wrapper.get('[data-testid="report-verbosity-select"]')
     expect(verbosity.text()).toContain('Kurz')
     expect(verbosity.text()).toContain('Ausführlich')

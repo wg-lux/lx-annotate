@@ -36,6 +36,14 @@ patients. **Bilder auswählen** contains video and frame selection.
 **Berichtsverwaltung** at `/berichtsverwaltung` handles terminology and report
 imports and catalog tags.
 
+Open **Technische Details** and check **Entwurfsdiagnose** for the current
+draft state, local revision, conflicting server revision, active terminology
+package, read-only status, superseded requests and missing finding labels.
+Only the diagnostic JSON omits case identifiers and clinical text. Keep the
+surrounding panel private. If a finding shows only a canonical code, verify it
+against the terminology package before signing. An unavailable catalog blocks
+initialization and requires a separate retry.
+
 ## Reviewing suggestions
 
 **Vorgeschlagen** in the findings list shows candidates from saved section

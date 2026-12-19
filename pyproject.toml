@@ -89,6 +89,7 @@ lx-annotate-storage-relief = "lx_annotate.cli:storage_relief"
 lx-annotate-acceptance = "lx_annotate.cli:acceptance"
 
 [tool.hatch.build]
+exclude = ["**/*.sqlite3*"]
 include = [
   "/README.md",
   "/manage.py",

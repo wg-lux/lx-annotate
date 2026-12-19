@@ -843,6 +843,7 @@ describe('AnonymizationValidationComponent', () => {
 
   it.each([
     ['processed_report_artifact_unavailable', 'Die anonymisierte PDF fehlt oder ist nicht lesbar bzw. inkonsistent. Bitte in der PDF-Korrektur speichern und prüfen, danach erneut bestätigen. Es wurde kein Bericht freigegeben.'],
+    ['examiner_identity_review_required', 'Die untersuchende Person konnte nicht eindeutig zugeordnet werden. Die Freigabe wurde nicht gespeichert. Bitte lassen Sie die Zuordnung durch die Administration prüfen.'],
     ['identity_review_required', 'Die Patientenidentität konnte nicht eindeutig zugeordnet werden. Die Freigabe wurde nicht gespeichert. Bitte lassen Sie die Zuordnung durch die Administration prüfen.']
   ])('keeps the report in review for %s', async (errorCode, text) => {
     hoisted.axiosPost.mockRejectedValue({ response: { data: { errorCode } } })

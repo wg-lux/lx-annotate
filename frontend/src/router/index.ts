@@ -514,17 +514,20 @@ export function createAppRouter(history: RouterHistory = createWebHistory('/')) 
       next()
       return
     }
-    if (flow.savingFinalReport) {
-      next()
-      return
-    }
-
     const fromPeId = reportingPatientExaminationId(from)
     const toPeId = reportingPatientExaminationId(to)
     const stayingWithinSameReportingDraft = !!fromPeId && !!toPeId && fromPeId === toPeId
 
     if (stayingWithinSameReportingDraft) {
       next()
+      return
+    }
+
+    if (flow.savingFinalReport) {
+      useToastStore().warning({
+        text: 'Der Abschlussbericht wird gespeichert. Bitte warten Sie vor dem Wechsel auf das Ergebnis.'
+      })
+      next(false)
       return
     }
 

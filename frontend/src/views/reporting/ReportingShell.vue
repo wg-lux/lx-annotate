@@ -363,6 +363,10 @@
             Fallreferenz {{ caseIdLabel }} · Untersuchung {{ activePatientExaminationId }} · Bericht
             {{ flow.mediaPreload?.latestReport?.id }} · Video
             {{ flow.mediaPreload?.latestVideo?.id }} · {{ selectedTerminologyLabel }}
+            <div v-if="recoveryDiagnostics">
+              Entwurfsdiagnose
+              <code data-testid="draft-diagnostics">{{ JSON.stringify(recoveryDiagnostics) }}</code>
+            </div>
           </div>
         </div>
       </div>
@@ -532,6 +536,15 @@
             </template>
           </nav>
         </details>
+        <p
+          v-if="inBuilder && untranslatedFindings"
+          class="small text-warning-emphasis"
+          role="status"
+          data-testid="missing-finding-labels"
+        >
+          Fehlende Befundbezeichnungen: {{ untranslatedFindings }}. Bitte prüfen Sie die
+          angezeigten Fachcodes vor dem Abschluss im Terminologiepaket.
+        </p>
         <FindingStatusRail
           v-if="inBuilder"
           :key="activePatientExaminationId ?? 0"
@@ -4067,6 +4080,29 @@ const draftSummaryLabel = computed(() => {
     ? 'Gespeichert'
     : 'Entwurf · noch nicht gespeichert'
 })
+const untranslatedFindings = computed(() =>
+  findingStatusRows.value.filter(
+    (row) => row.label === row.findingName && catalogFindingsByName.value.has(row.normalizedKey)
+  ).length
+)
+
+const recoveryDiagnostics = computed(() => {
+  const draft = flow.currentRuntimeDraft
+  if (!draft || draft.patientExaminationId !== activePatientExaminationId.value) return null
+  const conflict = flow.draftConflict?.patientExaminationId === draft.patientExaminationId
+    ? flow.draftConflict
+    : null
+  return {
+    status: flow.draftPersistenceStatus,
+    localRevision: conflict?.expectedRevision ?? draft.revision ?? 0,
+    conflictingRevision: conflict?.currentRevision ?? null,
+    activeTerminology: terminology.activeBundleKey,
+    readOnly: showReadOnlyRestoredDraft.value,
+    superseded: Boolean(supersededEvaluationNotice.value),
+    untranslatedFindings: untranslatedFindings.value
+  }
+})
+
 const contextErrors = computed(() => [
   ...new Set(
     [
