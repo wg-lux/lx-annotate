@@ -10,7 +10,7 @@ name: Daily promotion
 
 on:
   schedule:
-    - cron: "17 4 * * *" # daily, about 05:17 Europe/Berlin (UTC+1)
+    - cron: "17 4 * * *" # daily at 04:17 UTC (05:17 Berlin in winter, 06:17 in summer)
   workflow_dispatch:
     inputs:
       dry-run:
@@ -27,7 +27,10 @@ concurrency:
 jobs:
   promote:
     if: github.event_name != 'schedule' || vars.LX_PROMOTE_APP_ID != ''
-    uses: wg-lux/lx-ecosystem/.github/workflows/reusable-promote.yml@main
+    # Pinned to a reviewed hub commit, because this job receives a key that can
+    # move main. To update: change the SHA in the hub's standards/ and roll out
+    # with `lx-eco standards --write` (docs/maintenance/promotion.md).
+    uses: wg-lux/lx-ecosystem/.github/workflows/reusable-promote.yml@aa2cf8ef3842d56563709a30d316a638c121c1b0
     with:
       app-id: ${{ vars.LX_PROMOTE_APP_ID }}
       dry-run: ${{ github.event_name == 'workflow_dispatch' && inputs.dry-run }}
