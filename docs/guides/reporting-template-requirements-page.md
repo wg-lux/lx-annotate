@@ -59,6 +59,8 @@ draft before signing. **Regelhinweise** are template guidance. A review
 decision never completes template, anonymization or segment validation.
 Manual documentation remains available if extraction fails.
 
+Use **KI-Modelle laden** in the editor to list available models. The worklist and manual draft workflow do not contact the model service.
+
 **KI-Bericht erstellen** is available in the writing stage. Check the model
 label and review the draft against the findings. Generated report text is
 excluded from extraction. Do not copy it into section notes as human evidence.

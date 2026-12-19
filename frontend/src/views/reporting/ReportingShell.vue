@@ -440,6 +440,19 @@
           </div>
         </div>
         <button
+          v-else
+          type="button"
+          class="btn btn-outline-secondary btn-sm mb-0"
+          data-testid="load-llm-models"
+          :disabled="llmReport.busy.value"
+          @click="llmReport.loadModels"
+        >
+          KI-Modelle laden
+        </button>
+        <small v-if="llmReport.modelsError.value" role="status">
+          {{ llmReport.modelsError.value }}
+        </small>
+        <button
           class="btn btn-outline-primary btn-sm mb-0"
           type="button"
           data-testid="generate-llm-report"
@@ -4037,7 +4050,6 @@ watch(
 )
 
 onMounted(() => {
-  void llmReport.loadModels()
   void ensureTerminologyBundlesLoaded()
   void loadReportingLanguages()
   void patientStore.fetchPatients()

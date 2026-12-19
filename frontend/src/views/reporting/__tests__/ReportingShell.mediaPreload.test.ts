@@ -1798,6 +1798,12 @@ describe('ReportingShell media preload', () => {
     expect(wrapper.find('[data-testid="generate-llm-report"]').exists()).toBe(false)
     hoisted.routeRef.current.path = '/reporting/314/report-editor'
     await flushPromises()
+    const modelRequests = () =>
+      hoisted.axiosApi.get.mock.calls.filter(([url]) => url === 'reporting/llm/models/')
+    expect(modelRequests()).toHaveLength(0)
+    await wrapper.get('[data-testid="load-llm-models"]').trigger('click')
+    await flushPromises()
+    expect(modelRequests()).toHaveLength(1)
     const generate = wrapper.get('[data-testid="generate-llm-report"]')
     expect(generate.attributes('disabled')).toBeDefined()
     expect(generate.classes()).not.toContain('btn-primary')
