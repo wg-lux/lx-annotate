@@ -230,6 +230,7 @@ def test_editable_install_does_not_require_frontend_build(build_project):
 def test_sdist_wheel_roundtrip_and_dependency_free_installed_command(
     build_project, tmp_path
 ):
+    (build_project / "lx_annotate/db.sqlite3").touch()
     result = build(build_project, "sdist")
     assert result.returncode == 0, result.stderr
     sdist = next((build_project / "dist").glob("*.tar.gz"))
@@ -237,10 +238,15 @@ def test_sdist_wheel_roundtrip_and_dependency_free_installed_command(
     with tarfile.open(sdist) as archive:
         archive.extractall(unpacked, filter="data")
     source = next(unpacked.iterdir())
+    local_db = source / "lx_annotate/db.sqlite3"
+    assert not local_db.exists()
+    local_db.touch()
     assert (source / "hatch_build.py").is_file()
     result = build(source, "wheel")
     assert result.returncode == 0, result.stderr
     artifact = next((source / "dist").glob("*.whl"))
+    with zipfile.ZipFile(artifact) as wheel:
+        assert "lx_annotate/db.sqlite3" not in wheel.namelist()
     assert run("--wheel", artifact).returncode == 0
     environment = tmp_path / "runtime"
     venv.EnvBuilder(with_pip=False).create(environment)
