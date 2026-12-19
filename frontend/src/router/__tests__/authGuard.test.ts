@@ -73,13 +73,15 @@ describe('authentication route guard', () => {
     const auth = useAuthKcStore()
     auth.loaded = true
     auth.user = { username: 'reviewer', roles: [] }
-    vi.spyOn(auth, 'logout').mockImplementation(() => {})
-    vi.spyOn(auth, 'login').mockImplementation(() => {})
+    const logout = vi.spyOn(auth, 'logout').mockImplementation(() => {})
+    const login = vi.spyOn(auth, 'login').mockImplementation(() => {})
     const router = createAppRouter(createMemoryHistory())
 
     const result = await router.push('/reporting')
 
     expect(isNavigationFailure(result, NavigationFailureType.aborted)).toBe(true)
     expect(router.currentRoute.value.path).toBe('/')
+    expect(logout).toHaveBeenCalledOnce()
+    expect(login).not.toHaveBeenCalled()
   })
 })

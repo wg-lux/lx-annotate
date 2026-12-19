@@ -5,6 +5,7 @@ parent: null
 summary: "Clinical media annotation application and developer context entry point."
 responsibilities:
   - "Coordinate Django, Vue, external clinical packages, and developer verification."
+  - "Verify installed console scripts and Django commands before publishing a wheel."
   - "Own small deployment examples, CI configuration, and source assets at this tier."
 boundaries:
   - "Do not edit clinical data, secrets, generated bundles, or installed dependencies as source."
@@ -82,6 +83,7 @@ tests:
   command: "python scripts/lint_structure.py"
 files:
   - .github/workflows/ci-cd.yml
+  - .github/workflows/promote.yml
   - .github/workflows/wheel-testpypi.yml
   - conf_template/db.yaml
   - container/README.md

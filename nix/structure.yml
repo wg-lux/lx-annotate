@@ -32,7 +32,7 @@ entrypoints:
     purpose: "Nix service configuration"
   - name: "environment"
     file: "runtime-environment.nix"
-    purpose: "Runtime environment rendering"
+    purpose: "Render active application queues and host-owned runtime variables"
   - name: "resource priority contract"
     file: "tests/resource_priority_test.nix"
     purpose: "Evaluate foreground priority, background membership and host overrides"

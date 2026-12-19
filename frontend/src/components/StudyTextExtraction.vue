@@ -49,7 +49,9 @@
     <ul v-if="suggestions.length" class="list-group" data-test="study-text-suggestions">
       <li
         v-for="suggestion in suggestions"
+        :id="`suggestion-${suggestion.instance}`"
         :key="suggestion.instance"
+        tabindex="-1"
         class="list-group-item"
       >
         <strong>{{ suggestion.title }}</strong>
@@ -60,19 +62,25 @@
         <ul class="small mt-2">
           <li v-for="item in suggestion.evidence" :key="item">{{ item }}</li>
         </ul>
-        <div v-for="item in suggestion.classifications" :key="choice_key(item)" class="form-check">
+        <small v-if="suggestion.approved && suggestion.classifications.length" class="text-muted">
+          Klassifikationsvorschläge · Gespeicherte Auswahl hier nicht verfügbar
+        </small>
+        <component
+          :is="suggestion.approved ? 'div' : 'label'"
+          v-for="item in suggestion.classifications"
+          :key="choice_key(item)"
+          :class="{ 'form-check': !suggestion.approved }"
+        >
           <input
-            :id="`${suggestion.instance}-${choice_key(item)}`"
+            v-if="!suggestion.approved"
             v-model="selected[suggestion.instance]"
             class="form-check-input"
             type="checkbox"
             :value="choice_key(item)"
-            :disabled="suggestion.approved || busy"
+            :disabled="busy"
           />
-          <label class="form-check-label" :for="`${suggestion.instance}-${choice_key(item)}`">
-            {{ item.title }} <span class="text-muted">({{ item.evidence.join(', ') }})</span>
-          </label>
-        </div>
+          {{ item.title }} <span class="text-muted">({{ item.evidence.join(', ') }})</span>
+        </component>
         <span v-if="suggestion.approved" class="text-success" role="status">
           Als Befund übernommen
         </span>
@@ -92,7 +100,7 @@
 </template>
 
 <script setup lang="ts">
-import { computed, ref, watch } from 'vue'
+import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue'
 import type { StudyMetadata } from '@/api/studyCohortApi'
 import {
   approve_study_text_suggestion,
@@ -146,6 +154,7 @@ function reset(): void {
 
 // A different cohort or unsaved edits invalidate results computed for the old definition.
 watch(() => [props.cohortId, props.saved] as const, reset)
+onBeforeUnmount(() => { generation += 1 })
 
 async function guarded(action: (cohort_id: number) => Promise<void>): Promise<void> {
   const cohort_id = props.cohortId
@@ -168,7 +177,10 @@ async function load(cohort_id: number): Promise<void> {
   if (request_generation !== generation) return
   suggestions.value = rows
   selected.value = Object.fromEntries(
-    rows.map((row) => [row.instance, row.classifications.map(choice_key)])
+    rows.filter((row) => !row.approved).map((row) => [
+      row.instance,
+      selected.value[row.instance] ?? row.classifications.map(choice_key)
+    ])
   )
   loaded.value = true
 }
@@ -189,14 +201,27 @@ async function reload(): Promise<void> {
 
 async function approve(suggestion: StudyFindingSuggestion): Promise<void> {
   await guarded(async (cohort_id) => {
+    const request = generation
+    const index = suggestions.value.indexOf(suggestion)
     const chosen = new Set(selected.value[suggestion.instance] ?? [])
     await approve_study_text_suggestion(
       cohort_id,
       suggestion,
       suggestion.classifications.filter((item) => chosen.has(choice_key(item)))
     )
+    if (request !== generation) return
+    suggestions.value[index] = { ...suggestion, approved: true }
     emit('approved')
     await load(cohort_id)
+    await nextTick()
+    if (request !== generation) return
+    const rows = suggestions.value
+    const current = rows.findIndex((row) => row.instance === suggestion.instance)
+    const start = current < 0 ? index : current + 1
+    const next = [...rows.slice(start), ...rows.slice(0, start)].find(
+      (row) => !row.approved && row.presence === 'present' && row.instance !== suggestion.instance
+    )
+    if (next) document.getElementById(`suggestion-${next.instance}`)?.focus()
   })
 }
 </script>

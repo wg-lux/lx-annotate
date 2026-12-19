@@ -82,6 +82,7 @@ export interface ElectricalAlignmentIdentity {
 export interface ElectricalAlignedFramesPage {
   videoId: number
   measurementId: number
+  timelineVersion: 'pts_v1'
   alignment: ElectricalAlignmentIdentity
   range: {
     firstFrame: number
@@ -99,7 +100,13 @@ export interface ElectricalFramesRequest {
   measurementSourceSha256: string
   firstFrame: number
   frameCount: number
-  channelId: string
+  totalFrameCount: number
+  channel: ElectricalChannelDescriptor
+}
+
+// Response types name the supported protocol; the server's values are still checked at runtime.
+export function isSupportedElectricalProtocol(timelineVersion: string, algorithm: string): boolean {
+  return timelineVersion === 'pts_v1' && algorithm === 'electrical_frame_window_v1'
 }
 
 const FRAME_STATUSES: ReadonlySet<string> = new Set<ElectricalFrameWindowStatus>([
@@ -111,7 +118,7 @@ const FRAME_STATUSES: ReadonlySet<string> = new Set<ElectricalFrameWindowStatus>
   'unbounded_interval'
 ])
 
-function requireFrame(frame: ElectricalFrameWindow, channelId: string): void {
+function requireFrame(frame: ElectricalFrameWindow, channel: ElectricalChannelDescriptor): void {
   if (
     !Number.isSafeInteger(frame.outputFrameIndex) ||
     !Number.isFinite(frame.presentationTimeSeconds) ||
@@ -121,12 +128,13 @@ function requireFrame(frame: ElectricalFrameWindow, channelId: string): void {
   ) {
     throw new TypeError('Electrical frame window response is inconsistent')
   }
-  frame.channels.forEach((statistics) => { requireStatistics(statistics, channelId) })
+  frame.channels.forEach((statistics) => { requireStatistics(statistics, channel) })
 }
 
-function requireStatistics(statistics: ElectricalChannelStatistics, channelId: string): void {
+function requireStatistics(statistics: ElectricalChannelStatistics, channel: ElectricalChannelDescriptor): void {
   if (
-    statistics.channelId !== channelId ||
+    statistics.channelId !== channel.channelId ||
+    statistics.quantity !== channel.quantity || statistics.unit !== channel.unit ||
     ![statistics.mean, statistics.minimum, statistics.maximum].every(Number.isFinite) ||
     statistics.minimum > statistics.mean || statistics.mean > statistics.maximum
   ) throw new TypeError('Electrical channel statistics are inconsistent')
@@ -151,7 +159,7 @@ function requirePageRange(page: ElectricalAlignedFramesPage, request: Electrical
   const count = Math.min(request.frameCount, range.totalFrameCount - request.firstFrame)
   const end = request.firstFrame + count
   if (
-    !Number.isSafeInteger(range.totalFrameCount) || count <= 0 ||
+    range.totalFrameCount !== request.totalFrameCount || count <= 0 ||
     range.frameCount !== count || page.frames.length !== count ||
     range.nextFirstFrame !== (end < range.totalFrameCount ? end : null)
   ) throw new TypeError('Electrical frame pagination is inconsistent')
@@ -172,11 +180,12 @@ export async function fetchElectricalAlignedFrames(
         generation_content_hash: request.generationContentHash,
         first_frame: request.firstFrame,
         frame_count: request.frameCount,
-        channel_id: request.channelId
+        channel_id: request.channel.channelId
       }
     })
   )
   if (
+    !isSupportedElectricalProtocol(data.timelineVersion, data.alignment.algorithm) ||
     data.alignment.measurementSourceSha256 !== request.measurementSourceSha256 ||
     data.videoId !== request.videoId ||
     data.measurementId !== request.measurementId ||
@@ -187,7 +196,7 @@ export async function fetchElectricalAlignedFrames(
   }
   requirePageRange(data, request)
   data.frames.forEach((frame, index) => {
-    requireFrame(frame, request.channelId)
+    requireFrame(frame, request.channel)
     if (frame.outputFrameIndex !== request.firstFrame + index) {
       throw new TypeError('Electrical frames are not consecutive')
     }

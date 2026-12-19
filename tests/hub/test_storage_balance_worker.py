@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import cast
 from uuid import uuid4
@@ -349,6 +349,7 @@ class _FakeClient:
     def prepare_and_store(
         self,
         *,
+        expected_plaintext_sha256: str,
         source_path: Path,
         staging_directory: Path,
         idempotency_key: str,
@@ -361,6 +362,7 @@ class _FakeClient:
             idempotency_key=idempotency_key,
             artifact_kind=artifact_kind,
         )
+        assert self.prepared.envelope.plaintext_sha256 == expected_plaintext_sha256
         return self.prepared, StorageWriteReceipt(
             ciphertext_sha256=self.prepared.ciphertext_sha256,
             ciphertext_size=self.prepared.ciphertext_size,
@@ -544,6 +546,27 @@ def test_processed_ingest_places_envelopes_and_exactly_replays(tmp_path: Path) -
     worker_config = StorageBalanceWorkerConfig(
         staging_directory=tmp_path / "staging-ingest",
     )
+    for kind in (
+        StorageTransferArtifactKind.ANONYMIZED_VIDEO,
+        StorageTransferArtifactKind.VIDEO_HLS,
+        StorageTransferArtifactKind.STREAMABLE_VIDEO,
+        StorageTransferArtifactKind.PROCESSED_REPORT,
+    ):
+        with pytest.raises(ValueError, match="approved digest"):
+            replace(request, artifact_kind=kind, media_lease_video_id=1)
+    with pytest.raises(ValueError, match="approved digest"):
+        ingest_processed_storage_artifact(
+            request=replace(
+                request,
+                artifact_kind=StorageTransferArtifactKind.PROCESSED_REPORT,
+                approved_sha256="0" * 64,
+            ),
+            runtime=runtime,
+            worker_config=worker_config,
+            client_factory=lambda _key: pytest.fail(
+                "unapproved bytes reached transport"
+            ),
+        )
     first = ingest_processed_storage_artifact(
         request=request,
         runtime=runtime,

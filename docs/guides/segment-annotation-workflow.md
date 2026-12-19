@@ -79,11 +79,10 @@ journalctl -u lx-annotate-celery-inference-worker.service -f -o short-iso
 ### Segment censorship / outside blackening
 
 Outside-segment censorship dispatches `endoreg_db.video_post_validation_rebuild`.
-This is intentionally routed to the frame extraction queue because the rebuild
-can perform staged media/frame regeneration.
+The FFmpeg worker handles staged media regeneration.
 
-- Celery queue: `frame_extraction`
-- Systemd service: `lx-annotate-celery-frame-extraction-worker.service`
+- Celery queue: `ffmpeg_media`
+- Systemd service: `lx-annotate-celery-ffmpeg-worker.service`
 - Typical log terms: `video_post_validation_rebuild`, `blacken-outside`,
   `Starting staged frame extraction`, `Running FFmpeg`, `cleanup_`,
   `Task ... received`, `succeeded`, `failed`
@@ -91,7 +90,7 @@ can perform staged media/frame regeneration.
 Monitor it with:
 
 ```bash
-journalctl -u lx-annotate-celery-frame-extraction-worker.service -f -o short-iso
+journalctl -u lx-annotate-celery-ffmpeg-worker.service -f -o short-iso
 ```
 
 ### Combined operator view
@@ -102,7 +101,7 @@ Use this when testing both buttons from the UI:
 journalctl \
   -u lx-annotate-boot.service \
   -u lx-annotate-celery-inference-worker.service \
-  -u lx-annotate-celery-frame-extraction-worker.service \
+  -u lx-annotate-celery-ffmpeg-worker.service \
   -f -o short-iso | rg -i 'rerun-predictions|blacken-outside|video_temporal_inference|video_post_validation_rebuild|Task .*received|succeeded|failed|Running FFmpeg|Starting staged frame extraction|cleanup_|predicting_segments'
 ```
 
@@ -111,6 +110,50 @@ print `endoreg_db.video_temporal_inference` and
 `endoreg_db.video_post_validation_rebuild` in its startup task registry, but
 queue routing decides which worker consumes the task. Do not use it as the
 primary journal for these two buttons.
+
+### Retiring the legacy extraction queue
+
+To rehearse with synthetic messages on a disposable Redis socket, run
+`python -m pytest -n 0 tests/system/test_production_celery_redis_recovery.py::test_legacy_backlog_survives_current_queue_drain`
+with `redis-server` on PATH. The test verifies that draining FFmpeg leaves
+the legacy message pending. Fleet checks still require live broker inventory.
+
+For a snapshot run `python -m scripts.check_queue_retirement worker1@host worker2@host`
+from the matching checkout with the deployed settings. Replace the examples
+with every expected Celery worker nodename for this Redis virtual host.
+The probe sends transient Celery inspection queries and reads Redis counts.
+It never consumes, requeues or acknowledges application work. Exit 1 means
+a nonempty legacy queue, a legacy consumer or task, or any broker-wide
+unacknowledged entries. Repeat on a quiet broker because unrelated reservations
+also count. Exit 2 means incomplete visibility, including missing or unexpected
+workers. Exit 0 describes one observation only. Verify historical priority
+steps and key prefixes still match the active Redis transport configuration.
+
+Check active subscriptions against each host's effective LuxNix worker modes.
+The maintenance worker serves `maintenance` and `default`. The pipeline,
+FFmpeg and inference workers normally start automatically. Training and LLM
+inference default to manual activation. Hub transfer starts automatically for
+outbound transfer with certificate provisioning ready or for enabled balancing.
+Confirm an active consumer before submitting work to an optional queue.
+
+Before a rolling update, use the deployment inventory and read-only broker
+monitoring for each broker and virtual host. A healthy FFmpeg worker tells you
+nothing about messages left in the legacy queue.
+
+1. Account for all web, watcher, worker and scheduler versions, including
+   disconnected nodes and rollback candidates. Confirm they cannot enqueue
+   `endoreg_db.frame_extraction_request`. A stale route alone does not prove
+   a producer is active.
+2. Check ready counts across every priority bucket of `frame_extraction`.
+   Inspect active, reserved, scheduled, retried and unacknowledged deliveries
+   for the retired task across workers. Record counts and versions only.
+   Missing worker responses or unknown ownership block retirement.
+3. If any work remains, retain it and arrange completion through the previously
+   approved compatible release. Never purge, manually acknowledge production
+   messages or redirect them to the FFmpeg queue. Verify durable outcomes.
+4. Repeat the checks through the configured visibility and retry windows and
+   any outstanding future schedules. Confirm zero pending work and zero new
+   submissions before releasing the replacement. Recheck after cutover.
 
 ## Training Notes
 

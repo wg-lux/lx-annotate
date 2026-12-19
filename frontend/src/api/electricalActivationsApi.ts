@@ -33,7 +33,17 @@ export interface ActivationCoverage {
   endSeconds: number | null
 }
 
+export const dateLabels = {
+  confirmed: 'Aufnahmedatum in Rohmetadaten und Dateiname stimmt mit dem Protokoll überein.',
+  metadata_only: 'Aufnahmedatum nur in den Rohmetadaten bestätigt.',
+  filename_only: 'Aufnahmedatum nur im Dateinamen bestätigt.',
+  conflict: 'Widersprüchliche Datumsangaben oder Aufnahmeidentität.',
+  no_overlap: 'Kein gemeinsames Aufnahmedatum mit dem Protokoll.',
+  unavailable: 'Kein Aufnahmedatum für den Abgleich verfügbar.'
+}
+
 export interface ActivationPage {
+  recordingDateMatch?: keyof typeof dateLabels
   videoId: number
   activationLogId: number
   sourceSha256: string
@@ -79,8 +89,8 @@ export async function fetchActivationsOverview(videoId: number, signal?: AbortSi
 
 function requireSummary(summary: ActivationSummary): void {
   const values = [summary.durationS, summary.averagePowerW, summary.energyJ]
-  if (!values.every(value => typeof value === 'string' && value.trim() !== '' && Number.isFinite(Number(value)) && Number(value) >= 0) ||
-      !Number.isFinite(Date.parse(summary.startedAt)) || typeof summary.modeLabel !== 'string') {
+  if (!values.every(value => typeof value === 'string' && /^\d+(?:\.\d+)?(?:e[+-]?\d+)?$/i.test(value) && Number.isFinite(Number(value)) && Number(value) >= 0) ||
+      !Number.isFinite(Date.parse(summary.startedAt)) || typeof summary.modeLabel !== 'string' || !summary.modeLabel.trim()) {
     throw new TypeError('Ungültige Aktivierungszusammenfassung.')
   }
 }
@@ -114,6 +124,9 @@ export async function fetchActivationPage(request: ActivationRequest, signal?: A
       activation_count: request.activationCount
     } })
   )
+  if (data.recordingDateMatch !== undefined && !Object.prototype.hasOwnProperty.call(dateLabels, data.recordingDateMatch)) {
+    throw new TypeError('Ungültiger Datumsabgleich.')
+  }
   if (data.videoId !== request.videoId || data.activationLogId !== request.log.id ||
       data.sourceSha256 !== request.log.sourceSha256 || data.generationContentHash !== request.generationContentHash ||
       data.timelineVersion !== 'pts_v1' || data.algorithm !== 'activation_frame_coverage_v1') {

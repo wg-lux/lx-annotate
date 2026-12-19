@@ -22,11 +22,12 @@ let
   dbTasks = (
     import ./db.nix { inherit config pkgs lib; }
   );
+  devTasks = import ./dev.nix { inherit pkgs lib; };
   versionTasks = (
     import ./version.nix { inherit config pkgs lib; }
   );
 
   customTasks = {
-  } //envTasks //deployTasks //vueTasks //uvTasks //dbTasks //versionTasks;
+  } //envTasks //deployTasks //vueTasks //uvTasks //dbTasks //versionTasks //devTasks;
 
 in customTasks

@@ -8,10 +8,11 @@ from asgiref.sync import async_to_sync
 from streamlit.testing.v1 import AppTest
 
 
-def render(function, data):
+def render(function, data, **app_options):
     app = AppTest.from_string(
         f"import streamlit as st\nfrom lx_annotate.analytics import {function}\n"
-        f"{function}(st.session_state.report)"
+        f"{function}(st.session_state.report)",
+        **app_options,
     )
     app.session_state.report = data
     app.run()
@@ -172,7 +173,8 @@ def test_study_diagram_switches_between_reported_rates_outcomes_and_inclusion():
         unassignedUnits=3,
         ambiguousUnits=1,
     )
-    app = render("study_diagram", analysis)
+    # Cold chart imports can exceed AppTest's three seconds on busy pytest workers.
+    app = render("study_diagram", analysis, default_timeout=15)
 
     def chart_data():
         assert not app.exception

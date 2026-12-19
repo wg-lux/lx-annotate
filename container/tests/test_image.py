@@ -130,30 +130,42 @@ import numpy as np
 import torch
 import torchvision
 import torchaudio
-from torio.utils import ffmpeg_utils
 import numba
 import cv2
 import onnxruntime
-import decord
+from onnxruntime.datasets import get_example
 for name, version in json.loads(sys.argv[1]).items():
     assert metadata.version(name).split('+')[0] == version, name
 gpu = sys.argv[2] == 'cuda'
-assert torch.version.cuda == ('12.4' if gpu else None)
-assert ffmpeg_utils.get_versions()['libavcodec'][0] == 60
+assert torch.version.cuda == ('13.0' if gpu else None)
+audio = torchaudio.functional.resample(torch.ones(1600), 16000, 8000)
+assert audio.shape == (800,) and torch.isfinite(audio).all()
+assert torch.allclose(audio[32:-32], torch.ones(736), atol=0.01)
 array = np.zeros((2, 2), dtype=np.float32)
 assert torch.from_numpy(array).shape == (2, 2)
 assert cv2.resize(array, (4, 4)).shape == (4, 4)
 assert 'CPUExecutionProvider' in onnxruntime.get_available_providers()
 assert torchvision.ops.nms(torch.tensor([[0., 0., 1., 1.]]), torch.tensor([1.]), 0.5).tolist() == [0]
 assert numba.njit(lambda value: value + 1)(1) == 2
-with tempfile.TemporaryDirectory() as directory:
-    video = directory + '/probe.mp4'
+def check_video(directory, codec, width, height):
+    video = f'{directory}/{codec}.mp4'
     subprocess.run(['ffmpeg', '-loglevel', 'error', '-f', 'lavfi', '-i',
-                    'color=c=black:s=64x64:r=2', '-frames:v', '2', '-c:v', 'libx264',
+                    f'testsrc2=size={width}x{height}:rate=5', '-frames:v', '5', '-c:v', codec,
                     '-pix_fmt', 'yuv420p', video], check=True)
-    reader = decord.VideoReader(video)
-    assert len(reader) == 2
-    assert reader[0].asnumpy().shape == (64, 64, 3)
+    reader = cv2.VideoCapture(video)
+    try:
+        for index in range(5):
+            ok, frame = reader.read()
+            assert ok and frame.shape == (height, width, 3), (codec, index)
+            if index == 0:
+                first = frame.copy()
+        assert not reader.read()[0], codec
+        assert not np.array_equal(first, frame), codec
+    finally:
+        reader.release()
+
+with tempfile.TemporaryDirectory() as directory:
+    check_video(directory, 'libx264', 128, 96)
     if gpu:
         assert torch.cuda.is_available(), 'CUDA device/driver is required for GPU acceptance'
         device = torch.device('cuda:0')
@@ -163,33 +175,23 @@ with tempfile.TemporaryDirectory() as directory:
                                    torch.tensor([1.], device=device), 0.5).tolist() == [0]
         torch.cuda.synchronize()
 
-        import onnx
-        from onnx import helper, TensorProto
         assert 'CUDAExecutionProvider' in onnxruntime.get_available_providers()
-        model = helper.make_model(helper.make_graph(
-            [helper.make_node('MatMul', ['x', 'y'], ['z'])], 'gpu-acceptance',
-            [helper.make_tensor_value_info(name, TensorProto.FLOAT, [2, 2]) for name in ('x', 'y')],
-            [helper.make_tensor_value_info('z', TensorProto.FLOAT, [2, 2])]),
-            opset_imports=[helper.make_opsetid('', 17)], ir_version=10)
         options = onnxruntime.SessionOptions()
         options.add_session_config_entry('session.disable_cpu_ep_fallback', '1')
         options.enable_profiling = True
         options.profile_file_prefix = directory + '/onnx-profile'
-        session = onnxruntime.InferenceSession(model.SerializeToString(), sess_options=options,
+        session = onnxruntime.InferenceSession(get_example('mul_1.onnx'), sess_options=options,
                                                providers=['CUDAExecutionProvider'])
         assert session.get_providers()[0] == 'CUDAExecutionProvider'
-        eye = np.eye(2, dtype=np.float32)
-        assert np.array_equal(session.run(None, {'x': eye, 'y': eye})[0], eye)
+        # ONNX Runtime ships this graph with fixed multipliers 1 through 6.
+        values = np.arange(6, dtype=np.float32).reshape(3, 2)
+        assert np.array_equal(session.run(None, {'X': values})[0], values * (values + 1))
         with open(session.end_profiling()) as stream:
             providers = [event['args']['provider'] for event in json.load(stream)
                          if event.get('cat') == 'Node' and 'provider' in event.get('args', {})]
         assert providers and set(providers) == {'CUDAExecutionProvider'}, providers
 
-        nvenc = directory + '/nvenc.mp4'
-        subprocess.run(['ffmpeg', '-loglevel', 'error', '-f', 'lavfi', '-i',
-                        'color=c=black:s=256x256:r=2', '-frames:v', '2', '-c:v', 'h264_nvenc',
-                        '-pix_fmt', 'yuv420p', nvenc], check=True)
-        assert len(decord.VideoReader(nvenc)) == 2
+        check_video(directory, 'h264_nvenc', 256, 256)
 """,
         json.dumps(expected),
         PROFILE,

@@ -17,6 +17,7 @@ from lx_annotate.views.ai_dataset_splits import (
     dataset_split_plans,
 )
 from lx_annotate.views.anonymization_overview import (
+    AnonymizationRejectionView,
     LifecycleAnonymizationOverviewView,
     LifecycleUploadJobDismissView,
     LifecycleUploadJobRetryView,
@@ -51,6 +52,7 @@ from lx_annotate.views.hub_export import (
     hub_export_retry,
     hub_export_unmark,
 )
+from lx_annotate.views.lx_ai_jobs import lx_ai_job
 from lx_annotate.views.monitoring import monitoring_snapshot
 from lx_annotate.views.quarantine import quarantine_overview
 from lx_annotate.views.remote_machines import remote_machines
@@ -87,6 +89,11 @@ from lx_annotate.views.video_state_repair import VideoStateRepairView
 from lx_annotate.views.video_transcode_jobs import VideoTranscodeJobsView
 
 urlpatterns = [
+    path(
+        "settings/application/model_training/lx-ai/<int:center_id>/<uuid:job_id>/",
+        lx_ai_job,
+        name="lx-ai-job",
+    ),
     path(
         "media/studies/cohorts/<int:cohort_id>/capture/",
         study_cohort_capture,
@@ -209,6 +216,11 @@ urlpatterns = [
         "anonymization/upload-jobs/<uuid:job_id>/dismiss/",
         LifecycleUploadJobDismissView.as_view(),
         name="anonymization_upload_job_dismiss",
+    ),
+    path(
+        "anonymization/rejections/<str:media_type>/<int:file_id>/",
+        AnonymizationRejectionView.as_view(),
+        name="anonymization_rejection",
     ),
     path(
         "anonymization/items/overview/",

@@ -10,6 +10,21 @@ responsibilities:
 boundaries:
   - "Do not mutate production data or treat fixtures as deployment sources."
 entrypoints:
+  - name: "LX-AI Job API"
+    file: "api/test_lx_ai_jobs.py"
+    purpose: "Exercise training permissions, center isolation and the bounded LuxNix socket protocol."
+  - name: "Study recovery rehearsal"
+    file: "integration/test_release_restore.py"
+    purpose: "Restore synthetic imports to a second PostgreSQL server and verify restart, provenance, replay and export"
+  - name: "Offline AI operation example"
+    file: "system/test_ai_operation.py"
+    purpose: "Check synthetic frame suggestions against canonical OpenAPI contracts"
+  - name: "Synthetic de-identification benchmarks"
+    file: "system/test_deidentification.py"
+    purpose: "Check device masks, timelines and PDF release channels"
+  - name: "installed wheel interface"
+    file: "system/test_console_scripts_contract.py"
+    purpose: "Verify launchers, commands, package requirements and native HLS decisions using isolated production settings on read-only installs."
   - name: "atomic compute client"
     file: "system/test_atomic_compute.py"
     purpose: "Check site-only Celery routing, timing sample isolation and fail-closed receipt validation."
@@ -41,7 +56,11 @@ tests:
 files:
   - system/test_streamlit_analytics.py
   - media_state_helpers.py
-  - system/test_console_scripts_contract.py
+  - system/test_production_celery_routing.py
+  - system/test_production_celery_redis_recovery.py
+  - hub/test_tasks.py
+  - hub/test_hub_export_envelope.py
+  - contracts/hub_media_envelope_v1.yml
   - contracts/electrical_timestamp_mapping.yml
   - contracts/test_electrical_timestamp_mapping.py
   - contracts/test_frontend_backend_api_contract.py
@@ -53,3 +72,4 @@ files:
   - api/test_video_state_repair_transcode.py
   - api/test_dataset_lifecycle.py
   - system/test_identity_response_boundary.py
+  - system/test_dev_setup.py

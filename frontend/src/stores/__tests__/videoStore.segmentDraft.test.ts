@@ -360,6 +360,36 @@ describe('VideoStore segment drafts', () => {
     expect(axiosPost).not.toHaveBeenCalled()
   })
 
+  it('requires the deleted ID before enabling undo and preserves edits for retry', async () => {
+    const store = await createStoreWithVideo()
+    axiosPost.mockResolvedValueOnce(createdResponse())
+    await store.createFiveSecondSegment(DRAFT_START_SECONDS, 'polyp')
+    store.patchSegmentLocally(SAVED_SEGMENT_ID, { endTime: 20 })
+    axiosPost.mockResolvedValueOnce({ data: { deleted: [SAVED_SEGMENT_ID + 1] } })
+    expect(await store.deleteSegment(SAVED_SEGMENT_ID)).toBe(false)
+    expect(store.allSegments[0]).toMatchObject({ id: SAVED_SEGMENT_ID, endTime: 20, isDirty: true })
+    expect(store.errorMessage).toBeTruthy()
+    axiosPost.mockResolvedValueOnce({ data: { deleted: [SAVED_SEGMENT_ID] } })
+    expect(await store.deleteSegment(SAVED_SEGMENT_ID)).toBe(true)
+    expect(store.allSegments).toHaveLength(0)
+    expect(store.errorMessage).toBe('')
+  })
+
+  it('isolates a late delete failure from the newly selected timeline', async () => {
+    const store = await createStoreWithVideo()
+    axiosPost.mockResolvedValueOnce(createdResponse())
+    await store.createFiveSecondSegment(DRAFT_START_SECONDS, 'polyp')
+    const request = deferred<never>()
+    axiosPost.mockReturnValueOnce(request.promise)
+    const pending = store.deleteSegment(SAVED_SEGMENT_ID)
+    store.setCurrentVideo(VIDEO_ID + 1)
+    request.reject(new Error('old delete failed'))
+    expect(await pending).toBe(false)
+    expect(store.errorMessage).toBe('')
+    expect(store.allSegments).toHaveLength(0)
+    expect(Object.values(store.segmentsByLabel).flat()).toHaveLength(0)
+  })
+
   it('keeps unacknowledged updates dirty instead of reporting a successful save', async () => {
     const store = await createStoreWithVideo()
     axiosPost.mockResolvedValueOnce(createdResponse())

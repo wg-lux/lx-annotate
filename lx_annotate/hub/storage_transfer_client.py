@@ -586,6 +586,7 @@ class StorageTransferClient:
     def prepare_and_store(
         self,
         *,
+        expected_plaintext_sha256: str,
         source_path: Path,
         staging_directory: Path,
         idempotency_key: str,
@@ -600,6 +601,8 @@ class StorageTransferClient:
             idempotency_key=idempotency_key,
             artifact_kind=artifact_kind,
         )
+        if prepared.envelope.plaintext_sha256 != expected_plaintext_sha256:
+            raise ValueError("storage envelope differs from the approved digest")
         return prepared, self.store(prepared, idempotency_key=idempotency_key)
 
     def _url(self, path: str) -> str:

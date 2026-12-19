@@ -2,9 +2,33 @@ from __future__ import annotations
 
 import re
 
+import pytest
+from django.http import HttpResponse
+from django.middleware.clickjacking import XFrameOptionsMiddleware
+from django.test import RequestFactory, override_settings
 from django.urls import get_resolver
 
 from lx_annotate.management.commands.export_route_manifest import _walk
+from lx_annotate.middleware import PdfStreamFrameOptionsMiddleware
+
+
+@pytest.mark.parametrize(
+    ("path", "expected"),
+    [
+        ("/endoreg-api/media/pdfs/12/stream/?type=processed", "SAMEORIGIN"),
+        ("/api/media/pdfs/12/stream", "SAMEORIGIN"),
+        ("/dtypes-api/media/pdfs/12/stream/", "DENY"),
+        ("/endoreg-api/media/videos/12/stream/", "DENY"),
+        ("/endoreg-api/media/pdfs/12/stream/extra", "DENY"),
+        ("/endoreg-api/media/pdfs/invalid/stream/", "DENY"),
+    ],
+)
+@override_settings(X_FRAME_OPTIONS="DENY")
+def test_only_pdf_streams_allow_same_origin_frames(path: str, expected: str) -> None:
+    handler = XFrameOptionsMiddleware(
+        PdfStreamFrameOptionsMiddleware(lambda request: HttpResponse())
+    )
+    assert handler(RequestFactory().get(path))["X-Frame-Options"] == expected
 
 
 def _normalize_backend_route(path: str) -> str:

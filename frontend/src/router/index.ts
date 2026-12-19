@@ -247,6 +247,12 @@ export function createAppRouter(history: RouterHistory = createWebHistory('/')) 
         }
       },
       {
+        path: '/scientific-exports',
+        name: 'Wissenschaftliche Exporte',
+        component: () => import('@/views/ScientificExports.vue'),
+        meta: { description: 'Lokale Tabellen auswerten und wissenschaftliche Diagramme exportieren.' }
+      },
+      {
         path: '/export',
         name: 'Export',
         component: () => import('@/views/Export.vue'),
@@ -416,28 +422,9 @@ export function createAppRouter(history: RouterHistory = createWebHistory('/')) 
       return
     }
 
-    // Logged in but missing global role → you can later refine this
-    // Logged in but missing global role → block navigation cleanly
-    //if (!auth.roles.includes('endoregdb_user')) {
-    // OPTIONAL: show a toast (if you like)
-    // const toast = useToastStore()
-    // toast.error({ text: 'Sie haben keinen Zugriff auf diese Anwendung. Bitte wenden Sie sich an den Administrator.' })
-
-    // Cancel navigation, stay on current page (no infinite redirect)
-    //return next(false)
-    // }
-
     if (!auth.roles.includes('endoregdb_user')) {
-      const toast = useToastStore()
-
-      toast.error({
-        text: 'You are not authorized to access this system.'
-      })
-
-      // Force logout and redirect to Keycloak login
-      auth.logout() // <-- ENSURE this calls keycloak.logout()
-      auth.login() // <-- send to Keycloak login, not internal route
-
+      useToastStore().error({ text: 'Sie haben keine Berechtigung für diese Anwendung.' })
+      auth.logout()
       next(false)
       return
     }

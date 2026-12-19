@@ -141,7 +141,8 @@ let
       deploymentRole = cfg.deploymentRole;
       xdgDataHome = cfg.stateDir;
       extra = {
-        ENFORCE_AUTH = "0";
+        ENFORCE_AUTH = if cfg.settingsModule == "lx_annotate.settings.settings_dev" then "0" else "1";
+        OIDC_VERIFY_SSL = "1";
       };
     }
     // cfg.extraEnv;

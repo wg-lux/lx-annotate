@@ -83,12 +83,17 @@ def full_export_import_task(session_id: str, apply: bool) -> str:
     return run(UUID(session_id), apply=bool(apply)).value
 
 
+def _storage_deployed() -> bool:
+    """Observers may run during an operator pause, never on a disabled deployment."""
+    return getattr(settings, "ENDOREG_ENABLE_STORAGE_BALANCING", False) is True
+
+
 def _storage_balancing_enabled() -> bool:
     """Re-check the runtime kill switch when a queued task actually starts."""
 
     from django.db.utils import OperationalError, ProgrammingError
 
-    if not bool(getattr(settings, "ENDOREG_ENABLE_STORAGE_BALANCING", False)):
+    if not _storage_deployed():
         return False
     try:
         from endoreg_db.services.hub.storage_operator_control import (
@@ -127,57 +132,67 @@ def dispatch_storage_operator_control_receipt_task(
     from uuid import UUID
 
     from celery import chain
-    from django.db import transaction
+    from django.db import connection, transaction
     from django.utils import timezone
     from endoreg_db.models import StorageOperatorControlReceipt
 
     from .models import StorageOperatorDispatchReceipt
 
     receipt = StorageOperatorControlReceipt.objects.get(
-        pk=UUID(str(operator_receipt_id)),
+        pk=UUID(str(operator_receipt_id))
     )
+    if receipt.action not in {"pause", "resume"} and not _storage_deployed():
+        return False
+    failure: Exception | None = None
     with transaction.atomic():
-        dispatch, _created = (
-            StorageOperatorDispatchReceipt.objects.select_for_update().get_or_create(
-                operator_receipt_id=receipt.pk,
-                defaults={
-                    "action": str(receipt.action),
-                    "control_version": int(receipt.control_version),
-                },
+        # Serialize publication even before the outbox row exists. A worker
+        # crash releases the lock and permits replay of the same receipt.
+        with connection.cursor() as cursor:
+            cursor.execute(
+                "SELECT pg_try_advisory_xact_lock(%s)",
+                [int.from_bytes(receipt.pk.bytes[:8], signed=True)],
             )
+            if not cursor.fetchone()[0]:
+                return False
+        dispatch, _ = StorageOperatorDispatchReceipt.objects.get_or_create(
+            operator_receipt_id=receipt.pk,
+            defaults={
+                "action": str(receipt.action),
+                "control_version": int(receipt.control_version),
+            },
         )
-        if dispatch.action != str(receipt.action) or dispatch.control_version != int(
+        action = str(receipt.action)
+        if dispatch.action != action or dispatch.control_version != int(
             receipt.control_version,
         ):
             raise RuntimeError("operator dispatch identity does not match its receipt")
         if dispatch.status == StorageOperatorDispatchReceipt.Status.DISPATCHED:
             return False
+
         dispatch.attempt_count += 1
-        dispatch.last_error = ""
-        dispatch.save(update_fields=["attempt_count", "last_error"])
-
-    action = str(receipt.action)
-    try:
-        if action == "reconcile":
-            reconcile_storage_inventories_task.delay(str(receipt.pk))
-        elif action in {"rebalance", "retry"}:
-            chain(
-                sync_storage_node_telemetry_task.si(),
-                reconcile_storage_balancing_task.si(),
-            ).delay()
-        elif action not in {"pause", "resume"}:
-            raise RuntimeError("unknown storage operator action")
-    except Exception as exc:
-        StorageOperatorDispatchReceipt.objects.filter(pk=dispatch.pk).update(
-            last_error=f"{type(exc).__name__}: {exc}"[:255],
+        try:
+            if action == "reconcile":
+                reconcile_storage_inventories_task.delay(str(receipt.pk))
+            elif action in {"rebalance", "retry"}:
+                chain(
+                    sync_storage_node_telemetry_task.si(),
+                    reconcile_storage_balancing_task.si(),
+                ).delay()
+            elif action not in {"pause", "resume"}:
+                raise RuntimeError("unknown storage operator action")
+        except Exception as exc:
+            # Commit the pending attempt and diagnostic before propagating.
+            dispatch.last_error = f"{type(exc).__name__}: {exc}"[:255]
+            failure = exc
+        else:
+            dispatch.status = StorageOperatorDispatchReceipt.Status.DISPATCHED
+            dispatch.dispatched_at = timezone.now()
+            dispatch.last_error = ""
+        dispatch.save(
+            update_fields=["attempt_count", "last_error", "status", "dispatched_at"],
         )
-        raise
-
-    StorageOperatorDispatchReceipt.objects.filter(pk=dispatch.pk).update(
-        status=StorageOperatorDispatchReceipt.Status.DISPATCHED,
-        dispatched_at=timezone.now(),
-        last_error="",
-    )
+    if failure is not None:
+        raise failure
     return True
 
 
@@ -190,6 +205,8 @@ def dispatch_storage_operator_control_receipt_task(
 )
 def dispatch_pending_storage_operator_controls_task(_task) -> int:
     """Requeue a bounded set of persisted operator intents after broker failure."""
+    if not _storage_deployed():
+        return 0
 
     from endoreg_db.models import StorageOperatorControlReceipt
 
@@ -465,6 +482,8 @@ def reconcile_storage_rotation_cleanup_task(_task) -> int:
     track_started=True,
 )
 def sync_storage_node_telemetry_task(_task) -> dict[str, int]:
+    if not _storage_deployed():
+        return {"configured": 0, "healthy": 0, "failed": 0}
     from .hub.storage_telemetry import sync_storage_node_telemetry
 
     summary = sync_storage_node_telemetry()
@@ -488,6 +507,14 @@ def reconcile_storage_inventories_task(
 ) -> dict[str, int]:
     from uuid import uuid4
 
+    if not _storage_deployed():
+        return {
+            "configured_nodes": 0,
+            "reconciled_nodes": 0,
+            "failed_nodes": 0,
+            "pages": 0,
+            "observations": 0,
+        }
     from .hub.storage_reconciliation import reconcile_storage_inventories
 
     stable_run_key = run_key or getattr(_task.request, "id", None) or str(uuid4())
@@ -509,6 +536,8 @@ def reconcile_storage_inventories_task(
     track_started=True,
 )
 def expire_storage_reservations_task(_task) -> int:
+    if not _storage_deployed():
+        return 0
     from .hub.storage_balance_worker import (
         StorageBalancingRuntimeConfig,
         expire_due_storage_reservations,

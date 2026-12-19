@@ -134,6 +134,8 @@ export const endpoints = {
 
   anonymization: {
     itemsOverview: 'anonymization/items/overview/',
+    rejection: (fileId: Id, mediaType: 'video' | 'pdf') =>
+      `anonymization/rejections/${mediaType}/${pathId(fileId)}/`,
     storage: 'anonymization/storage/',
     cancelUploadJob: (jobId: UUID) => `anonymization/upload-jobs/${pathId(jobId)}/cancel/`,
     retryUploadJob: (jobId: UUID) => `anonymization/upload-jobs/${jobId}/retry/`,

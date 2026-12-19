@@ -139,11 +139,11 @@ export type paths = {
             path?: never;
             cookie?: never;
         };
-        /** @description Set current file for validation and return patient data */
+        /** @description Return patient data only for an unambiguous, in-scope review target. */
         get: operations["anonymization_current_retrieve"];
-        /** @description Set current file for validation and return patient data */
+        /** @description Return patient data only for an unambiguous, in-scope review target. */
         put: operations["anonymization_current_update"];
-        /** @description Set current file for validation and return patient data */
+        /** @description Return patient data only for an unambiguous, in-scope review target. */
         post: operations["anonymization_current_create"];
         delete?: never;
         options?: never;
@@ -1072,12 +1072,6 @@ export type paths = {
             path?: never;
             cookie?: never;
         };
-        /**
-         * @description GET /api/media/pdfs/sensitive-metadata/
-         *
-         *     list sensitive metadata for reports only.
-         *     Replaces legacy /api/pdf/sensitivemeta/list/
-         */
         get: operations["media_pdfs_sensitive_metadata_list"];
         put?: never;
         post?: never;
@@ -1514,18 +1508,6 @@ export type paths = {
             path?: never;
             cookie?: never;
         };
-        /**
-         * @description GET /api/media/sensitive-metadata/
-         *
-         *     list all sensitive metadata (combined reports and Videos).
-         *     Supports filtering by content_type, status, etc.
-         *
-         *     Query parameters:
-         *     - content_type: 'pdf' | 'video' (optional)
-         *     - verified: Filter by verification status
-         *     - ordering: Sort field
-         *     - search: Search in patient names
-         */
         get: operations["media_sensitive_metadata_retrieve"];
         put?: never;
         post?: never;

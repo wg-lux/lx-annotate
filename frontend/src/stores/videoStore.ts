@@ -1134,17 +1134,6 @@ export const useVideoStore = defineStore('video', () => {
     return upsertSegmentInStore(merged)
   }
 
-  function restoreSegment(snapshot: Segment | null): void {
-    if (!snapshot) {
-      return
-    }
-    upsertSegmentInStore({
-      ...snapshot,
-      syncState: snapshot.isDirty ? 'dirty' : 'clean',
-      lastSyncError: null
-    })
-  }
-
   // ===================================================================
   // SEGMENT MANAGEMENT FUNCTIONS
   // ===================================================================
@@ -1526,15 +1515,17 @@ export const useVideoStore = defineStore('video', () => {
   async function resolveAdjacentFrameTimestamp(
     videoId: number,
     timestamp: number,
-    direction: FrameStepDirection
+    direction: FrameStepDirection,
+    signal?: AbortSignal
   ): Promise<number | null> {
-    return resolveFrameOffsetTimestamp(videoId, timestamp, direction)
+    return resolveFrameOffsetTimestamp(videoId, timestamp, direction, signal)
   }
 
   async function resolveFrameOffsetTimestamp(
     videoId: number,
     timestamp: number,
-    offset: number
+    offset: number,
+    signal?: AbortSignal
   ): Promise<number | null> {
     requirePresentationTimestamp(timestamp)
     requireFrameOffset(offset)
@@ -1544,6 +1535,7 @@ export const useVideoStore = defineStore('video', () => {
     const response: AxiosResponse<unknown> = await axiosInstance.get(
       r(endpoints.media.videoFrameNeighborhood(videoId)),
       {
+        signal,
         params: { timestamp, radius: Math.max(FRAME_NEIGHBORHOOD_RADIUS, Math.abs(offset)) },
         suppressErrorToast: true
       } as AxiosRequestConfig & { suppressErrorToast: true }
@@ -1741,8 +1733,9 @@ export const useVideoStore = defineStore('video', () => {
         return false
       }
 
+      const segments = normalizeSegmentList(response.data)
       timelineSource = sourceKind
-      replaceSegmentsFromBackend(normalizeSegmentList(response.data), videoId)
+      replaceSegmentsFromBackend(segments, videoId)
       return true
     } catch (error) {
       return handleSegmentFetchError(error, controller.signal)
@@ -2161,48 +2154,41 @@ export const useVideoStore = defineStore('video', () => {
     }
   }
 
+  function invalidateCachedSegments(videoId: number): void {
+    const cached = videoList.value.videos.find((item) => item.id === videoId)
+    if (cached) cached.segments = undefined
+  }
+
   async function deleteSegment(segmentId: number): Promise<boolean> {
-    let removedSnapshot: Segment | null = null
+    const video = currentVideo.value
+    if (!video) {
+      logger.warn('segment-delete.video-missing')
+      return false
+    }
+
+    const source = timelineSource
+    const snapshot = removeSegmentFromStore(segmentId)
+    if (!snapshot) return false
+    if (segmentId < 0) return true
+
+    errorMessage.value = ''
     try {
-      const videoId = currentVideo.value?.id
-      if (!videoId) {
-        logger.warn('segment-delete.video-missing')
-        return false
-      }
-
-      if (segmentId < 0) {
-        removeSegmentFromStore(segmentId)
-        return true
-      }
-
-      updateSegmentInMemory(
-        segmentId,
-        {
-          syncState: 'pending_delete',
-          lastSyncError: null
-        },
-        false
-      )
-      removedSnapshot = removeSegmentFromStore(segmentId)
-
-      await bulkMutateSegments(videoId, {
+      const result = await bulkMutateSegments(video.id, {
         defer_annotation_sync: true,
         deletes: [segmentId]
       })
-
-      syncCurrentVideoSegments(videoId)
+      if (!Array.isArray(result.deleted) || !result.deleted.includes(segmentId)) {
+        throw new Error('Segment deletion was not acknowledged.')
+      }
       return true
     } catch (error) {
-      const axiosError = error as AxiosError
       logger.error('segment-delete.failed', error)
-      errorMessage.value = 'Error deleting segment. Please try again.'
-      if (removedSnapshot) {
-        restoreSegment({
-          ...removedSnapshot,
-          syncState: 'error',
-          lastSyncError: axiosError.message
-        })
+      if (currentVideo.value !== video || timelineSource !== source) {
+        invalidateCachedSegments(video.id)
+        return false
       }
+      errorMessage.value = 'Segment konnte nicht gelöscht werden. Bitte erneut versuchen.'
+      if (!findSegmentById(segmentId)) upsertSegmentInStore(snapshot)
       return false
     }
   }

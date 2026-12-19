@@ -27,23 +27,25 @@ class ProcessedStorageIngestRequest:
     idempotency_key: str
     media_lease_video_id: int | None = None
     excluded_failure_domains: frozenset[str] = frozenset()
+    approved_sha256: str | None = None
 
     def __post_init__(self) -> None:
+        video = self.artifact_kind in {
+            StorageTransferArtifactKind.ANONYMIZED_VIDEO,
+            StorageTransferArtifactKind.VIDEO_HLS,
+            StorageTransferArtifactKind.STREAMABLE_VIDEO,
+        }
+        if (
+            video or self.artifact_kind is StorageTransferArtifactKind.PROCESSED_REPORT
+        ) and not self.approved_sha256:
+            raise ValueError("media publication requires an approved digest")
         if not self.artifact_key.strip() or not self.residency_key.strip():
             raise ValueError("artifact_key and residency_key must not be blank")
         if len(self.idempotency_key.strip()) < 16:
             raise ValueError("idempotency_key must contain at least 16 characters")
         if not self.source_path.is_absolute():
             raise ValueError("processed storage source path must be absolute")
-        if (
-            self.artifact_kind
-            in {
-                StorageTransferArtifactKind.ANONYMIZED_VIDEO,
-                StorageTransferArtifactKind.VIDEO_HLS,
-                StorageTransferArtifactKind.STREAMABLE_VIDEO,
-            }
-            and self.media_lease_video_id is None
-        ):
+        if video and self.media_lease_video_id is None:
             raise ValueError(
                 "streamable storage artifacts require a media lease video id",
             )
@@ -107,6 +109,8 @@ def ingest_processed_storage_artifact(
     active_runtime = runtime or StorageBalancingRuntimeConfig.from_environment()
     active_worker = worker_config or StorageBalanceWorkerConfig.from_environment()
     digest, size = _hash_file(request.source_path)
+    if request.approved_sha256 is not None and digest != request.approved_sha256:
+        raise ValueError("storage source differs from the approved digest")
     reservation = reserve_storage_placement(
         request=PlacementRequest(
             artifact_key=request.artifact_key,
@@ -143,6 +147,7 @@ def ingest_processed_storage_artifact(
     client = client_factory(node_key)
     if evidence is None:
         prepared, receipt = client.prepare_and_store(
+            expected_plaintext_sha256=digest,
             source_path=request.source_path,
             staging_directory=active_worker.staging_directory,
             idempotency_key=_key(request.idempotency_key, "store"),

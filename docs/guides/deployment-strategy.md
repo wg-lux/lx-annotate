@@ -13,6 +13,12 @@ for its prerequisites, evidence and host-migration gates.
 
 ## Headless startup
 
+**LuxNix clinical hosts require verified LUKS2 root encryption.** From the
+LuxNix checkout run [`devenv shell luxnix setup`](https://github.com/wg-lux/luxnix/blob/main/docs/getting-started.md#choose-a-root-encryption-workflow).
+After a cold boot, choose **2** on the installed target. Resolve failed
+inspection before clinical use. A healthy application and encrypted media
+alone cannot establish that host credentials are protected at rest.
+
 Choose the artifact before preparing the server. No desktop session or
 frontend compiler is required on a runtime host.
 

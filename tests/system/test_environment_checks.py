@@ -366,6 +366,33 @@ def test_assert_runtime_checks_pass_fails_closed_on_critical_messages(monkeypatc
         checks_module.assert_runtime_checks_pass()
 
 
+@pytest.mark.parametrize(
+    ("job", "interval", "expires"),
+    [
+        ("retry-due-upload-jobs", 60, 55),
+        ("retry-due-model-training-runs", 60, 55),
+        ("recover-stale-media-recovery", 300, 290),
+        ("recover-stale-hls-dispatches", 300, 290),
+    ],
+)
+def test_periodic_recovery_uses_registered_maintenance_tasks(
+    settings, job, interval, expires
+):
+    from lx_annotate.celery import app
+
+    task = f"endoreg_db.{job.replace('-', '_')}"
+    queue = settings.CELERY_MAINTENANCE_QUEUE
+    app.loader.import_default_modules()
+    assert task in app.tasks
+    assert app.conf.beat_schedule[job] == {
+        "task": task,
+        "schedule": interval,
+        "options": {"queue": queue, "routing_key": queue, "expires": expires},
+    }
+    route = app.amqp.router.route({}, task)
+    assert route["queue"].name == route["routing_key"] == queue
+
+
 def test_audit_scan_uses_the_backend_interval_and_maintenance_route(settings):
     from endoreg_db.config.env import get_celery_audit_ledger_integrity_interval_seconds
 

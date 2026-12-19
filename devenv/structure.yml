@@ -10,15 +10,24 @@ responsibilities:
 boundaries:
   - "Do not treat developer environment roots as production deployment sources."
 entrypoints:
+  - name: "development shell"
+    file: "../devenv.nix"
+    purpose: "Wire the environment, processes, scripts and tasks into devenv"
   - name: "composition"
     file: "default.nix"
-    purpose: "Development module composition"
-  - name: "services"
-    file: "services.nix"
-    purpose: "Local service configuration"
+    purpose: "Compose dependencies, processes and management scripts"
+  - name: "processes"
+    file: "processes.nix"
+    purpose: "Run Django and, in development, PostgreSQL and Redis"
   - name: "commands"
-    file: "scripts.nix"
-    purpose: "Developer command definitions"
+    file: "management.nix"
+    purpose: "Define shell commands such as run-server and vue-build"
+  - name: "tasks"
+    file: "devTasks/default.nix"
+    purpose: "Select the tasks available through devenv tasks run"
+  - name: "local stack"
+    file: "devTasks/dev.nix"
+    purpose: "Prepare and run the loopback development stack through dev:setup and dev:start"
 dependencies:
   internal: ["scripts","nix"]
   external: ["Nix","devenv"]

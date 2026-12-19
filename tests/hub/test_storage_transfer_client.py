@@ -240,7 +240,18 @@ def test_typed_client_store_matches_server_wire_contract(tmp_path: Path) -> None
         client.store(prepared, idempotency_key="storage-transfer-wrong")
     assert session.calls == []
 
+    with pytest.raises(ValueError, match="approved digest"):
+        client.prepare_and_store(
+            expected_plaintext_sha256="0" * 64,
+            source_path=source,
+            staging_directory=tmp_path / "staging",
+            idempotency_key="storage-transfer-0003",
+            artifact_kind=StorageTransferArtifactKind.PROCESSED_REPORT,
+        )
+    assert session.calls == []
+
     replay, receipt = client.prepare_and_store(
+        expected_plaintext_sha256=prepared.envelope.plaintext_sha256,
         source_path=source,
         staging_directory=tmp_path / "staging",
         idempotency_key="storage-transfer-0003",

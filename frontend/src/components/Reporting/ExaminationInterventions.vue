@@ -53,10 +53,13 @@
             class="me-2"
             :value="name"
             :checked="selected.includes(name)"
-            :disabled="disabled || loading || !flow.currentRuntimeDraft"
+            :disabled="disabled || loading || !flow.currentRuntimeDraft || interventions.linked.has(name)"
             @change="toggle(name, ($event.target as HTMLInputElement).checked)"
           />
           {{ label(name) }}
+          <small v-if="interventions.linked.has(name)" class="text-muted">
+            · Am Befund erfasst
+          </small>
           <small
             v-if="linked.has(name)"
             class="text-muted"
@@ -76,6 +79,7 @@
             <slot
               name="finding"
               :finding="finding"
+              :intervention="name"
             >
               · {{ findingLabel(finding) }}</slot
             >
@@ -104,6 +108,7 @@ import axiosInstance, { dtypesApi } from '@/api/axiosInstance'
 import { useTerminologyStore } from '@/stores/terminologyStore'
 import { useReportingFlowStore } from '@/stores/reportingFlowStore'
 import { useReportingKnowledgeBase } from '@/views/reporting/useReportingKnowledgeBase'
+import { examinationInterventions } from '@/views/reporting/reportingInterventionContract'
 import { isInterventionList, isRecord } from '@/views/reporting/reportingRuntimeContract'
 import {
   normalizeReportingIndicationOptions,
@@ -127,9 +132,10 @@ const loading = ref(false)
 const error = ref('')
 const indicationError = ref('')
 const indications = ref<ReportingIndicationOption[]>([])
-type Option = { findings: string[]; nameDe?: string; nameEn?: string }
+type Option = { findings: string[]; causedFindings?: string[]; nameDe?: string; nameEn?: string }
 const options = shallowRef(new Map<string, Option>())
-const selected = computed(() => flow.currentRuntimeDraft?.payload.patientInterventions ?? [])
+const interventions = computed(() => examinationInterventions(flow.currentRuntimeDraft?.payload))
+const selected = computed(() => interventions.value.names ?? [])
 const linked = computed(() => {
   const ids = new Set(flow.indications.map((row) => row.examinationIndicationId))
   return new Set(
@@ -138,37 +144,49 @@ const linked = computed(() => {
 })
 const names = computed(() => [...new Set([...options.value.keys(), ...selected.value])])
 
+defineExpose({
+  causedFindings: (name: string) => options.value.get(name)?.causedFindings ?? []
+})
+
 function label(name: string) {
   const item = options.value.get(name)
   return (flow.selectedReportLanguage === 'en' ? item?.nameEn : item?.nameDe) || name
 }
 
 function toggle(name: string, checked: boolean) {
-  const next = new Set(selected.value)
+  const next = new Set(flow.currentRuntimeDraft?.payload.patientInterventions)
   if (checked) next.add(name)
   else next.delete(name)
   flow.setPatientInterventions([...next])
   emit('change')
 }
 
+function parseOption(row: unknown): Option & { name: string } {
+  if (
+    !isRecord(row) ||
+    typeof row.name !== 'string' ||
+    !row.name.trim() ||
+    !isInterventionList(row.findings) ||
+    (row.causedFindings !== undefined && !isInterventionList(row.causedFindings))
+  ) {
+    throw new TypeError('Ungültiger Interventionseintrag.')
+  }
+  return {
+    name: row.name,
+    findings: row.findings,
+    causedFindings: row.causedFindings,
+    nameDe: typeof row.nameDe === 'string' ? row.nameDe : undefined,
+    nameEn: typeof row.nameEn === 'string' ? row.nameEn : undefined
+  }
+}
+
 function parseOptions(data: unknown) {
   if (!Array.isArray(data)) throw new TypeError('Ungültiger Interventionskatalog.')
   const result = new Map<string, Option>()
   for (const row of data as unknown[]) {
-    if (
-      !isRecord(row) ||
-      typeof row.name !== 'string' ||
-      !row.name.trim() ||
-      result.has(row.name) ||
-      !isInterventionList(row.findings)
-    ) {
-      throw new TypeError('Ungültiger Interventionseintrag.')
-    }
-    result.set(row.name, {
-      findings: row.findings,
-      nameDe: typeof row.nameDe === 'string' ? row.nameDe : undefined,
-      nameEn: typeof row.nameEn === 'string' ? row.nameEn : undefined
-    })
+    const option = parseOption(row)
+    if (result.has(option.name)) throw new TypeError('Doppelter Interventionseintrag.')
+    result.set(option.name, option)
   }
   return result
 }

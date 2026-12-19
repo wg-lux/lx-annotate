@@ -18,8 +18,10 @@ For installation, choose [local development](SETUP_GUIDE.md),
 
 guides/general-documentation
 SETUP_GUIDE
+guides/settings
 agent_context
 guides/deployment-strategy
+guides/release-readiness
 guides/runtime-environment-contract-test
 guides/encrypted-storage-process
 guides/secret-rotation
@@ -31,6 +33,7 @@ guides/wheel-deployment
 guides/watcher-scans
 guides/pypi
 guides/ai-training-data-export
+guides/ai-readiness
 guides/segment-annotation-workflow
 guides/frontend-workflow-agent-contracts
 guides/frontend-rust-webassembly

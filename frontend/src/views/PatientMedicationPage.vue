@@ -192,7 +192,7 @@
 </template>
 
 <script setup lang="ts">
-import { computed, onMounted, ref, shallowRef } from 'vue'
+import { computed, ref, shallowRef, watch, onWatcherCleanup } from 'vue'
 import { fetchPatientCases, type PatientCase } from '@/api/casesApi'
 import {
   isMedicalLedgerContractUnavailable,
@@ -247,12 +247,24 @@ function formatDosage(value: MedicalLedgerJsonValue | undefined): string | null 
   return JSON.stringify(value)
 }
 
-onMounted(async () => {
+watch(() => props.patientId, loadMedication, { immediate: true })
+
+async function loadMedication(patientId: number) {
+  let current = true
+  const isCurrent = () => current
+  onWatcherCleanup(() => { current = false })
+  loading.value = true
+  error.value = ''
+  ledgerWarning.value = ''
+  patient.value = null
+  medicalLedger.value = null
+  cases.value = []
   try {
     const ledgerRequest = patientService
-      .getMedicalLedger(props.patientId)
+      .getMedicalLedger(patientId)
       .catch((caught: unknown) => {
         if (isMedicalLedgerContractUnavailable(caught)) {
+          if (!isCurrent()) return null
           ledgerWarning.value =
             'Medikationsdetails sind bis zur Aktualisierung des medizinischen Datenvertrags nicht verfügbar.'
           return null
@@ -260,10 +272,11 @@ onMounted(async () => {
         throw caught
       })
     const [patientData, caseData, ledgerData] = await Promise.all([
-      patientService.getPatient(props.patientId),
-      fetchPatientCases({ patientId: props.patientId }),
+      patientService.getPatient(patientId),
+      fetchPatientCases({ patientId }),
       ledgerRequest
     ])
+    if (!isCurrent()) return
     patient.value = patientData
     medicalLedger.value = ledgerData
     cases.value = caseData.filter(
@@ -272,14 +285,15 @@ onMounted(async () => {
         patientCase.patientMedicationSchedules.length > 0
     )
   } catch (caught: unknown) {
+    if (!isCurrent()) return
     error.value =
       caught instanceof Error && caught.message
         ? caught.message
         : 'Medikation konnte nicht geladen werden.'
   } finally {
-    loading.value = false
+    if (isCurrent()) loading.value = false
   }
-})
+}
 
 function medicationRecord(id: number) {
   return medicationById.value.get(endoregRecordKey('PatientMedication', id))

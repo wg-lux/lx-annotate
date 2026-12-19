@@ -12,17 +12,15 @@ from endoreg_db.services.raw_pdf_files import (
 )
 
 
-def hub_report_pdf_bytes(text: str, *, attachment_size: int = 0) -> bytes:
+def hub_report_pdf_bytes(text: str, *, large_image: bool = False) -> bytes:
     """Build parseable PDF fixtures without random document identifiers."""
-    if attachment_size < 0:
-        raise ValueError("attachment_size must be non-negative")
     with pymupdf.open() as document:
-        document.new_page().insert_text((72, 72), text)
-        if attachment_size:
-            # Incompressible fixture data keeps the streaming test above its byte budget.
-            document.embfile_add(
-                "fixture-padding.bin", Random(0).randbytes(attachment_size)
-            )
+        page = document.new_page()
+        page.insert_text((72, 72), text)
+        if large_image:
+            pixels = Random(0).randbytes(3 * 1024**2)
+            image = pymupdf.Pixmap(pymupdf.csRGB, 1024, 1024, pixels, False)
+            page.insert_image(pymupdf.Rect(72, 100, 472, 500), pixmap=image)
         return document.tobytes(no_new_id=True)
 
 

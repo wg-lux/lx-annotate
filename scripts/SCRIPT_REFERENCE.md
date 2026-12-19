@@ -2,6 +2,13 @@
 
 Quick reference for scripts currently present under `scripts/`.
 
+## Queue retirement
+
+Run `python -m scripts.check_queue_retirement <worker@host> ...` from the
+checkout in the deployed application environment. Supply every expected
+worker nodename for the broker. Follow the [retirement procedure](../docs/guides/segment-annotation-workflow.md#retiring-the-legacy-extraction-queue)
+before acting on a snapshot.
+
 ## Environment and Setup
 
 ### `scripts/environment.py`

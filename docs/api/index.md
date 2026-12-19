@@ -219,7 +219,8 @@ completion is tracked separately on video-list data as
 
 | Frontend key | Path | Typical method | Purpose |
 | --- | --- | --- | --- |
-| `anonymization.itemsOverview` | `anonymization/items/overview/` | `GET` | List media items and anonymization workflow state. |
+| `anonymization.itemsOverview` | `anonymization/items/overview/` | `GET` | List media and workflow state, including `previously_rejected` for the same source content, center and media type. |
+| `anonymization.rejection` | `anonymization/rejections/{mediaType}/{fileId}/` | `POST`, `DELETE` | Record rejection for correction (`POST`) or record rejection and delete the media (`DELETE`). Requires write access to the center. Returns `file_id` and `file_type`. Missing source identity returns 409. |
 | `anonymization.documentTypesDropdown` | `anonymization/document-types/dropdown/` | `GET` | List document type choices for validation. |
 | `anonymization.current(fileId)` | `anonymization/{fileId}/current/` | `GET` | Load current validation metadata for a file. |
 | `anonymization.start(fileId)` | `anonymization/{fileId}/start/` | `POST` | Start anonymization for a file. |
@@ -310,7 +311,7 @@ Operational queue notes:
   `inference` queue.
 - `videoSegmentsBlackenOutside` dispatches
   `endoreg_db.video_post_validation_rebuild` and should be monitored on the
-  `frame_extraction` queue.
+  `ffmpeg_media` queue.
 
 ## Media: Sensitive Metadata And Case Resolution
 

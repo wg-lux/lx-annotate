@@ -224,6 +224,48 @@ This matches the exported annotation structure: group rows by frame, create one
 vector position per label, set the value from `value`, and set the mask for
 labels with known annotations.
 
+## Approved LX-AI GPU Jobs
+
+Use the following endpoint for a single-center, operator-approved Kubernetes
+Job on a LuxNix host running LX-Annotate. The existing `runs/` API and
+`/model-training` continue to use local training.
+
+```text
+/endoreg-api/settings/application/model_training/lx-ai/<center_id>/<job_id>/
+```
+
+The operator supplies the numeric center ID and approval UUID from
+`services.luxnix.lxAiLocal.cluster.api`. Configure the web service's access
+to the dedicated socket group on the same host. Only the LuxNix handler
+receives the Kubernetes credential. See the LuxNix guide
+`docs/lx-annotate-cluster-readiness.md` for Job provisioning and retention.
+Each approval must bind a reviewed immutable snapshot, center-scoped database
+access, frozen patient-separated splits, training configuration, trusted
+image digest and distinct encrypted input and output volumes. Do not mount
+the clinical storage tree or supply the clinical master key.
+
+Use an authenticated session with access to that center. Grant
+`endoreg_db.view_aimodeltrainingrun` for GET and
+`endoreg_db.add_aimodeltrainingrun` for POST. Send the session CSRF token on
+POST. Leave the body and query string empty. The caller cannot select a
+manifest, command, dataset, image or output location.
+
+1. GET returns `job_id`, `center_id` and `state`. Confirm `ready` before
+   requesting a new run. Only use an approval whose Job has been retained
+   throughout its lifetime or has never been submitted.
+2. POST submits the approved Job. Repeating POST reconciles the same retained
+   Kubernetes Job. HTTP 202 indicates `pending` or `running`.
+3. Poll GET until `succeeded` or `failed`. A terminal POST also returns HTTP
+   200 with the observed state. Success does not register or promote a model.
+   The trainer's internal run ID is separate from the approval UUID.
+
+HTTP 403 indicates an authorization or CSRF failure. HTTP 404 indicates no
+matching approval. On HTTP 503 or timeout, submission may have succeeded.
+Check the same UUID and reconcile with the cluster operator before retrying.
+Retire the approval before deleting its Job. Deleting a Job while the
+approval is active would allow the name to be reused. Issue a new UUID for
+each new experiment.
+
 ## Practical Checks
 
 ### Protected release candidates

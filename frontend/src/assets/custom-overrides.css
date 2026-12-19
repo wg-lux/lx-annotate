@@ -235,6 +235,10 @@ body:has(.g-sidenav-hidden) .main-content {
    LX ANNOTATE SHARED VISUAL SYSTEM
    =================================================================== */
 
+:root[data-night-mode] {
+  --lx-brightness: 0.72;
+}
+
 :root {
   --lx-ink: #173b42;
   --lx-ink-strong: #0d2b31;

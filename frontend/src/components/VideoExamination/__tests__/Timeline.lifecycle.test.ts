@@ -43,6 +43,24 @@ describe('Timeline lifecycle ownership', () => {
     }]
   }
 
+  it('requests undo without recreating an unconfirmed deletion or editing a locked track', async () => {
+    const wrapper = mount(Timeline, { props: { ...props, activeSegmentId: 1 } })
+    try {
+      await flushPromises()
+      const undo = () => document.dispatchEvent(new KeyboardEvent('keydown', { key: 'z', ctrlKey: true }))
+      document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Delete' }))
+      expect(wrapper.emitted('segment-delete')).toHaveLength(1)
+      undo()
+      expect(wrapper.emitted('segment-create')).toBeUndefined()
+      expect(wrapper.emitted('undo-delete')).toHaveLength(1)
+      await wrapper.setProps({ selectionMode: false })
+      undo()
+      expect(wrapper.emitted('undo-delete')).toHaveLength(1)
+    } finally {
+      wrapper.unmount()
+    }
+  })
+
   it('does not retain render callbacks or create observers after immediate teardown', async () => {
     const wrapper = mount(Timeline, { props })
     wrapper.unmount()
@@ -101,13 +119,32 @@ describe('Timeline lifecycle ownership', () => {
     await segment.trigger('pointerup', { clientX: 25 })
     await segment.get('.end-handle').trigger('pointerdown', { clientX: 30 })
     await segment.trigger('pointerup', { clientX: 45 })
+    await segment.get('.start-handle').trigger('pointerdown', { clientX: 10 })
+    await segment.trigger('pointerup', { clientX: -50 })
+    await segment.get('.end-handle').trigger('pointerdown', { clientX: 30 })
+    await segment.trigger('pointerup', { clientX: 200 })
     await wrapper.setProps({ selectionMode: false })
     await segment.trigger('pointerdown', { clientX: 10 })
     await segment.trigger('pointerup', { clientX: 20 })
     expect(wrapper.emitted('segment-resize')).toEqual([
       [1, 25, 45, 'drag', true],
-      [1, 10, 45, 'end', true]
+      [1, 10, 45, 'end', true],
+      [1, 0, 30, 'start', true],
+      [1, 10, 120, 'end', true]
     ])
+    wrapper.unmount()
+  })
+
+  it('allows the next click when a dragged segment disappears', async () => {
+    const wrapper = mount(Timeline, { props })
+    const segment = wrapper.get<HTMLElement>('.segment')
+    segment.element.setPointerCapture = vi.fn()
+    Object.defineProperty(wrapper.get('.timeline').element, 'offsetWidth', { value: 120 })
+    await segment.trigger('pointerdown', { clientX: 10 })
+    await segment.trigger('pointermove', { clientX: 20 })
+    await wrapper.setProps({ segments: [{ ...props.segments[0], id: 2 }] })
+    await wrapper.get('.start-handle').trigger('click')
+    expect(wrapper.emitted('segment-select')).toEqual([[2]])
     wrapper.unmount()
   })
 

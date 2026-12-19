@@ -684,14 +684,55 @@ def test_empty_one_shot_skips_ocr_and_shuts_down(
     assert service.handler.executor._shutdown
 
 
-def test_one_shot_preserves_readiness_failure(one_shot_service, monkeypatch):
+def test_resident_initial_scan_failure_stops_observer(
+    one_shot_service, monkeypatch, caplog
+):
+    service = one_shot_service
+    observer = Mock()
+    monkeypatch.setattr(service, "observer", observer)
+    monkeypatch.setattr(
+        service,
+        "_process_existing_files",
+        Mock(side_effect=PermissionError("patient-name.pdf")),
+    )
+    monkeypatch.setattr(
+        file_watcher.time, "sleep", lambda _: pytest.fail("entered loop")
+    )
+
+    caplog.set_level("ERROR", logger=file_watcher.__name__)
+    with pytest.raises(PermissionError):
+        service.start()
+    observer.stop.assert_called_once()
+    observer.join.assert_called_once()
+    assert service.handler.executor._shutdown
+    assert "PermissionError" in caplog.text
+    assert "patient-name.pdf" not in caplog.text
+
+
+def test_scan_counts_only_new_submissions(one_shot_service, monkeypatch):
+    service = one_shot_service
+    report = service.report_dir / "overlap.txt"
+    monkeypatch.setattr(service, "_iter_unprocessed_files", lambda *_: iter([report]))
+    submit = Mock()
+    monkeypatch.setattr(service.handler.executor, "submit", submit)
+    try:
+        assert service._process_existing_files() == 1
+        submit.assert_called_once_with(service.handler._process_file, str(report))
+    finally:
+        service.handler.shutdown()
+
+
+def test_one_shot_preserves_readiness_failure(one_shot_service, monkeypatch, caplog):
     def fail_readiness():
         raise RuntimeError("readiness unavailable")
 
     monkeypatch.setattr(one_shot_service, "_validate_django_setup", fail_readiness)
+    caplog.set_level("ERROR", logger=file_watcher.__name__)
     with pytest.raises(RuntimeError, match="readiness unavailable"):
         one_shot_service.process_existing_once()
     assert one_shot_service.handler.executor._shutdown
+    assert "RuntimeError" in caplog.text
+    assert "readiness unavailable" not in caplog.text
 
 
 def test_one_shot_rescans_after_preload_on_main_thread(one_shot_service, monkeypatch):
@@ -711,7 +752,7 @@ def test_one_shot_rescans_after_preload_on_main_thread(one_shot_service, monkeyp
 
     monkeypatch.setattr(file_watcher, "_preload_processing_stack", preload)
     monkeypatch.setattr(
-        service.handler, "_submit_file", lambda path: events.append(Path(path))
+        service.handler.executor, "submit", lambda fn, path: events.append(Path(path))
     )
     assert service.process_existing_once() == 2
     assert events == ["preload", report, arrival]
@@ -735,7 +776,9 @@ def test_arrival_after_empty_decision_is_found_next_pass(one_shot_service, monke
     monkeypatch.setattr(retry, "_validate_django_setup", lambda: None)
     monkeypatch.setattr(file_watcher, "_preload_processing_stack", lambda: None)
     calls = []
-    monkeypatch.setattr(retry.handler, "_submit_file", calls.append)
+    monkeypatch.setattr(
+        retry.handler.executor, "submit", lambda fn, path: calls.append(path)
+    )
     assert retry.process_existing_once() == 1
     assert calls == [str(arrival)]
 

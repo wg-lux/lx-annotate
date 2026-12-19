@@ -149,7 +149,7 @@ describe('Timeline PTS navigation', () => {
     wrapper.unmount()
   })
 
-  it('seeks to the backend-provided adjacent PTS', async () => {
+  it.each([false, true])('seeks to the backend-provided adjacent PTS (playing=%s)', async (isPlaying) => {
     const store = useVideoStore()
     store.setVideo({
       id: NAVIGATION_VIDEO_ID,
@@ -161,24 +161,34 @@ describe('Timeline PTS navigation', () => {
       assignedUser: null,
       duration: 2
     })
-    vi.spyOn(store, 'resolveAdjacentFrameTimestamp').mockResolvedValue(ADJACENT_FRAME_PTS)
+    const resolveFrame = vi.spyOn(store, 'resolveAdjacentFrameTimestamp')
+      .mockRejectedValueOnce(new Error('Temporary request failure'))
+      .mockResolvedValueOnce(ADJACENT_FRAME_PTS)
     const wrapper = mount(Timeline, {
-      props: { video: { duration: 2 }, currentTime: CURRENT_FRAME_PTS }
+      props: { video: { duration: 2 }, currentTime: CURRENT_FRAME_PTS, isPlaying }
     })
 
+    await wrapper.get('button[title="Ein Frame vor"]').trigger('click')
+    await flushPromises()
+    expect(Boolean(wrapper.emitted('pause-for-step'))).toBe(isPlaying)
+    expect(wrapper.emitted('seek')).toBeUndefined()
+    expect(resolveFrame).toHaveBeenCalledTimes(1)
+    await wrapper.setProps({ isPlaying: false })
     await wrapper.get('button[title="Ein Frame vor"]').trigger('click')
     await flushPromises()
 
     expect(store.resolveAdjacentFrameTimestamp).toHaveBeenCalledWith(
       NAVIGATION_VIDEO_ID,
       CURRENT_FRAME_PTS,
-      1
+      1,
+      expect.any(AbortSignal)
     )
     expect(wrapper.emitted('seek')).toEqual([[ADJACENT_FRAME_PTS]])
+    wrapper.unmount()
   })
 
-  it.each(['success', 'failure'] as const)(
-    'ignores an old-video frame-step %s after selection changes',
+  it.each(['success', 'failure', 'return', 'scrub', 'unmount'] as const)(
+    'cancels a superseded frame step (%s)',
     async (outcome) => {
       const store = useVideoStore()
       const video = {
@@ -197,7 +207,7 @@ describe('Timeline PTS navigation', () => {
       resolveFrame.mockImplementationOnce(
         () => new Promise((resolve, reject) => {
           finishRequest = () => {
-            if (outcome === 'success') resolve(ADJACENT_FRAME_PTS)
+            if (outcome !== 'failure') resolve(ADJACENT_FRAME_PTS)
             else reject(new Error('Old video timeline is unavailable'))
           }
         })
@@ -207,17 +217,44 @@ describe('Timeline PTS navigation', () => {
       })
 
       await wrapper.get('button[title="Ein Frame vor"]').trigger('click')
-      store.setVideo({ ...video, id: NAVIGATION_VIDEO_ID + 1 })
+      const signal = resolveFrame.mock.calls[0][3]
+      if (outcome === 'scrub') await wrapper.setProps({ currentTime: 1 })
+      else if (outcome === 'unmount') wrapper.unmount()
+      else {
+        store.setVideo({ ...video, id: NAVIGATION_VIDEO_ID + 1 })
+        if (outcome === 'return') store.setVideo(video)
+      }
+      expect(signal?.aborted).toBe(true)
+      if (outcome === 'scrub') {
+        // Simulate a 250 ms stale response and a 25 ms replacement on the new playhead.
+        vi.useFakeTimers({ toFake: ['setTimeout'] })
+        try {
+          setTimeout(finishRequest, 250)
+          resolveFrame.mockImplementationOnce(() => new Promise<number>((resolve) => {
+            setTimeout(() => { resolve(1.05) }, 25)
+          }))
+          document.dispatchEvent(new KeyboardEvent('keydown', { key: '.' }))
+          await vi.advanceTimersByTimeAsync(25)
+          expect(wrapper.emitted('seek')).toEqual([[1.05]])
+          await vi.advanceTimersByTimeAsync(225)
+          expect(wrapper.emitted('seek')).toEqual([[1.05]])
+        } finally {
+          vi.useRealTimers()
+          wrapper.unmount()
+        }
+        return
+      }
       finishRequest()
       await flushPromises()
 
       expect(wrapper.emitted('seek')).toBeUndefined()
+      if (outcome === 'unmount') return
       expect(wrapper.get('button[title="Ein Frame vor"]').attributes('disabled')).toBeUndefined()
       resolveFrame.mockResolvedValueOnce(ADJACENT_FRAME_PTS)
       await wrapper.get('button[title="Ein Frame vor"]').trigger('click')
       await flushPromises()
       expect(resolveFrame).toHaveBeenLastCalledWith(
-        NAVIGATION_VIDEO_ID + 1, CURRENT_FRAME_PTS, 1
+        store.currentVideo?.id, wrapper.props().currentTime, 1, expect.any(AbortSignal)
       )
       expect(wrapper.emitted('seek')).toEqual([[ADJACENT_FRAME_PTS]])
       wrapper.unmount()

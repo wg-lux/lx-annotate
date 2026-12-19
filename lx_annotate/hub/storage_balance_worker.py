@@ -41,6 +41,7 @@ class StorageTransferPeerClient(Protocol):
     def prepare_and_store(
         self,
         *,
+        expected_plaintext_sha256: str,
         source_path: Path,
         staging_directory: Path,
         idempotency_key: str,
@@ -268,6 +269,7 @@ def _execute_storage_balance_work_item(
         target_key = work.target_placement.storage_node.node.node_key
         target_client = client_factory(target_key)
         prepared, write_receipt = target_client.prepare_and_store(
+            expected_plaintext_sha256=work.sha256,
             source_path=plaintext_path,
             staging_directory=worker_config.staging_directory,
             idempotency_key=_key(work.pk, "store"),

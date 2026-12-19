@@ -14,6 +14,7 @@ responsibilities:
   - "Keep segment timelines in annotation, with one selected-video loader; anonymization review loads no segment timeline."
   - "Compile video annotation timing validation and ordinal frame-offset calculations from Rust to WebAssembly."
 boundaries:
+  - "Keep patient and examination payload values out of validation errors."
   - "Do not reproduce backend clinical persistence or encryption logic."
   - "Generated API types are maintained through typegen; request case conversion belongs to axiosInstance."
 entrypoints:
@@ -79,7 +80,13 @@ files:
   - src/stores/studySelectionStore.ts
   - src/stores/studySetupDraftStore.ts
   - src/components/AnalyticsFrame.vue
+  - src/views/ScientificExports.vue
+  - src/components/Export/ScientificExplorer.vue
+  - src/components/Export/science.ts
+  - src/components/Export/__tests__/ScientificExplorer.test.ts
+  - src/components/VideoExamination/ActivationStatistics.vue
   - src/components/VideoExamination/ElectricalActivationLane.vue
+  - src/components/VideoExamination/ActivationStatistics.vue
   - src/components/VideoExamination/__tests__/ElectricalActivationLane.test.ts
   - src/components/AnnotationLabelSelector.vue
   - src/components/__tests__/AnnotationLabelSelector.test.ts
@@ -141,8 +148,12 @@ files:
   - src/composables/useModelChat.ts
   - src/composables/__tests__/useModelChat.test.ts
   - src/composables/reporting/useLlmModelSelection.ts
+  - src/composables/reporting/useFindingSelectors.ts
+  - src/composables/reporting/__tests__/useFindingSelectors.test.ts
   - src/views/ModelChatPage.vue
   - src/views/__tests__/ModelChatPage.test.ts
+  - src/views/reporting/reportingKnowledgeBaseContext.ts
+  - src/views/reporting/__tests__/reportingKnowledgeBaseContext.test.ts
   - src/views/reporting/ReportingShell.vue
   - src/views/reporting/ReportingHeader.vue
   - src/views/reporting/FindingStatusRail.vue

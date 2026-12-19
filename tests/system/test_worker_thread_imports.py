@@ -209,6 +209,8 @@ def _build_worker_import_env(tmp_path: Path) -> dict[str, str]:
             "DJANGO_SALT_FILE": str(salt_file),
             "DJANGO_SETTINGS_MODULE": "lx_annotate.settings.settings_test",
             "DJANGO_STATIC_ROOT": str(runtime_root / "staticfiles"),
+            # CI disables authentication globally; production settings reject that.
+            "ENFORCE_AUTH": "1",
             "HF_HUB_OFFLINE": "1",
             "HOME_DIR": str(runtime_root / "home"),
             "LLM_BASE_URL": "http://127.0.0.1:11434",
@@ -221,6 +223,7 @@ def _build_worker_import_env(tmp_path: Path) -> dict[str, str]:
                 LUXNIX_WORKER_BASED_CELERY_PROFILES,
             ),
             "OIDC_RP_CLIENT_SECRET": "worker-import-test-keycloak-secret",
+            "OIDC_VERIFY_SSL": "1",
             "RUN_AI_TESTS": "0",
             "RUN_VIDEO_TESTS": "0",
             "TRANSFORMERS_OFFLINE": "1",

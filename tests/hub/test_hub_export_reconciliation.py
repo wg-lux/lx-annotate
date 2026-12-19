@@ -13,6 +13,7 @@ from endoreg_db.models import Center, NetworkNode, RawPdfFile
 
 from lx_annotate.hub.hub_export_reconciliation import (
     _is_stale,
+    _redispatch_outbound_job,
     is_retryable_outbound_failure,
     reconcile_outbound_transfer_job,
     recover_stale_outbound_transfer_jobs,
@@ -323,6 +324,15 @@ class HubExportReconciliationTests(TestCase):
                 source_secret="super-secret",
             )
 
+        # A second reconciler still holds the failure observed before this retry.
+        with self.captureOnCommitCallbacks(execute=True):
+            self.assertFalse(
+                _redispatch_outbound_job(
+                    retryable,
+                    source_node_key=self.site_node.node_key,
+                    require_stale=False,
+                )
+            )
         retryable.refresh_from_db()
         exhausted.refresh_from_db()
         self.assertEqual(summary["redispatched"], 1)
@@ -363,6 +373,20 @@ class HubExportReconciliationTests(TestCase):
         self.assertEqual(job.local_status, OutboundHubTransferJob.LocalStatus.UPLOADING)
         self.assertEqual(job.failure_class, "")
         self.assertEqual(job.retry_count, 0)
+
+        prepare_mock.side_effect = None
+        with patch(
+            "lx_annotate.hub.hub_export_reconciliation.validate_envelope_receipt",
+            side_effect=MediaOperationDeferred("Receipt verification deferred"),
+        ):
+            reconcile_outbound_transfer_job(
+                outbound_job_id=str(job.pk),
+                source_node_key=self.site_node.node_key,
+                source_secret="super-secret",
+            )
+        prepare_mock.return_value.cleanup.assert_called_once_with()
+        job.refresh_from_db()
+        self.assertEqual(job.local_status, OutboundHubTransferJob.LocalStatus.UPLOADING)
 
     @override_settings(LX_ANNOTATE_HUB_EXPORT_STALE_AFTER_SECONDS=60)
     @patch("lx_annotate.hub.hub_export_reconciliation._redispatch_outbound_job")
