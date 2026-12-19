@@ -1,0 +1,35 @@
+# Canonical copy: wg-lux/lx-ecosystem/standards/workflows/promote.yml
+# Daily promotion (BRANCHING.md): fast-forwards main to the newest prototype
+# commit whose checks have passed. Never bumps a version, tags or publishes;
+# releases are v<X.Y.Z> tags on main.
+#
+# Needs the organization variable LX_PROMOTE_APP_ID and secret
+# LX_PROMOTE_APP_PRIVATE_KEY (a GitHub App allowed to bypass the pull request
+# rule on main). See lx-ecosystem docs/maintenance/promotion.md.
+name: Daily promotion
+
+on:
+  schedule:
+    - cron: "17 4 * * *" # daily, about 05:17 Europe/Berlin (UTC+1)
+  workflow_dispatch:
+    inputs:
+      dry-run:
+        description: Report what would be promoted without moving main.
+        type: boolean
+        default: true
+
+permissions: {}
+
+concurrency:
+  group: promote
+  cancel-in-progress: false
+
+jobs:
+  promote:
+    if: github.event_name != 'schedule' || vars.LX_PROMOTE_APP_ID != ''
+    uses: wg-lux/lx-ecosystem/.github/workflows/reusable-promote.yml@main
+    with:
+      app-id: ${{ vars.LX_PROMOTE_APP_ID }}
+      dry-run: ${{ github.event_name == 'workflow_dispatch' && inputs.dry-run }}
+    secrets:
+      app-private-key: ${{ secrets.LX_PROMOTE_APP_PRIVATE_KEY }}
