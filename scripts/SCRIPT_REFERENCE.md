@@ -94,40 +94,12 @@ python scripts/diagnose_watcher.py
 
 ## Database Helpers
 
-### `scripts/database/ensure_psql.py`
-
-Purpose:
-
-- Ensures local PostgreSQL role/database prerequisites and tests connectivity.
-
-Usage:
-
-```bash
-python scripts/database/ensure_psql.py
-```
-
-### `scripts/database/fetch_db_pwd_file.py`
-
-Purpose:
-
-- Copies DB password file from source path env var to target path env var.
-
-Required env vars:
-
-- `DB_PWD_FILE`
-- `LX_MAINTENANCE_PASSWORD_FILE`
-
-Usage:
-
-```bash
-python scripts/database/fetch_db_pwd_file.py
-```
-
 ### `scripts/fetch_db_pwd_file.py`
 
 Purpose:
 
-- Legacy wrapper/helper retained in the script root.
+- Copies the database password file from `LX_MAINTENANCE_PASSWORD_FILE` to
+  `DB_PWD_FILE` and sets mode 600. Both variables are required.
 
 Usage:
 
@@ -136,20 +108,6 @@ python scripts/fetch_db_pwd_file.py
 ```
 
 ## Media and Storage Utilities
-
-### `scripts/cleanup_invalid_videos.py`
-
-Purpose:
-
-- Finds and optionally deletes invalid videos and related records.
-
-Usage:
-
-```bash
-python scripts/cleanup_invalid_videos.py
-python scripts/cleanup_invalid_videos.py --min-frames 10
-python scripts/cleanup_invalid_videos.py --execute
-```
 
 ### `scripts/storage_monitor.py`
 
@@ -189,18 +147,6 @@ Usage:
 python scripts/utilities/gpu-check.py
 ```
 
-### `scripts/gpu-check.py`
-
-Purpose:
-
-- Legacy GPU check variant in the script root.
-
-Usage:
-
-```bash
-python scripts/gpu-check.py
-```
-
 ### `scripts/cuda/*`
 
 Purpose:
@@ -215,13 +161,3 @@ python scripts/cuda/debug_cuda_pytorch.py
 python scripts/cuda/test_cuda_paths.py
 python scripts/cuda/test_cuda_detailed.py
 ```
-
-## Legacy Environment Scripts
-
-These are retained for compatibility:
-
-- `scripts/set_development_settings.py`
-- `scripts/set_production_settings.py`
-- `scripts/set_central_settings.py`
-
-Prefer `scripts/environment.py` for current workflows.

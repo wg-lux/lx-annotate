@@ -6,40 +6,36 @@ Utility scripts for LX-Annotate.
 
 ```text
 scripts/
-├── README.md
-├── README_FileWatcher.md
-├── DOCUMENTATION_INDEX.md
-├── SCRIPT_REFERENCE.md
-├── cuda/
-├── database/
-├── utilities/
-├── file_watcher.py
-├── start_filewatcher.sh
-├── diagnose_watcher.py
-├── cleanup_invalid_videos.py
-├── storage_monitor.py
-├── hf_cache_manager.py
-├── assert_dirs.py
-├── environment.py
-├── set_development_settings.py
-├── set_production_settings.py
-├── set_central_settings.py
-└── lx-filewatcher.service
+├── README.md, README_FileWatcher.md, DOCUMENTATION_INDEX.md, SCRIPT_REFERENCE.md
+├── cuda/                              CUDA diagnostics
+├── utilities/                         GPU and LuxNix compatibility checks
+├── assert_dirs.py                     assert required directories exist
+├── bump_release_version.py            update every release version from one source
+├── check_queue_retirement.py          Redis/Celery snapshot before retiring frame extraction
+├── dev_setup.py                       local development stack on loopback with synthetic data
+├── diagnose_watcher.py                watcher diagnostics
+├── environment.py                     switch .env between development, production and central
+├── evaluate_runtime_check_bundle.py   verify the shipped migration bundle against runtime checks
+├── fetch_db_pwd_file.py               copy the database password file between configured paths
+├── generate_core_concept_type_matrix.py
+├── hf_cache_manager.py                Hugging Face cache location and cleanup
+├── image-release.py                   build and verify one immutable image
+├── lint_structure.py                  validate structure.yml manifests
+├── migrate_data_dir.py                compatibility entrypoint for video/PDF reconciliation
+├── run-backend-checks.sh              backend checks
+├── start_filewatcher.sh               watcher setup and service control
+├── storage_monitor.py                 storage usage checks
+└── lx-filewatcher.service             systemd unit for the watcher
 ```
 
 ## Key Scripts
 
-- `file_watcher.py`: watches `data/import/video_import/` and `data/import/report_import/` and processes new files
+- `python manage.py run_filewatcher`: watches the import directories and processes new files
 - `start_filewatcher.sh`: setup and service control wrapper for the watcher
 - `diagnose_watcher.py`: diagnostics for watcher configuration/runtime issues
-- `cleanup_invalid_videos.py`: removes or reports invalid/corrupted video files
 - `storage_monitor.py`: storage usage checks
 - `hf_cache_manager.py`: manage Hugging Face cache location and cleanup
-
-## Database Scripts (`scripts/database/`)
-
-- `ensure_psql.py`: checks PostgreSQL availability
-- `fetch_db_pwd_file.py`: fetches database password file content
+- `fetch_db_pwd_file.py`: copies the file at `LX_MAINTENANCE_PASSWORD_FILE` to `DB_PWD_FILE` with mode 600
 
 ## CUDA Scripts (`scripts/cuda/`)
 
