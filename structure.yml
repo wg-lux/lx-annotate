@@ -82,7 +82,9 @@ tests:
   directory: "tests/system"
   command: "python scripts/lint_structure.py"
 files:
+  - .github/workflows/branch-policy.yml
   - .github/workflows/ci-cd.yml
+  - .github/workflows/promote.yml
   - .github/workflows/wheel-testpypi.yml
   - conf_template/db.yaml
   - container/README.md
