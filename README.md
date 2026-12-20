@@ -25,6 +25,7 @@ For an unattended Linux host, choose a [headless installation](#headless-install
 For Podman or Docker archives, start with the [container guide](container/README.md).
 Feature requirements and verification evidence live in
 [feature-tracking](feature-tracking/README.md).
+Branches, pull request targets and releases follow [BRANCHING.md](BRANCHING.md).
 
 ## Highlights
 

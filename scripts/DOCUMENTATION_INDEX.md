@@ -30,7 +30,6 @@ GPU/CUDA diagnostics:
 
 ```bash
 python scripts/environment.py --help
-python scripts/cleanup_invalid_videos.py --help
 python scripts/hf_cache_manager.py --help
 ```
 
