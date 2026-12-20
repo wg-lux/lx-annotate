@@ -97,9 +97,10 @@ def main():
         capture_output=True,
     )
     if podman_info.returncode != 0:
+        detail = podman_info.stderr.strip() or "no error output"
         parser.error(
             "Podman is not usable (podman info exited with "
-            f"{podman_info.returncode}): {podman_info.stderr.strip()}"
+            f"{podman_info.returncode}): {detail}"
         )
     if podman_info.stdout.strip() != "true":
         parser.error("Configure rootless Podman before running image acceptance")
