@@ -233,6 +233,15 @@ jobs:
         run: sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
       - name: Build and verify immutable image
         run: nix run .#image-release -- "$HOME/lx-image-release-${GITHUB_SHA}"
+      - name: Show the end of the image build and test logs
+        if: failure()
+        run: |
+          shopt -s nullglob
+          for log in "$HOME/lx-image-release-${GITHUB_SHA}"/*.log; do
+            echo "::group::$(basename "$log") (last 200 lines)"
+            tail -n 200 "$log"
+            echo "::endgroup::"
+          done
       - name: Upload tested image and release record
         uses: actions/upload-artifact@v7
         with:
