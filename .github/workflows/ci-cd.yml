@@ -224,8 +224,24 @@ jobs:
           fetch-depth: 0
       - name: Install Nix
         uses: cachix/install-nix-action@v31.11.3
+      - name: Allow rootless Podman from the Nix store on hosted Ubuntu
+        # Ubuntu 24.04 blocks unprivileged user namespaces through AppArmor except for
+        # binaries with a profile (its own podman). Nix's podman has none, so `podman info`
+        # failed with "failed to reexec: Permission denied". Hosted runners are discarded
+        # after the job; self-hosted runners (LX_IMAGE_RUNNER) keep their own policy.
+        if: runner.environment == 'github-hosted'
+        run: sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
       - name: Build and verify immutable image
         run: nix run .#image-release -- "$HOME/lx-image-release-${GITHUB_SHA}"
+      - name: Show the end of the image build and test logs
+        if: failure()
+        run: |
+          shopt -s nullglob
+          for log in "$HOME/lx-image-release-${GITHUB_SHA}"/*.log; do
+            echo "::group::$(basename "$log") (last 200 lines)"
+            tail -n 200 "$log"
+            echo "::endgroup::"
+          done
       - name: Upload tested image and release record
         uses: actions/upload-artifact@v7
         with:
