@@ -1,5 +1,5 @@
 import { flushPromises, mount } from '@vue/test-utils'
-import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { beforeEach, describe, expect, it, vi, type Mock } from 'vitest'
 import { reactive, ref } from 'vue'
 import { AxiosHeaders, type AxiosResponse } from 'axios'
 
@@ -7,6 +7,9 @@ import { useAnonymizationValidationDraftStore } from '@/stores/anonymizationVali
 import { useAuthKcStore } from '@/stores/auth_kc'
 import { useStudyVocabularyStore } from '@/stores/studyVocabularyStore'
 import AnonymizationValidationComponent from '../AnonymizationValidationComponent.vue'
+
+// vitest 5 types a bare vi.fn() as a void function or constructor; these fixtures return values.
+type UntypedMock = Mock<(...args: never[]) => unknown>
 
 interface AnonymizationStoreFixture {
   loading: boolean
@@ -16,35 +19,35 @@ interface AnonymizationStoreFixture {
   isVideoReimportQueued: (id: number) => boolean
   isAnyFileProcessing: boolean
   processingFiles: unknown[]
-  fetchOverview: ReturnType<typeof vi.fn>
-  setCurrentForValidation: ReturnType<typeof vi.fn>
-  fetchNext: ReturnType<typeof vi.fn>
+  fetchOverview: UntypedMock
+  setCurrentForValidation: UntypedMock
+  fetchNext: UntypedMock
 }
 
 interface MediaStoreFixture {
   isPdf: boolean
   isVideo: boolean
-  setCurrentByKey: ReturnType<typeof vi.fn>
-  rememberType: ReturnType<typeof vi.fn>
-  detectMediaType: ReturnType<typeof vi.fn>
+  setCurrentByKey: UntypedMock
+  rememberType: UntypedMock
+  detectMediaType: UntypedMock
 }
 
 interface ToastStoreFixture {
-  success: ReturnType<typeof vi.fn>
-  error: ReturnType<typeof vi.fn>
-  info: ReturnType<typeof vi.fn>
-  warning: ReturnType<typeof vi.fn>
+  success: UntypedMock
+  error: UntypedMock
+  info: UntypedMock
+  warning: UntypedMock
 }
 
 interface HoistedTestState {
   anonymizationStoreRef: { current: AnonymizationStoreFixture | undefined }
   mediaStoreRef: { current: MediaStoreFixture | undefined }
   toastStoreRef: { current: ToastStoreFixture | undefined }
-  axiosGet: ReturnType<typeof vi.fn>
-  axiosPost: ReturnType<typeof vi.fn>
-  axiosDelete: ReturnType<typeof vi.fn>
-  routerPush: ReturnType<typeof vi.fn>
-  useAuthenticatedVideoStream: ReturnType<typeof vi.fn>
+  axiosGet: UntypedMock
+  axiosPost: UntypedMock
+  axiosDelete: UntypedMock
+  routerPush: UntypedMock
+  useAuthenticatedVideoStream: UntypedMock
 }
 
 const hoisted = vi.hoisted((): HoistedTestState => ({

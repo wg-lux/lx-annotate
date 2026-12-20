@@ -639,7 +639,7 @@ describe('useAuthenticatedVideoStream', () => {
       context: null,
       stats: {}
     }
-    const config = { loader: vi.fn(() => delegate) }
+    const config = { loader: vi.fn(function (this: unknown) { return delegate }) }
 
     const callbacks = { onSuccess: vi.fn(), onError: vi.fn(), onTimeout: vi.fn() }
     new PlaylistLoader(config).load({ url }, {}, callbacks)
@@ -674,7 +674,7 @@ describe('useAuthenticatedVideoStream', () => {
       context: null,
       stats: {}
     }
-    const loader = new PlaylistLoader({ loader: vi.fn(() => delegate) })
+    const loader = new PlaylistLoader({ loader: vi.fn(function (this: unknown) { return delegate }) })
     const callbacks = { onSuccess: vi.fn(), onError: vi.fn(), onTimeout: vi.fn() }
     loader.load({ url }, {}, callbacks)
     loader.abort()
