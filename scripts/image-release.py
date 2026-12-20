@@ -90,7 +90,18 @@ def main():
         )
     revision = output("git", "rev-parse", "HEAD")
     reference = root.as_uri().replace("file:", "git+file:", 1) + "?rev=" + revision
-    if output("podman", "info", "--format", "{{.Host.Security.Rootless}}") != "true":
+    podman_info = subprocess.run(
+        ("podman", "info", "--format", "{{.Host.Security.Rootless}}"),
+        check=False,
+        text=True,
+        capture_output=True,
+    )
+    if podman_info.returncode != 0:
+        parser.error(
+            "Podman is not usable (podman info exited with "
+            f"{podman_info.returncode}): {podman_info.stderr.strip()}"
+        )
+    if podman_info.stdout.strip() != "true":
         parser.error("Configure rootless Podman before running image acceptance")
     destination.mkdir(parents=True, exist_ok=False)
     archive = destination / "image.tar.gz"
