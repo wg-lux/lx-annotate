@@ -176,6 +176,7 @@
         ];
 
         lx-annotate = pkgs.callPackage ./package.nix {
+          wheelBuilder = pythonSet.mkVirtualEnv "lx-annotate-wheel-builder" { hatchling = [ ]; };
           inherit
             runtimeLibs
             frontend
