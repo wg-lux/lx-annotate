@@ -13,7 +13,7 @@ boundaries:
 entrypoints:
   - name: "local commit checks"
     file: ".pre-commit-config.yaml"
-    purpose: "Run backend and frontend test suites serially to limit memory use."
+    purpose: "Validate the context graph and run focused API contract tests locally. CI runs the full suites."
   - name: "application package"
     file: "package.nix"
     purpose: "Install the verified wheel and collect public assets without production settings or checkout data"

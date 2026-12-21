@@ -927,7 +927,7 @@ wheels = [
 
 [[package]]
 name = "endoreg-db"
-version = "2.0.1"
+version = "2.0.2"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "celery", extra = ["redis"] },
@@ -980,9 +980,9 @@ dependencies = [
     { name = "urllib3" },
     { name = "whitenoise" },
 ]
-sdist = { url = "https://files.pythonhosted.org/packages/50/8d/9e5aed3b5ab8afd80a3b5760c7986cff9ddb564353aa6b8c3e0e3b51a89a/endoreg_db-2.0.1.tar.gz", hash = "sha256:473ec5715f837216a7c15a0134c558abd740261c4fa0b5b7d99074dc7f5e34b4", size = 5233032, upload-time = "2026-12-18T14:52:58.077Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/39/3b/0205d5d0b5e3c2615775b9b39cb837e1e300af34f1aeeda14357873ed647/endoreg_db-2.0.2.tar.gz", hash = "sha256:caf52234a3f283ac325c28d8e23b6599e12198c8516ae84d5ed9bf79544ccf90", size = 5232312, upload-time = "2026-12-21T10:04:53.472Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/95/d5/2296d461035877835950eca131f8b6596f81e0f6d12147f9c35df71928af/endoreg_db-2.0.1-cp312-cp312-manylinux_2_17_x86_64.manylinux2014_x86_64.whl", hash = "sha256:fcc521c8237f70d0403166e82e175567876f56d0df2b396d71bfdac0b1bc1f8a", size = 5726293, upload-time = "2026-12-18T14:52:55.159Z" },
+    { url = "https://files.pythonhosted.org/packages/c3/ae/966bea8a5b6a95ba2c9c126fb4d8320461ae2744b2c4def625b0c51d8f89/endoreg_db-2.0.2-cp312-cp312-manylinux_2_17_x86_64.manylinux2014_x86_64.whl", hash = "sha256:5c504b70f20773044b0e2269f7a292ef7b2dbe66b1a7f3b445a29288dcd68d2b", size = 5726775, upload-time = "2026-12-21T10:04:51.976Z" },
 ]
 
 [package.optional-dependencies]
@@ -1619,7 +1619,7 @@ torch = [
 
 [[package]]
 name = "lx-annotate"
-version = "1.9.6"
+version = "1.9.7"
 source = { editable = "." }
 dependencies = [
     { name = "asgiref" },
@@ -1721,7 +1721,7 @@ requires-dist = [
     { name = "djangorestframework", specifier = ">=3.12.4" },
     { name = "djangorestframework-types", marker = "extra == 'dev'", specifier = ">=0.9.0" },
     { name = "drf-spectacular", specifier = ">=0.28.0" },
-    { name = "endoreg-db", extras = ["gpu", "training"], specifier = "==2.0.1" },
+    { name = "endoreg-db", extras = ["gpu", "training"], specifier = "==2.0.2" },
     { name = "flake8", marker = "extra == 'dev'", specifier = ">=7.3.0" },
     { name = "furo", marker = "extra == 'dev'", specifier = ">=2025.9.25" },
     { name = "furo", marker = "extra == 'docs'", specifier = ">=2025.9.25" },

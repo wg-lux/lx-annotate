@@ -236,6 +236,11 @@ def test_gates_run_full_graph() -> None:
     assert "api-contracts" in {hook["id"] for hook in pytest_hooks}
     for hook in pytest_hooks:
         assert hook["entry"].split()[:3] == ["pytest", "-n", "0"], hook["id"]
+    api = entries["api-contracts"]
+    assert (
+        "tests/contracts/test_frontend_backend_api_contract.py" in api["entry"].split()
+    )
+    assert api["pass_filenames"] is False
     vitest = entries.get("frontend-vitest")
     if vitest is not None:
         assert "--no-file-parallelism" in vitest["entry"].split()

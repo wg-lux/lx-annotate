@@ -191,6 +191,26 @@ describe('reporting routes', () => {
     expect(router.currentRoute.value.path).toBe('/reporting/123/finalized')
   })
 
+  it.each(['/reporting', '/reporting/456/findings', '/paketkanaele'])(
+    'keeps the active examination until signing finishes before switching to %s',
+    async (destination) => {
+      const router = createAppRouter(createMemoryHistory())
+      const flow = createDirtyDraft(123)
+      await router.push('/reporting/123/report-editor')
+      flow.setSavingFinalReport(true)
+
+      await router.push(destination)
+
+      expect(router.currentRoute.value.path).toBe('/reporting/123/report-editor')
+      expect(useToastStore().toasts[0]?.status).toBe('warning')
+      expect(savePatientExaminationDraft).not.toHaveBeenCalled()
+
+      flow.setSavingFinalReport(false)
+      await router.push(destination)
+      expect(router.currentRoute.value.path).toBe(destination)
+    }
+  )
+
   it('cancels navigation and reports an error when draft persistence fails', async () => {
     const router = createAppRouter(createMemoryHistory())
     createDirtyDraft(123)

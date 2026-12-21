@@ -222,15 +222,13 @@ jobs:
         uses: actions/checkout@v7
         with:
           fetch-depth: 0
+      - name: Install rootless Podman dependencies on the hosted runner
+        if: runner.environment == 'github-hosted'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y podman uidmap slirp4netns fuse-overlayfs
       - name: Install Nix
         uses: cachix/install-nix-action@v31.11.3
-      - name: Allow rootless Podman from the Nix store on hosted Ubuntu
-        # Ubuntu 24.04 blocks unprivileged user namespaces through AppArmor except for
-        # binaries with a profile (its own podman). Nix's podman has none, so `podman info`
-        # failed with "failed to reexec: Permission denied". Hosted runners are discarded
-        # after the job; self-hosted runners (LX_IMAGE_RUNNER) keep their own policy.
-        if: runner.environment == 'github-hosted'
-        run: sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
       - name: Build and verify immutable image
         run: nix run .#image-release -- "$HOME/lx-image-release-${GITHUB_SHA}"
       - name: Show the end of the image build and test logs
