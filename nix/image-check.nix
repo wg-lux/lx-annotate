@@ -3,7 +3,6 @@
   linkFarm,
   python312,
   postgresql,
-  podman,
   lx-annotate,
   profile ? "cpu",
 }:
@@ -32,10 +31,10 @@ let
 in
 writeShellApplication {
   name = "lx-annotate-image-check";
+  # Use the host Podman with its configured user namespaces and helper binaries.
   runtimeInputs = [
     python
     postgresql
-    podman
   ];
   text = ''
     if [[ $# -gt 0 && "$1" != -* ]]; then

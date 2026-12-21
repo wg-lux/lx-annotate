@@ -53,8 +53,10 @@ that command does not produce a tested release pin.
 
 Choose a new absolute directory outside the checkout and outside temporary
 storage. `make image-release IMAGE_OUTPUT=/absolute/new-release` invokes the
-same command. The host needs Nix with flakes, configured rootless Podman user
-namespaces, and enough disk **and filesystem metadata** space for the Nix store,
+same command. Both Nix wrappers use the host's rootless Podman on `PATH`.
+Configure subordinate UID and GID ranges and the host's `newuidmap` and
+`newgidmap` helpers for the build account. Run the preflight as that account.
+The host also needs Nix with flakes and enough disk **and filesystem metadata** space for the Nix store,
 archive and loaded image (allow at least 35 GiB spare for a cold build).
 
 The workflow pins the Git commit, refuses a dirty checkout and lockfile updates,

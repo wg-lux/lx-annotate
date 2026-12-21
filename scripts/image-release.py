@@ -18,7 +18,7 @@ def command(*args, **kwargs):
 
 
 def output(*args):
-    return command(*args, capture_output=True).stdout.strip()
+    return command(*args, stdout=subprocess.PIPE).stdout.strip()
 
 
 def archive_identity(archive):
