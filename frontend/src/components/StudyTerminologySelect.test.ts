@@ -1,3 +1,4 @@
+import { reactive } from 'vue'
 import { flushPromises, mount } from '@vue/test-utils'
 import { createPinia, setActivePinia } from 'pinia'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
@@ -36,7 +37,7 @@ describe('study terminology settings', () => {
         concepts: [{ module, version, kind: 'finding', name: 'polyp' }]
       }
     ]
-    return { metadata, wrapper: mount(StudyMetadataEditor, { props: { modelValue: metadata } }) }
+    return { metadata, wrapper: mount(StudyMetadataEditor, { props: { modelValue: reactive(metadata) } }) }
   }
 
   it('loads the central registry once and fills blank references with the editor package identity', async () => {

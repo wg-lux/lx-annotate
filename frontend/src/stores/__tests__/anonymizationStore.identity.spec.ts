@@ -43,6 +43,12 @@ describe('typed anonymization polling and retry', () => {
     store.overview = [{ ...row('pdf'), quarantined: true }, { ...row('video'), importOnly: true }]
     expect(await store.setCurrentForValidation(15, 'pdf')).toBeNull()
     expect(await store.setCurrentForValidation(15, 'video')).toBeNull()
+    store.overview = [row('pdf'), row('pdf'), {
+      ...row('video'),
+      importCheckpoint: { stage: 'artifact_prepared', completedAt: '', canResume: true }
+    }]
+    expect(await store.setCurrentForValidation(15, 'pdf')).toBeNull()
+    expect(await store.setCurrentForValidation(15, 'video')).toBeNull()
     expect(get).not.toHaveBeenCalled()
     expect(store.current).toBeNull()
   })

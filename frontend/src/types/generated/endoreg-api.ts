@@ -6245,8 +6245,7 @@ export type components = {
             center_key?: string | null;
             /** Format: date */
             dob?: string | null;
-            /** Format: email */
-            email?: string | null;
+            email?: (string) | null;
             first_name?: string;
             gender?: string | null;
             readonly id?: number;
@@ -6354,8 +6353,7 @@ export type components = {
             center_key?: string | null;
             /** Format: date */
             dob?: string | null;
-            /** Format: email */
-            email?: string | null;
+            email?: (string) | null;
             first_name: string;
             gender?: string | null;
             readonly id: number;

@@ -86,6 +86,7 @@ tests:
 files:
   - .github/workflows/branch-policy.yml
   - .github/workflows/ci-cd.yml
+  - .github/workflows/docs-check.yml
   - .github/workflows/promote.yml
   - .github/workflows/wheel-testpypi.yml
   - conf_template/db.yaml

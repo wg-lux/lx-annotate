@@ -160,6 +160,43 @@ describe('AnonymizationOverviewRow', () => {
     )
     expect(wrapper.find('[data-test="import-checkpoint"]').exists()).toBe(true)
     expect(wrapper.find('[data-test="retry-upload-job-button"]').exists()).toBe(false)
+    expect(wrapper.find('button').exists()).toBe(false)
+    expect(wrapper.text()).toContain('Technik informieren')
+  })
+
+  it.each(['pdf', 'video'] as const)('does not turn a %s checkpoint into ordinary import retry', (mediaType) => {
+    const wrapper = renderRow({
+      ...video, mediaType, importOnly: true, uploadJob: failedImport,
+      importCheckpoint: { stage: 'artifact_prepared', completedAt: video.createdAt, canResume: false }
+    })
+    expect(wrapper.find('button').exists()).toBe(false)
+    expect(wrapper.text()).toContain('Import unvollständig')
+  })
+
+  it.each(['started', 'anonymized'] as const)('offers a way out of legacy %s processing', (anonymizationStatus) => {
+    const wrapper = renderRow({ ...video, anonymizationPhase: 'in_progress', anonymizationStatus }, false)
+    expect(wrapper.text()).toContain('Aktualisieren')
+    expect(wrapper.text()).toContain('Technik informieren')
+    expect(wrapper.text()).not.toContain('Bitte abwarten')
+  })
+
+  it('preserves an admitted retry on legacy jobs without granting other actions', () => {
+    const wrapper = renderRow({
+      ...video, importOnly: true,
+      uploadJob: { ...failedImport, status: 'retrying', allowedActions: undefined }
+    })
+    expect(wrapper.get('[data-test="retry-upload-job-button"]').text()).toContain('Jetzt erneut versuchen')
+    expect(wrapper.findAll('button')).toHaveLength(1)
+  })
+
+  it.each(['lost', 'cancelled', 'error'] as const)('explains a blocked %s import without exposing details', (status) => {
+    const wrapper = renderRow({
+      ...video, importOnly: true,
+      uploadJob: { ...failedImport, status, allowedActions: [], retryable: false }
+    }, false)
+    expect(wrapper.find('button').exists()).toBe(false)
+    expect(wrapper.text()).toContain('Technik informieren')
+    expect(wrapper.text()).not.toContain(failedImport.errorDetail)
   })
   it.each([
     ['prediction_pending', 'KI-Vorhersage ausstehend'],

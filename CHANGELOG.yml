@@ -3,6 +3,12 @@
 title: LX-Annotate detailed changelog
 language: en
 unreleased_operator_notices:
+- date: '2026-12-21'
+  title: LX-Annotate 1.9.8 report and video recovery
+  changes:
+  - Offer next steps when report or video import or validation cannot proceed, including legacy workflows.
+  - Integrate dependency and CI updates while keeping Torchaudio aligned with the Torch version required by EndoReg DB.
+  - Add the shared documentation check to pull requests.
 - date: '2026-12-19'
   title: LX-Annotate 1.9.7 workflow recovery
   changes:

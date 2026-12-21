@@ -6090,10 +6090,18 @@
             "type": "string"
           },
           "email": {
-            "format": "email",
-            "maxLength": 255,
             "nullable": true,
-            "type": "string"
+            "oneOf": [
+              {
+                "format": "email",
+                "maxLength": 255,
+                "type": "string"
+              },
+              {
+                "maxLength": 0,
+                "type": "string"
+              }
+            ]
           },
           "first_name": {
             "maxLength": 100,
@@ -6425,10 +6433,18 @@
             "type": "string"
           },
           "email": {
-            "format": "email",
-            "maxLength": 255,
             "nullable": true,
-            "type": "string"
+            "oneOf": [
+              {
+                "format": "email",
+                "maxLength": 255,
+                "type": "string"
+              },
+              {
+                "maxLength": 0,
+                "type": "string"
+              }
+            ]
           },
           "first_name": {
             "maxLength": 100,

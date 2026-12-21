@@ -53,7 +53,7 @@ export interface ApiUploadJobOverview {
   originalFilename: string
   sourceFilePersisted: boolean
   cleanupStatus: UploadJobCleanupStatus
-  allowedActions: Array<'safe_reimport' | 'delete' | 'cancel'>
+  allowedActions?: Array<'safe_reimport' | 'delete' | 'cancel'>
   errorCode: ImportErrorCode
   errorDetail: string
   retryable: boolean
@@ -361,16 +361,26 @@ export const canUseImportAction = (file: FileItem, action: 'safe_reimport' | 'de
   if (!file.uploadJob) {
     return true
   }
-  return file.uploadJob.allowedActions.includes(action)
+  return file.uploadJob.allowedActions?.includes(action) ?? false
+}
+
+export function isManagedMedia(file: FileItem): file is FileItem & { mediaType: 'pdf' | 'video' } {
+  return (
+    Number.isSafeInteger(file.id) && file.id > 0 &&
+    (file.mediaType === 'pdf' || file.mediaType === 'video') &&
+    !file.importOnly && !file.quarantined && !file.importCheckpoint
+  )
+}
+
+// Old correction links omit the type. The ID must then be unique across both media tables.
+export function resolveManagedMedia(files: FileItem[], id: number, kind?: string) {
+  const matches = files.filter(file => file.id === id && (kind === undefined || file.mediaType === kind))
+  const [file] = matches
+  return matches.length === 1 && isManagedMedia(file) ? file : null
 }
 
 export function canReimport(file: FileItem) {
-  return (
-    !file.importOnly &&
-    !file.quarantined &&
-    !file.importCheckpoint &&
-    canUseImportAction(file, 'safe_reimport')
-  )
+  return isManagedMedia(file) && canUseImportAction(file, 'safe_reimport')
 }
 
 function repairItem(data: VideoStateRepairResponse, fileId: number, reset: boolean) {
@@ -773,14 +783,7 @@ export const useAnonymizationStore = defineStore('anonymization', {
       this.current = null
       this.error = null
       try {
-        const item = this.overview.find(
-          (file) =>
-            file.id === id &&
-            file.mediaType === mediaType &&
-            (file.mediaType === 'video' || file.mediaType === 'pdf') &&
-            !file.importOnly &&
-            !file.quarantined
-        )
+        const item = resolveManagedMedia(this.overview, id, mediaType)
         if (!item) {
           throw new Error('Datei für die Validierung nicht eindeutig verfügbar.')
         }
@@ -799,14 +802,7 @@ export const useAnonymizationStore = defineStore('anonymization', {
       } catch (err: unknown) {
         if (request !== this.validationRequest) return null
         runtimeLogger.error('validation-selection-failed', err)
-        if (axios.isAxiosError<unknown>(err)) {
-          this.error = `Fehler beim Laden der Validierungsdaten (${axiosStatus(err)}): ${err.message}`
-        } else {
-          this.error = unknownErrorMessage(
-            err,
-            'Unbekannter Fehler beim Laden der Validierungsdaten.'
-          )
-        }
+        this.error = 'Validierungsdaten nicht verfügbar. Bitte die Übersicht aktualisieren und die Datei erneut auswählen.'
         return null
       }
     },

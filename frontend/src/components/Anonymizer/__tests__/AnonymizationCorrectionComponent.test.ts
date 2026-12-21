@@ -1,5 +1,6 @@
 import { flushPromises, mount } from '@vue/test-utils'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
+import type { FileItem } from '@/stores/anonymizationStore'
 
 import VideoMaskEditor from '../VideoMaskEditor.vue'
 import AnonymizationCorrectionComponent from '../AnonymizationCorrectionComponent.vue'
@@ -25,7 +26,9 @@ const deferred = <Value>(): Deferred<Value> => {
   return { promise, resolve: resolvePromise }
 }
 
+const overview: Partial<FileItem>[] = []
 const hoisted = vi.hoisted(() => ({
+  fetchOverview: vi.fn(),
   buildPdfCorrection: vi.fn(),
   axiosGet: vi.fn(),
   axiosPost: vi.fn(),
@@ -55,8 +58,9 @@ vi.mock('@/api/axiosInstance', () => ({
   r: (value: string) => value
 }))
 
-vi.mock('@/stores/anonymizationStore', () => ({
-  useAnonymizationStore: () => ({ overview: [] })
+vi.mock('@/stores/anonymizationStore', async (importOriginal) => ({
+  ...await importOriginal<typeof import('@/stores/anonymizationStore')>(),
+  useAnonymizationStore: () => ({ overview, fetchOverview: hoisted.fetchOverview })
 }))
 
 vi.mock('@/stores/mediaTypeStore', () => ({
@@ -98,6 +102,14 @@ vi.mock('pdfjs-dist/build/pdf.worker.min.mjs?url', () => ({
 describe('AnonymizationCorrectionComponent PDF rendering', () => {
   beforeEach(() => {
     vi.clearAllMocks()
+    overview.splice(
+      0, overview.length,
+      { id: 5, mediaType: 'pdf' },
+      { id: 5, mediaType: 'video' },
+      { id: 6, mediaType: 'pdf' },
+      { id: 7, mediaType: 'video' },
+      { id: 8, mediaType: 'video' }
+    )
     hoisted.fetchVideoMasks.mockResolvedValue([])
     localStorage.clear()
     hoisted.routeQuery.mediaType = 'pdf'
@@ -127,6 +139,51 @@ describe('AnonymizationCorrectionComponent PDF rendering', () => {
       clearRect: vi.fn(),
       fillRect: vi.fn()
     } as unknown as CanvasRenderingContext2D)
+  })
+
+  it('resolves a unique legacy link when a refresh finds the completed import', async () => {
+    Reflect.deleteProperty(hoisted.routeQuery, 'mediaType')
+    overview.length = 0
+    hoisted.fetchOverview.mockResolvedValueOnce([]).mockImplementationOnce(() => {
+      overview.push({ id: 5, mediaType: 'pdf' })
+      return Promise.resolve(overview)
+    })
+    hoisted.axiosGet.mockRejectedValueOnce(new Error('Unavailable'))
+    const wrapper = mount(AnonymizationCorrectionComponent, { props: { fileId: 5 } })
+    await flushPromises()
+    expect(hoisted.axiosGet).not.toHaveBeenCalled()
+    await wrapper.get('.card-header button.btn-outline-primary').trigger('click')
+    await flushPromises()
+    expect(hoisted.fetchOverview).toHaveBeenCalledTimes(2)
+    expect(hoisted.axiosGet).toHaveBeenCalledExactlyOnceWith('media/pdfs/5/')
+    wrapper.unmount()
+  })
+
+  it.each([
+    [5, undefined], [6, 'invalid'], [6, 'video'], [0, 'pdf'], [1.5, 'video'], [99, undefined]
+  ] as const)('returns to the overview for an unresolved target %s / %s', async (fileId, mediaType) => {
+    Reflect.deleteProperty(hoisted.routeQuery, 'mediaType')
+    const wrapper = mount(AnonymizationCorrectionComponent, { props: { fileId, mediaType } })
+    await flushPromises()
+    expect(wrapper.get('[role="alert"]').text()).toContain('Übersicht')
+    await wrapper.get('.card-header button').trigger('click')
+    expect(hoisted.routerPush).toHaveBeenCalledWith('/anonymisierung/uebersicht')
+    expect(hoisted.setCurrentByKey).not.toHaveBeenCalled()
+    expect(hoisted.axiosGet).not.toHaveBeenCalled()
+    wrapper.unmount()
+  })
+
+  it.each(['pdf', 'video'] as const)('blocks an incomplete %s import even with an explicit type', async (mediaType) => {
+    overview.splice(0, overview.length, {
+      id: 5, mediaType,
+      importCheckpoint: { stage: 'artifact_prepared', completedAt: '', canResume: true }
+    })
+    const wrapper = mount(AnonymizationCorrectionComponent, { props: { fileId: 5, mediaType } })
+    await flushPromises()
+    expect(wrapper.get('[role="alert"]').text()).toContain('Importstatus')
+    expect(hoisted.axiosGet).not.toHaveBeenCalled()
+    expect(hoisted.axiosPost).not.toHaveBeenCalled()
+    wrapper.unmount()
   })
 
   it('keeps both canvases mounted while the first PDF page is rendering', async () => {
