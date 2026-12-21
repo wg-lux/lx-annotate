@@ -1,5 +1,5 @@
 import { enableAutoUnmount, flushPromises, mount } from '@vue/test-utils'
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi, type Mock } from 'vitest'
 import { reactive } from 'vue'
 
 import { withServerPhase } from '@/test-fixtures/anonymizationPhase'
@@ -8,6 +8,9 @@ import { useStudyVocabularyStore } from '@/stores/studyVocabularyStore'
 import type { AnonymizationStatus } from '@/stores/anonymizationStore'
 import AnonymizationOverviewComponent from '../AnonymizationOverviewComponent.vue'
 import OverviewTranscodePanel from '../OverviewTranscodePanel.vue'
+
+// vitest 5 types a bare vi.fn() as a void function or constructor; these fixtures return values.
+type UntypedMock = Mock<(...args: never[]) => unknown>
 
 vi.mock('../OverviewStorageSummary.vue', () => ({
   default: { template: '<div data-test="storage-summary-stub" />' }
@@ -38,34 +41,34 @@ const hoisted = vi.hoisted(() => ({
       error: string | null
       loading: boolean
       overview: Array<Record<string, unknown>>
-      fetchOverview: ReturnType<typeof vi.fn>
-      repairAllVideoStates: ReturnType<typeof vi.fn>
-      retryUploadJob: ReturnType<typeof vi.fn>
-      dismissUploadJob: ReturnType<typeof vi.fn>
-      setCurrentForValidation: ReturnType<typeof vi.fn>
-      isVideoReimportQueued: ReturnType<typeof vi.fn>
-      startPolling: ReturnType<typeof vi.fn>
-      stopAllPolling: ReturnType<typeof vi.fn>
-      reimportVideo: ReturnType<typeof vi.fn>
-      reimportPdf: ReturnType<typeof vi.fn>
+      fetchOverview: UntypedMock
+      repairAllVideoStates: UntypedMock
+      retryUploadJob: UntypedMock
+      dismissUploadJob: UntypedMock
+      setCurrentForValidation: UntypedMock
+      isVideoReimportQueued: UntypedMock
+      startPolling: UntypedMock
+      stopAllPolling: UntypedMock
+      reimportVideo: UntypedMock
+      reimportPdf: UntypedMock
     }
   },
   mediaStoreRef: {
     current: {} as {
-      getMediaTypeIcon: ReturnType<typeof vi.fn>
-      getMediaTypeBadgeClass: ReturnType<typeof vi.fn>
-      detectMediaType: ReturnType<typeof vi.fn>
-      seedTypesFromOverview: ReturnType<typeof vi.fn>
-      setCurrentItem: ReturnType<typeof vi.fn>
-      rememberType: ReturnType<typeof vi.fn>
-      getType: ReturnType<typeof vi.fn>
+      getMediaTypeIcon: UntypedMock
+      getMediaTypeBadgeClass: UntypedMock
+      detectMediaType: UntypedMock
+      seedTypesFromOverview: UntypedMock
+      setCurrentItem: UntypedMock
+      rememberType: UntypedMock
+      getType: UntypedMock
     }
   },
   pollingProtectionRef: {
     current: {} as {
-      canProcessMedia: { value: ReturnType<typeof vi.fn> }
-      startAnonymizationSafeWithProtection: ReturnType<typeof vi.fn>
-      clearAllLocalLocks: ReturnType<typeof vi.fn>
+      canProcessMedia: { value: UntypedMock }
+      startAnonymizationSafeWithProtection: UntypedMock
+      clearAllLocalLocks: UntypedMock
     }
   },
   route: { query: {} },

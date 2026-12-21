@@ -199,7 +199,7 @@ describe('findings contract normalization', () => {
     ['an object without results', {}],
     ['an object with non-array results', { results: {} }]
   ])('rejects an invalid findings envelope: %s', (_case, payload) => {
-    expect(() => normalizeFindings(payload)).toThrowError(/findings(?:\.results)?/)
+    expect(() => normalizeFindings(payload)).toThrow(/findings(?:\.results)?/)
   })
 
   it.each([
@@ -223,7 +223,7 @@ describe('findings contract normalization', () => {
       /patientExaminationId/
     ]
   ])('rejects an invalid finding %s', (_case, payload, expectedPath) => {
-    expect(() => normalizeFinding(payload)).toThrowError(expectedPath)
+    expect(() => normalizeFinding(payload)).toThrow(expectedPath)
   })
 
   it.each([
@@ -252,7 +252,7 @@ describe('findings contract normalization', () => {
       /numericalDescriptors/
     ]
   ])('rejects an invalid classification %s', (_case, payload, expectedPath) => {
-    expect(() => normalizeFindingClassification(payload, 'classification')).toThrowError(
+    expect(() => normalizeFindingClassification(payload, 'classification')).toThrow(
       expectedPath
     )
   })
@@ -262,7 +262,7 @@ describe('findings contract normalization', () => {
     ['an object without results', {}],
     ['an object with non-array results', { results: false }]
   ])('rejects an invalid patient-findings envelope: %s', (_case, payload) => {
-    expect(() => normalizePatientFindingRows(payload)).toThrowError(/patientFindings/)
+    expect(() => normalizePatientFindingRows(payload)).toThrow(/patientFindings/)
   })
 
   it.each([
@@ -280,7 +280,7 @@ describe('findings contract normalization', () => {
       /classifications/
     ]
   ])('rejects an invalid patient finding %s', (_case, payload, expectedPath) => {
-    expect(() => normalizePatientFindingRow(payload)).toThrowError(expectedPath)
+    expect(() => normalizePatientFindingRow(payload)).toThrow(expectedPath)
   })
 
   it.each([
@@ -301,6 +301,6 @@ describe('findings contract normalization', () => {
   ])('rejects an invalid patient classification %s', (_case, payload, expectedPath) => {
     expect(() =>
       normalizePatientFindingClassification(payload, 'patientClassification')
-    ).toThrowError(expectedPath)
+    ).toThrow(expectedPath)
   })
 })

@@ -3,8 +3,9 @@ name: Wheel Artifact And TestPyPI Smoke
 on:
   pull_request:
   push:
+    # prototype and release tags only; other branches are covered by their PRs.
     branches:
-      - "**"
+      - prototype
     tags:
       - "v*"
   release:

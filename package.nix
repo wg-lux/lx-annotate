@@ -3,8 +3,8 @@
   coreutils,
   stdenvNoCC,
   makeWrapper,
-  wheelBuilder,
   python312,
+  callPackage,
   ffmpeg-headless,
   tesseract,
   glib,
@@ -63,12 +63,14 @@ let
     + lib.optionalString (extraRuntimeLibraryPath != "") ":${extraRuntimeLibraryPath}";
 
   dependencyPythonPath = lib.makeSearchPath python.sitePackages pythonDeps;
+  hatchling = callPackage ./nix/hatchling.nix { };
 in
 stdenvNoCC.mkDerivation {
   inherit pname version src;
 
   nativeBuildInputs = [
     makeWrapper
+    hatchling
   ];
 
   installPhase = ''
@@ -83,7 +85,7 @@ stdenvNoCC.mkDerivation {
         cp -r ${frontend}/dist/. staticfiles/
         # Build the same verified wheel layout used by installed deployments.
         # No production Django settings or credentials participate in packaging.
-        ${wheelBuilder}/bin/hatchling build -t wheel
+        ${hatchling}/bin/hatchling build -t wheel
         ${python.interpreter} -m zipfile -e dist/*.whl "$app_dir"
 
         export PYTHONPATH="$app_dir:${dependencyPythonPath}"

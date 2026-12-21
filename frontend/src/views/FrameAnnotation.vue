@@ -1200,7 +1200,7 @@ const frameImageStatusMessage = computed(() => {
 })
 const visibleErrorMessage = computed(() => errorMessage.value || queueStore.lastError)
 const baseAnnotatorPrincipal = computed(() =>
-  getAnnotatorPrincipalFromAuthUser(authStore.user as Record<string, unknown> | null)
+  getAnnotatorPrincipalFromAuthUser(authStore.user)
 )
 const canOverrideAnnotationPrincipal = computed(
   () => authStore.user?.canOverrideAnnotationPrincipal === true

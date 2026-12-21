@@ -166,10 +166,6 @@ docs = [
   "furo>=2025.9.25",
 ]
 
-[dependency-groups]
-# Lock the wheel backend for the isolated Nix build.
-image-build = ["hatchling>=1.29.0"]
-
 [tool.ruff]
 line-length = 88
 

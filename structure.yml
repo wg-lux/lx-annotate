@@ -76,13 +76,17 @@ submodules:
 contracts:
   - name: "agent protocol"
     doc: "AGENTS.md"
+  - name: "branching and release policy (copy of the lx-ecosystem standard)"
+    doc: "BRANCHING.md"
   - name: "context schema"
     doc: "docs/agent_context.md"
 tests:
   directory: "tests/system"
   command: "python scripts/lint_structure.py"
 files:
+  - .github/workflows/branch-policy.yml
   - .github/workflows/ci-cd.yml
+  - .github/workflows/promote.yml
   - .github/workflows/wheel-testpypi.yml
   - conf_template/db.yaml
   - container/README.md

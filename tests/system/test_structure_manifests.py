@@ -226,11 +226,24 @@ def test_cli_exit_status(source_tree: Path) -> None:
 def test_gates_run_full_graph() -> None:
     hooks = yaml.safe_load((ROOT / ".pre-commit-config.yaml").read_text())
     entries = {hook["id"]: hook for repo in hooks["repos"] for hook in repo["hooks"]}
+    # The full pytest and Vitest suites run in CI, not in pre-commit (5251c25).
+    # Any local hook that still runs a test suite must use one worker to avoid swap spikes.
+    pytest_hooks = [
+        hook
+        for hook in entries.values()
+        if hook.get("entry", "").split()[:1] == ["pytest"]
+    ]
+    assert "api-contracts" in {hook["id"] for hook in pytest_hooks}
+    for hook in pytest_hooks:
+        assert hook["entry"].split()[:3] == ["pytest", "-n", "0"], hook["id"]
     api = entries["api-contracts"]
-    command = api["entry"].split()
-    assert command[:3] == ["pytest", "-n", "0"]
-    assert "tests/contracts/test_frontend_backend_api_contract.py" in command
+    assert (
+        "tests/contracts/test_frontend_backend_api_contract.py" in api["entry"].split()
+    )
     assert api["pass_filenames"] is False
+    vitest = entries.get("frontend-vitest")
+    if vitest is not None:
+        assert "--no-file-parallelism" in vitest["entry"].split()
     hook = entries["structure-manifests"]
     assert hook["entry"] == "python scripts/lint_structure.py"
     assert hook["pass_filenames"] is False

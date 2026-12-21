@@ -232,7 +232,7 @@ describe('findingsApi canonical routing', () => {
   it('rejects malformed list envelopes instead of returning an empty collection', async () => {
     hoisted.axios.get.mockResolvedValue({ data: {} })
 
-    await expect(findingsApi.getExaminationFindings(CATALOG_EXAMINATION_ID)).rejects.toThrowError(
+    await expect(findingsApi.getExaminationFindings(CATALOG_EXAMINATION_ID)).rejects.toThrow(
       /findings\.results/
     )
   })
@@ -240,7 +240,7 @@ describe('findingsApi canonical routing', () => {
   it('rejects malformed nested finding identities and names', async () => {
     hoisted.axios.get.mockResolvedValue({ data: [findingPayload({ name: '' })] })
 
-    await expect(findingsApi.getExaminationFindings(CATALOG_EXAMINATION_ID)).rejects.toThrowError(
+    await expect(findingsApi.getExaminationFindings(CATALOG_EXAMINATION_ID)).rejects.toThrow(
       /findings\[0\]\.name/
     )
   })
@@ -250,10 +250,10 @@ describe('findingsApi canonical routing', () => {
       data: [classificationPayload({ choices: [choicePayload({ id: 0 })] })]
     })
 
-    await expect(findingsApi.getFindingClassifications(POLYP_FINDING_ID)).rejects.toThrowError(
+    await expect(findingsApi.getFindingClassifications(POLYP_FINDING_ID)).rejects.toThrow(
       /Finding classifications response/
     )
-    await expect(findingsApi.getFindingClassifications(POLYP_FINDING_ID)).rejects.toThrowError(
+    await expect(findingsApi.getFindingClassifications(POLYP_FINDING_ID)).rejects.toThrow(
       /choices\[0\]\.id/
     )
   })
@@ -263,10 +263,10 @@ describe('findingsApi canonical routing', () => {
       .mockResolvedValueOnce({ data: { choices: null } })
       .mockResolvedValueOnce({ data: { choices: [choicePayload({ name: ' ' })] } })
 
-    await expect(findingsApi.getClassificationChoices(SIZE_CLASSIFICATION_ID)).rejects.toThrowError(
+    await expect(findingsApi.getClassificationChoices(SIZE_CLASSIFICATION_ID)).rejects.toThrow(
       /expected contract/
     )
-    await expect(findingsApi.getClassificationChoices(SIZE_CLASSIFICATION_ID)).rejects.toThrowError(
+    await expect(findingsApi.getClassificationChoices(SIZE_CLASSIFICATION_ID)).rejects.toThrow(
       /classificationChoices\[0\]\.name/
     )
   })
@@ -292,13 +292,13 @@ describe('findingsApi canonical routing', () => {
         ]
       })
 
-    await expect(findingsApi.listPatientFindings(LIST_PATIENT_EXAMINATION_ID)).rejects.toThrowError(
+    await expect(findingsApi.listPatientFindings(LIST_PATIENT_EXAMINATION_ID)).rejects.toThrow(
       /patientFindings/
     )
-    await expect(findingsApi.listPatientFindings(LIST_PATIENT_EXAMINATION_ID)).rejects.toThrowError(
+    await expect(findingsApi.listPatientFindings(LIST_PATIENT_EXAMINATION_ID)).rejects.toThrow(
       /patientExamination/
     )
-    await expect(findingsApi.listPatientFindings(LIST_PATIENT_EXAMINATION_ID)).rejects.toThrowError(
+    await expect(findingsApi.listPatientFindings(LIST_PATIENT_EXAMINATION_ID)).rejects.toThrow(
       /classificationChoice/
     )
   })
@@ -318,25 +318,25 @@ describe('findingsApi canonical routing', () => {
         patientExamination: PATIENT_EXAMINATION_ID,
         finding: POLYP_FINDING_ID
       })
-    ).rejects.toThrowError(/patientExamination/)
+    ).rejects.toThrow(/patientExamination/)
   })
 
   it('rejects invalid request identifiers and classification selections before dispatch', async () => {
-    await expect(findingsApi.getExaminationFindings(0)).rejects.toThrowError(/positive integer/)
+    await expect(findingsApi.getExaminationFindings(0)).rejects.toThrow(/positive integer/)
     await expect(
       findingsApi.getExaminationFindings(CATALOG_EXAMINATION_ID, {
         moduleName: '',
         moduleVersion: '0.1.0',
         patientExaminationId: CONTEXT_PATIENT_EXAMINATION_ID
       })
-    ).rejects.toThrowError(/context\.moduleName/)
+    ).rejects.toThrow(/context\.moduleName/)
     await expect(
       findingsApi.createPatientFinding({
         patientExamination: PATIENT_EXAMINATION_ID,
         finding: POLYP_FINDING_ID,
         classifications: [{ classification: SIZE_CLASSIFICATION_ID, choice: 0 }]
       })
-    ).rejects.toThrowError(/classifications\[0\]\.choice/)
+    ).rejects.toThrow(/classifications\[0\]\.choice/)
     expect(hoisted.axios.get).not.toHaveBeenCalled()
     expect(hoisted.axios.post).not.toHaveBeenCalled()
   })

@@ -1952,7 +1952,7 @@ function isVideoVisibleForDropdownFilter(videoId: number): boolean {
 const isSegmentEditingUnlocked = computed(() => route.query.editSegments === '1')
 
 const baseAnnotatorPrincipal = computed(() =>
-  getAnnotatorPrincipalFromAuthUser(authStore.user as Record<string, unknown> | null)
+  getAnnotatorPrincipalFromAuthUser(authStore.user)
 )
 
 // Age and gender are searchable across the list. Bound requests while the picker is open.

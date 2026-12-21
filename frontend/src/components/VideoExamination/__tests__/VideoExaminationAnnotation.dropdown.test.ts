@@ -1,5 +1,5 @@
 import { flushPromises, mount } from '@vue/test-utils'
-import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { beforeEach, describe, expect, it, vi, type Mock } from 'vitest'
 import { useStudyVocabularyStore } from '@/stores/studyVocabularyStore'
 import { createPinia, setActivePinia } from 'pinia'
 import { AxiosHeaders, type AxiosResponse } from 'axios'
@@ -8,6 +8,9 @@ import VideoExaminationAnnotation from '../VideoExaminationAnnotation.vue'
 import Timeline from '../Timeline.vue'
 import { useAnonymizationStore } from '@/stores/anonymizationStore'
 import { useVideoStore } from '@/stores/videoStore'
+
+// vitest 5 types a bare vi.fn() as a void function or constructor; these fixtures return values.
+type UntypedMock = Mock<(...args: never[]) => unknown>
 
 interface MediaVideoFixture {
   id: number
@@ -28,14 +31,14 @@ interface MediaVideoFixture {
 
 interface RouterMocks {
   query: Record<string, string>
-  replace: ReturnType<typeof vi.fn>
-  push: ReturnType<typeof vi.fn>
+  replace: UntypedMock
+  push: UntypedMock
 }
 
 interface ApiMocks {
-  get: ReturnType<typeof vi.fn>
-  post: ReturnType<typeof vi.fn>
-  delete: ReturnType<typeof vi.fn>
+  get: UntypedMock
+  post: UntypedMock
+  delete: UntypedMock
 }
 
 const apiResponse = <T>(data: T): AxiosResponse<T> => ({
@@ -566,7 +569,8 @@ describe('VideoExaminationAnnotation dropdown status display', () => {
   it('bounds metadata requests and discards late results after closing the picker', async () => {
     const wrapper = mountComponent()
     await flushPromises()
-    const get: (url: string) => unknown = requireDefined(apiMocks.get.getMockImplementation(), 'API fixture')
+    // vitest 5 types an untyped vi.fn() implementation as a function or a constructor.
+    const get = requireDefined(apiMocks.get.getMockImplementation(), 'API fixture') as (url: string) => unknown
     const pending: Array<() => void> = []
     const signals: AbortSignal[] = []
     apiMocks.get.mockImplementation((url: string, config: { signal: AbortSignal }) => {

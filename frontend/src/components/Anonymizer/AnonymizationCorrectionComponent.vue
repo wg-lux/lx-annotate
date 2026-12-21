@@ -1380,7 +1380,7 @@ const isValidatedVideoCorrection = computed(
   () => !isPdfCorrection.value && currentVideo.value?.anonymizationStatus === 'validated'
 )
 const baseAnnotatorPrincipal = computed(() =>
-  getAnnotatorPrincipalFromAuthUser(authStore.user as Record<string, unknown> | null)
+  getAnnotatorPrincipalFromAuthUser(authStore.user)
 )
 const annotatorOverrideScope = computed(() => `video:${String(props.fileId)}`)
 const isAnnotatorOverrideActive = computed(() => annotatorOverride.value !== null)
