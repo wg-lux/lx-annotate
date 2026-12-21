@@ -43,7 +43,7 @@ dependencies = [
     "torch>=2.0.0",
     "torchvision>=0.15.0",
     # Must match the torch release pinned by endoreg-db; a newer build fails to load.
-    "torchaudio==2.11.0",
+    "torchaudio==2.11.1",
     "numba>=0.65.1",
     "transformers==4.45.0",
     "pillow>=9.0.0",
@@ -150,7 +150,7 @@ dev = [
   "twine>=6.2.0",
   "types-requests>=2.32.4.20250913",
   "radon>=6.0.1",
-  "pre-commit==4.6.1",
+  "pre-commit==4.7.0",
   "typebridge-check>=0.0.1",
   "prek>=0.5.3",
   "pytest-postgresql>=9.1.0",
