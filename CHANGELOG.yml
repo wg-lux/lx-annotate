@@ -3,6 +3,14 @@
 title: LX-Annotate detailed changelog
 language: en
 unreleased_operator_notices:
+- date: '2026-12-19'
+  title: LX-Annotate 1.9.7 workflow recovery
+  changes:
+  - Use EndoReg DB 2.0.2 for media recovery, timeline conflicts and examiner review.
+  - Keep the current examination open while the final report is saving.
+  - Offer a fresh sign-in after the identity provider rejects an authorization code.
+  - Load optional AI models only on request and keep sidebar links clickable during notifications.
+  - Exclude local SQLite files from the wheel and source distribution.
 - date: '2026-12-18'
   title: LX-Annotate 1.9.6 security and recovery update
   changes:
