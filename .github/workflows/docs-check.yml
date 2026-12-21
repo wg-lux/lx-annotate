@@ -1,0 +1,24 @@
+# Canonical copy: wg-lux/lx-ecosystem/standards/workflows/docs-check.yml
+# Identical in every component; the logic lives in the hub's reusable workflow.
+# Named docs-check.yml, not docs.yml: lx-data-models already has a docs.yml (Sphinx build, reused by publish.yml).
+name: Docs check
+
+on:
+  pull_request:
+    paths: ["**/*.md", ".github/workflows/docs-check.yml"]
+  push:
+    branches: [main, prototype]
+    paths: ["**/*.md", ".github/workflows/docs-check.yml"]
+  workflow_dispatch:
+
+permissions: {}
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  docs:
+    uses: wg-lux/lx-ecosystem/.github/workflows/reusable-docs.yml@main
+    permissions:
+      contents: read
