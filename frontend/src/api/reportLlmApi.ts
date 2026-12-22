@@ -56,7 +56,7 @@ export function parseLlmModelOptions(data: unknown): LlmModelOptions {
       id: entry.id,
       label: entry.label,
       ready: entry.ready,
-      models: entry.models as string[],
+      models: entry.models,
       code: entry.code
     }
   })

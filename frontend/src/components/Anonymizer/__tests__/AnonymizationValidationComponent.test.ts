@@ -46,6 +46,7 @@ interface HoistedTestState {
   axiosGet: UntypedMock
   axiosPost: UntypedMock
   axiosDelete: UntypedMock
+  routeQuery: Record<string, string>
   routerPush: UntypedMock
   useAuthenticatedVideoStream: UntypedMock
 }
@@ -63,6 +64,7 @@ const hoisted = vi.hoisted((): HoistedTestState => ({
   axiosGet: vi.fn(),
   axiosPost: vi.fn(),
   axiosDelete: vi.fn(),
+  routeQuery: {},
   routerPush: vi.fn(),
   useAuthenticatedVideoStream: vi.fn()
 }))
@@ -138,10 +140,11 @@ vi.mock('@/composables/useAuthenticatedVideoStream', () => ({
 
 vi.mock('vue-router', () => ({
   useRouter: () => ({
-    push: hoisted.routerPush
+    push: hoisted.routerPush,
+    replace: hoisted.routerPush
   }),
   useRoute: () => ({
-    query: {}
+    query: hoisted.routeQuery
   })
 }))
 
@@ -185,7 +188,7 @@ function buildPdfItem(overrides: Record<string, unknown> = {}) {
   }
 }
 
-function mountComponent(props = { fileId: 5, mediaType: 'pdf' }) {
+function mountComponent(props: { fileId: number; mediaType?: string } = { fileId: 5, mediaType: 'pdf' }) {
   return mount(AnonymizationValidationComponent, {
     props,
     global: {
@@ -239,6 +242,7 @@ describe('AnonymizationValidationComponent', () => {
       isHlsPlayback: ref(false)
     }))
 
+    hoisted.routeQuery = {}
     hoisted.anonymizationStoreRef.current = reactive({
       loading: false,
       error: null,
@@ -306,6 +310,94 @@ describe('AnonymizationValidationComponent', () => {
     await requireDefined(button, 'Correction button').trigger('click')
     await flushPromises()
   }
+
+  it('opens the first managed file awaiting review on a context-free link', async () => {
+    const store = requireAnonymizationStore()
+    const file = { id: 5, mediaType: 'pdf', anonymizationPhase: 'awaiting_validation', anonymizationStatus: 'done_processing_anonymization' }
+    store.overview = [{ ...file, id: 4, quarantined: true }, file]
+    const wrapper = mountComponent({ fileId: Number.NaN })
+    await flushPromises()
+    expect(store.fetchOverview).toHaveBeenCalledOnce()
+    expect(hoisted.routerPush).toHaveBeenCalledWith({
+      name: 'AnonymisierungValidierung', query: { fileId: '5', mediaType: 'pdf' }
+    })
+    expect(store.setCurrentForValidation).not.toHaveBeenCalled()
+    wrapper.unmount()
+  })
+
+  it('rejects a malformed PDF query even when its numeric prop is valid', async () => {
+    hoisted.routeQuery = { fileId: '5.0', mediaType: 'pdf' }
+    const wrapper = mountComponent()
+    await flushPromises()
+    expect(requireAnonymizationStore().fetchOverview).not.toHaveBeenCalled()
+    expect(requireAnonymizationStore().setCurrentForValidation).not.toHaveBeenCalled()
+    expect(wrapper.find('.dual-pdf-container').exists()).toBe(false)
+    wrapper.unmount()
+  })
+
+  it('leaves validation unavailable when the queue is empty', async () => {
+    const store = requireAnonymizationStore()
+    store.overview = []
+    const wrapper = mountComponent({ fileId: Number.NaN })
+    await flushPromises()
+    expect(store.fetchOverview).toHaveBeenCalledOnce()
+    expect(hoisted.routerPush).not.toHaveBeenCalled()
+    expect(store.setCurrentForValidation).not.toHaveBeenCalled()
+    wrapper.unmount()
+  })
+
+  it.each([
+    { fileId: Number.NaN, mediaType: '' },
+    { fileId: 5, mediaType: '' },
+    { fileId: 5, mediaType: 'meta' },
+    { fileId: 1.5, mediaType: 'video' },
+    { fileId: -1, mediaType: 'pdf' }
+  ])('does not open stale metadata for an invalid legacy target %j', async (props) => {
+    useAnonymizationValidationDraftStore().remember('video', 12)
+    const wrapper = mountComponent(props)
+    await flushPromises()
+    expect(requireAnonymizationStore().setCurrentForValidation).not.toHaveBeenCalled()
+    expect(hoisted.axiosGet).not.toHaveBeenCalled()
+    expect(wrapper.find('textarea').exists()).toBe(false)
+    expect(wrapper.find('.dual-pdf-container').exists()).toBe(false)
+    expect(wrapper.text()).toContain('Datei nicht eindeutig')
+    await action(wrapper, 'Zur Übersicht').trigger('click')
+    expect(hoisted.routerPush).toHaveBeenCalledWith({ name: 'Anonymisierung Übersicht' })
+    wrapper.unmount()
+  })
+
+  it.each(['pdf', 'video'])('retries the same %s after refreshing a stale overview', async (mediaType) => {
+    const store = requireAnonymizationStore()
+    store.overview = [{ id: 5, mediaType: 'pdf' }, { id: 5, mediaType: 'video' }]
+    store.setCurrentForValidation.mockResolvedValueOnce(null)
+    const wrapper = mountComponent({ fileId: 5, mediaType })
+    await flushPromises()
+    expect(wrapper.text()).toContain('Importstatus')
+    expect(wrapper.find('textarea').exists()).toBe(false)
+    expect(hoisted.axiosGet).not.toHaveBeenCalled()
+    await action(wrapper, 'Erneut laden').trigger('click')
+    await flushPromises()
+    expect(store.fetchOverview).toHaveBeenCalledOnce()
+    expect(store.setCurrentForValidation.mock.calls).toEqual([[5, mediaType], [5, mediaType]])
+    expect(requireMediaStore().rememberType).toHaveBeenCalledWith(5, mediaType, mediaType)
+    expect(wrapper.text()).toContain(mediaType === 'pdf' ? 'PDF-ID: 5' : 'Video-ID: 5')
+    wrapper.unmount()
+  })
+
+  it('keeps successful approval final when navigation fails', async () => {
+    hoisted.axiosPost.mockResolvedValueOnce(apiResponse({}))
+    hoisted.routerPush.mockRejectedValueOnce(new Error('Navigation failed'))
+    const wrapper = mountComponent({ fileId: 5, mediaType: 'video' })
+    await flushPromises()
+    await action(wrapper, 'Bestätigen').trigger('click')
+    await flushPromises()
+    expect(wrapper.text()).toContain('Freigabe gespeichert')
+    expect(wrapper.find('button.btn-success').exists()).toBe(false)
+    expect(requireToastStore().error).not.toHaveBeenCalled()
+    await action(wrapper, 'Zur Übersicht').trigger('click')
+    expect(hoisted.axiosPost).toHaveBeenCalledOnce()
+    wrapper.unmount()
+  })
 
   it('restores patient edits and a manual examination assignment after visiting reporting', async () => {
     const wrapper = mountComponent()
@@ -604,6 +696,16 @@ describe('AnonymizationValidationComponent', () => {
 
     expect(wrapper.text()).toContain('PDF-ID: 5')
     expect(wrapper.text()).not.toContain('PDF-ID: 99')
+    const urls = ['raw', 'processed'].map(type => `media/pdfs/5/stream/?type=${type}`)
+    const frames = wrapper.findAll('iframe.pdf-frame')
+    urls.forEach((url, index) => { expect(frames[index].attributes('src')).toContain(url) })
+    const open = vi.spyOn(window, 'open').mockReturnValue(null)
+    try {
+      for (const button of wrapper.findAll('.pdf-controls button')) await button.trigger('click')
+      urls.forEach((url, index) => { expect(open.mock.calls[index][0]).toContain(url + '&download=1') })
+    } finally {
+      open.mockRestore()
+    }
   })
 
   it('still requires valid patient fields while artifact lookup is pending', async () => {
@@ -877,7 +979,7 @@ describe('AnonymizationValidationComponent', () => {
     await flushPromises()
 
     expect(requireToastStore().error).toHaveBeenCalledWith({
-      text: 'Fehler beim Bestätigen: document_type is required'
+      text: 'Bitte den Dokumenttyp prüfen und erneut bestätigen.'
     })
   })
 

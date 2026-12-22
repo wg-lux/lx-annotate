@@ -336,6 +336,7 @@ import { useRoute, useRouter } from 'vue-router'
 import { useAnonymizationValidationDraftStore } from '@/stores/anonymizationValidationDraftStore'
 import {
   canReimport,
+  isManagedMedia,
   isUploadJobActive,
   useAnonymizationStore,
   type FileItem
@@ -357,6 +358,8 @@ import {
   canCancelImport,
   canRepairVideoState,
   canCheckPlayback,
+  ESCALATE_HINT,
+  validationRecovery,
   isHlsMaterializationActive,
   isAnonymizationProcessing,
   getFileDisplayName,
@@ -622,24 +625,23 @@ const repairAllVideoStates = async (option?: TranscodeOption) => {
 }
 
 const startAnonymization = async (file: FileItem) => {
-  const mediaType = file.mediaType
-  if (mediaType === 'unknown' || file.importOnly || file.quarantined) return
+  if (!isManagedMedia(file)) return
 
   if (file.anonymizationStatus === 'failed') {
     await reimportFile(file)
     return
   }
 
-  // Use polling protection for start anonymization
-  const result = await pollingProtection.startAnonymizationSafeWithProtection(file.id, mediaType)
-
-  if (result) {
-    // Refresh overview to get updated status
-    await refreshOverview()
-    runtimeLogger.info('anonymization-start-completed', { fileType: file.mediaType })
-  } else {
-    runtimeLogger.warn('anonymization-start-rejected', { fileType: file.mediaType })
+  try {
+    const result = await pollingProtection.startAnonymizationSafeWithProtection(file.id, file.mediaType)
+    if (result) {
+      await refreshOverview()
+      return
+    }
+  } catch (error) {
+    runtimeLogger.error('anonymization-start-failed', error, { fileType: file.mediaType })
   }
+  feedback.value.set(getFileKey(file), `Start nicht bestätigt. ${ESCALATE_HINT}`)
 }
 
 const correctFile = (file: FileItem) => {
@@ -653,10 +655,12 @@ const correctFile = (file: FileItem) => {
 }
 
 const validateFile = async (file: FileItem) => {
-  if (!file.id || file.mediaType === 'unknown' || file.importOnly || file.quarantined) return
+  const key = getFileKey(file)
+  if (!isManagedMedia(file) || processingFiles.value.has(key)) return
   const fileId = file.id
   const mediaType = file.mediaType
-  processingFiles.value.add(getFileKey(file))
+  processingFiles.value.add(key)
+  feedback.value.delete(key)
 
   try {
     const result = await anonymizationStore.setCurrentForValidation(fileId, mediaType)
@@ -679,19 +683,21 @@ const validateFile = async (file: FileItem) => {
 
       runtimeLogger.info('validation-selection-ready', { fileType: file.mediaType })
 
-      await router.push({
+      const failure = await router.push({
         name: 'AnonymisierungValidierung',
         query: {
           fileId: String(fileId),
           mediaType: file.mediaType // now correctly 'pdf' when you clicked a pdf
         }
       })
+      if (!failure) return
     }
   } catch (error) {
     runtimeLogger.error('validation-navigation-failed', error)
   } finally {
-    processingFiles.value.delete(getFileKey(file))
+    processingFiles.value.delete(key)
   }
+  feedback.value.set(key, `Validierung nicht geöffnet. ${validationRecovery(file)}`)
 }
 
 const annotateFile = async (file: FileItem) => {

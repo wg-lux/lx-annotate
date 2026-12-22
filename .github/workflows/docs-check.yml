@@ -1,0 +1,37 @@
+# Pin the checker directly because the hub's reusable workflow fetches it from main.
+name: Docs check
+
+on:
+  pull_request:
+    paths: ["**/*.md", ".github/workflows/docs-check.yml"]
+  push:
+    branches: [main, prototype]
+    paths: ["**/*.md", ".github/workflows/docs-check.yml"]
+  workflow_dispatch:
+
+permissions: {}
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  docs:
+    name: Links, forbidden content and host details
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: wg-lux/lx-ecosystem
+          ref: aa954a82ab570a2e0e1118ad669afec5f6761e70
+          path: .lx-ecosystem
+          sparse-checkout: scripts/docs_check.py
+          sparse-checkout-cone-mode: false
+          persist-credentials: false
+      - run: python3 -I .lx-ecosystem/scripts/docs_check.py --exclude '.lx-ecosystem/*'
