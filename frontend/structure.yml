@@ -4,7 +4,7 @@ path: "frontend"
 parent: "../structure.yml"
 summary: "Vue clinical annotation, reporting, administration, and study interfaces."
 responsibilities:
-  - "Review dataset inputs, split errors and image-training loss curves without inferring clinical approval."
+  - "Review dataset inputs, split errors and image and text active learning rounds, holdout comparisons and loss curves without inferring clinical approval."
   - "Share canonical patient labels and safe media filenames across patient management, reporting, anonymization and export; match authorized local IDs only."
   - "Own semantic concept colors centrally in assets/custom-overrides.css; components declare concept kinds."
   - "Render workflows through router, views, components, and Pinia stores."
@@ -68,6 +68,8 @@ files:
   - src/views/ModelTrainingPage.vue
   - src/components/TrainingEvaluation.vue
   - src/trainingMetrics.ts
+  - src/trainingRounds.ts
+  - src/components/TrainingRounds.vue
   - src/views/AiDatasetSettingsPage.vue
   - src/views/__tests__/ModelTrainingPage.test.ts
   - src/views/__tests__/AiDatasetSettingsPage.test.ts

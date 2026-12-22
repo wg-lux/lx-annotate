@@ -155,6 +155,128 @@ describe('ModelTrainingPage', () => {
     })
   })
 
+  it('compares image models only on identical test data and filters documented plans', async () => {
+    const run = (runId: string, digest: string, correct: boolean) => {
+      const rates = { precision: correct ? 1 : null, recall: Number(correct), f1: Number(correct) }
+      const test = {
+        ...rates,
+        tp: Number(correct),
+        fp: 0,
+        tn: 1,
+        fn: Number(!correct),
+        perLabel: [{ support: 1, ...rates }]
+      }
+      return {
+        runId,
+        status: 'completed',
+        createdAt: '2026-01-01',
+        datasetId: 7,
+        datasetName: 'A',
+        backboneName: runId,
+        activeLearning: correct
+          ? { plannedFrameCount: 15, candidateFrameCount: 20, reviewedSegmentCount: 3 }
+          : null,
+        result: {
+          trainingResult: {
+            modelSpec: { labels: ['alpha'] },
+            metrics: { test, trainingCount: 10, testCount: 2, holdoutId: digest.repeat(64) }
+          }
+        }
+      }
+    }
+    hoisted.fetchModelTrainingRuns.mockResolvedValue([
+      run('best', 'a', true),
+      run('other', 'b', true),
+      run('base', 'a', false)
+    ])
+    const wrapper = mount(ModelTrainingPage)
+    await flushPromises()
+    const panel = wrapper.get('.rounds')
+    await panel.get('[data-test="round-split"]').setValue('test')
+    await panel.get('[data-test="round-reference"]').setValue('base')
+    const rows = panel.findAll('tbody tr')
+    expect(rows[0].text()).toContain('+100')
+    expect(rows[1].text()).not.toContain('+100')
+    await rows[1].get('button').trigger('click')
+    expect(wrapper.get('.evaluation .identity').text()).toContain('Lauf other')
+    await panel.get('[data-test="round-model"]').setValue('best')
+    expect(panel.findAll('tbody tr')).toHaveLength(1)
+    await panel.get('tbody button').trigger('click')
+    expect(panel.text()).toContain('Geplante Frames 15')
+    await panel.get('[data-test="round-model"]').setValue('')
+    await panel.get('input[type="checkbox"]').setValue(true)
+    expect(panel.findAll('tbody tr')).toHaveLength(2)
+    expect(panel.text()).not.toContain('+100')
+  })
+
+  it('reads aggregate text rounds locally, preserves missing support and rejects extra fields', async () => {
+    const wrapper = mount(ModelTrainingPage)
+    await flushPromises()
+    const panel = wrapper.get('.rounds')
+    await panel.get('[data-test="mode-text"]').trigger('click')
+    const input = panel.get('input[type="file"]')
+    const zero = { precision: null, recall: 0, f1: 0 }
+    const report = {
+      schemaVersion: 1,
+      modality: 'text',
+      dataset: 'cohort',
+      model: 'frozen-v1',
+      runId: 'round-1',
+      round: 1,
+      labels: ['alpha', 'beta'],
+      history: { trainLoss: [1], valLoss: [0.9] },
+      trainingCount: 6,
+      validationCount: 1,
+      testCount: 0,
+      selectedCount: 2,
+      test: null,
+      holdoutId: null,
+      validation: {
+        tp: 0,
+        fp: 0,
+        fn: 1,
+        tn: 1,
+        ...zero,
+        perLabel: [
+          { support: 1, ...zero },
+          { support: 0, precision: null, recall: null, f1: null }
+        ]
+      }
+    }
+    async function read(...summaries: unknown[]) {
+      const files = summaries.map((item) => ({
+        size: 512,
+        text: () => Promise.resolve(JSON.stringify(item))
+      }))
+      Object.defineProperty(input.element, 'files', { value: files, configurable: true })
+      await input.trigger('change')
+      await flushPromises()
+    }
+    const earlier = { ...report, runId: 'round-0', trainingCount: 3 }
+    await read(earlier, report)
+    expect(panel.findAll('.learning-curve .sample')).toHaveLength(2)
+    expect(panel.find('.learning-curve polyline').exists()).toBe(false)
+    expect(panel.get('tbody').text()).toContain('frozen-v1')
+    expect(panel.get('meter').attributes('value')).toBe('0')
+    await panel.get('[data-test="round-label"]').setValue('beta')
+    expect(panel.find('meter').exists()).toBe(false)
+    await panel.get('tbody button').trigger('click')
+    expect(panel.get('.evaluation').text()).toContain('Positive Texte')
+    expect(panel.text()).toContain('Zur Prüfung ausgewählt 2')
+    for (const invalid of [
+      { ...report, rawText: 'forbidden' },
+      { ...report, labels: ['alpha', 'alpha'] },
+      { ...report, trainingCount: -1 },
+      report
+    ]) {
+      await read(report, invalid)
+      expect(panel.get('[role="alert"]').text()).toContain('Ungültige')
+      expect(panel.find('table').exists()).toBe(false)
+      expect(panel.text()).not.toContain('forbidden')
+    }
+    expect(hoisted.createModelTrainingRun).not.toHaveBeenCalled()
+  })
+
   it('loads training options and starts a run', async () => {
     hoisted.createModelTrainingRun.mockResolvedValue({
       runId: 'run-1',
