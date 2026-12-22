@@ -87,6 +87,7 @@ export interface TrainingScores {
 }
 
 export interface TrainingEvaluationScores extends TrainingScores {
+  tn?: number
   tp?: number
   fp?: number
   fn?: number
@@ -94,6 +95,11 @@ export interface TrainingEvaluationScores extends TrainingScores {
 }
 
 export interface ModelTrainingRunRecord {
+  activeLearning?: {
+    reviewedSegmentCount: number
+    plannedFrameCount: number
+    candidateFrameCount: number
+  } | null
   runId: string
   trainingTarget?: 'image_multilabel' | 'phi_region_detector'
   annotationSourceScope?: AnnotationSourceScope | null
@@ -116,8 +122,14 @@ export interface ModelTrainingRunRecord {
   result: {
     modelPath?: string
     trainingResult?: {
+      sampleCount?: number
       modelSpec?: { labels?: string[] }
       metrics?: {
+        trainingCount?: number
+        validationCount?: number
+        testCount?: number
+        patientCount?: number
+        holdoutId?: string | null
         validation?: TrainingEvaluationScores
         test?: TrainingEvaluationScores
         classWeights?: number[]

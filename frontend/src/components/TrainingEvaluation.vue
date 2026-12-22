@@ -4,6 +4,7 @@ import type { ModelTrainingRunRecord } from '@/api/modelTrainingApi'
 import { computed, ref } from 'vue'
 
 const props = defineProps<{
+  textMode?: boolean
   dataset: string
   epochs?: number
   runId: string
@@ -62,9 +63,9 @@ const curve = computed(() => {
 <template>
   <section
     class="evaluation mb-4"
-    aria-labelledby="evaluation-title"
+    :aria-labelledby="textMode ? 'text-evaluation-title' : 'evaluation-title'"
   >
-    <h2 id="evaluation-title">Modellauswertung</h2>
+    <h2 :id="textMode ? 'text-evaluation-title' : 'evaluation-title'">Modellauswertung</h2>
     <p class="identity">
       <strong>{{ dataset }}</strong> · Lauf {{ runId }}
     </p>
@@ -141,7 +142,9 @@ const curve = computed(() => {
               >
                 <th scope="row">
                   {{ row.label }}
-                  <small class="d-block fw-normal">Positive Frames: {{ row.support }}</small>
+                  <small class="d-block fw-normal"
+                    >Positive {{ textMode ? 'Texte' : 'Frames' }}: {{ row.support }}</small
+                  >
                   <small
                     v-if="row.excluded"
                     class="d-block weight-warning"
@@ -157,8 +160,8 @@ const curve = computed(() => {
         </div>
         <p v-else>Keine eindeutig zuordenbaren Labelwerte.</p>
         <p class="mb-0">
-          „—“ bedeutet fehlend oder nicht auswertbar. Die Zählung bezieht sich auf Labels je Frame.
-          Mehrere Frames können von derselben Person stammen.
+          „—“ bedeutet fehlend oder nicht auswertbar. Die Zählung bezieht sich auf Labels je
+          {{ textMode ? 'Text' : 'Frame' }}. Mehrere Beispiele können von derselben Person stammen.
         </p>
       </template>
     </div>
@@ -234,8 +237,7 @@ const curve = computed(() => {
       Kein vollständiger Verlustverlauf verfügbar.
     </p>
     <p class="small border-top pt-3 mb-0">
-      Keine klinische Freigabe. Die Ergebnisse enthalten keine Auswertung pro Person. Eine
-      identische Testgruppe über mehrere Läufe ist nicht belegt.
+      Keine klinische Freigabe. Die Ergebnisse enthalten keine Auswertung pro Person.
     </p>
   </section>
 </template>

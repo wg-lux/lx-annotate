@@ -18,6 +18,11 @@
       </div>
     </section>
 
+    <TrainingRounds
+      class="training-card mb-4"
+      :runs="recentRuns"
+    />
+
     <div class="row g-4 align-items-start">
       <div class="col-12 col-xl-7">
         <section class="training-card">
@@ -738,6 +743,7 @@ import {
   type ModelTrainingRunRecord
 } from '@/api/modelTrainingApi'
 import { useToastStore } from '@/stores/toastStore'
+import TrainingRounds from '@/components/TrainingRounds.vue'
 import TrainingEvaluation from '@/components/TrainingEvaluation.vue'
 import { usePolling } from '@/composables/usePolling'
 import { computed, onBeforeUnmount, reactive, ref, watch } from 'vue'
