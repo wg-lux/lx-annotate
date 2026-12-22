@@ -167,3 +167,41 @@ export async function fetchModelTrainingRun(runId: string): Promise<ModelTrainin
   )
   return data
 }
+
+const jobStates = ['ready', 'pending', 'running', 'succeeded', 'failed'] as const
+const approvalId = /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/
+
+export type JobState = (typeof jobStates)[number]
+export type JobAction = 'status' | 'deploy'
+
+interface JobReceipt {
+  centerId: number
+  jobId: string
+  state: JobState
+}
+
+export async function requestTrainingJob(
+  centerId: number,
+  jobId: string,
+  action: JobAction
+): Promise<JobState> {
+  if (!Number.isSafeInteger(centerId) || centerId < 1 || !approvalId.test(jobId)) {
+    throw new Error('Ungültige Freigabe')
+  }
+
+  // LuxNix owns the approved workload. Send no configuration or target overrides.
+  const { data } = await axiosInstance.request<JobReceipt>({
+    url: r(`settings/application/model_training/lx-ai/${String(centerId)}/${jobId}/`),
+    method: action === 'deploy' ? 'POST' : 'GET',
+    timeout: 30_000
+  })
+  if (
+    data.centerId !== centerId ||
+    data.jobId !== jobId ||
+    !jobStates.includes(data.state) ||
+    (action === 'deploy' && data.state === 'ready')
+  ) {
+    throw new Error('Ungültige Auftragsbestätigung')
+  }
+  return data.state
+}
