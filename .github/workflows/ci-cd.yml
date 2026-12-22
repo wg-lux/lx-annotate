@@ -228,7 +228,7 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y podman uidmap slirp4netns fuse-overlayfs
       - name: Install Nix
-        uses: cachix/install-nix-action@v31.11.3
+        uses: cachix/install-nix-action@v32.1.1
       - name: Build and verify immutable image
         run: nix run .#image-release -- "$HOME/lx-image-release-${GITHUB_SHA}"
       - name: Show the end of the image build and test logs
