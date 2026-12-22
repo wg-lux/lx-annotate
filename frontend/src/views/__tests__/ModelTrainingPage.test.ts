@@ -2,7 +2,7 @@ import { enableAutoUnmount, flushPromises, mount } from '@vue/test-utils'
 import { createPinia, setActivePinia } from 'pinia'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
-import axiosInstance, { convertIncomingResponseData } from '@/api/axiosInstance'
+import axiosInstance, { convertIncomingResponseData, r } from '@/api/axiosInstance'
 import ModelTrainingPage from '../ModelTrainingPage.vue'
 
 const hoisted = vi.hoisted(() => ({
@@ -48,7 +48,7 @@ describe('ModelTrainingPage', () => {
     await center.setValue('9')
     await wrapper.get('[data-test="job-id"]').setValue(jobId)
     expect(deploy.attributes('disabled')).toBeDefined()
-    const url = `/endoreg-api/settings/application/model_training/lx-ai/9/${jobId}/`
+    const url = r(`settings/application/model_training/lx-ai/9/${jobId}/`)
     const check = async (centerId: number) => {
       request.mockResolvedValueOnce({ data: { jobId, centerId, state: 'ready' } })
       await status.trigger('click')
