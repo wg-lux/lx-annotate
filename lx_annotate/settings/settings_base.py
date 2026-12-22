@@ -860,6 +860,7 @@ MIDDLEWARE = [
 ]
 
 ROOT_URLCONF = "lx_annotate.urls"
+OIDC_CALLBACK_CLASS = "lx_annotate.views.oidc.AuthenticationCallbackView"
 WSGI_APPLICATION = "lx_annotate.wsgi.application"
 
 FFMPEG_TRANSCODE_QUALITY_MODE = get_ffmpeg_transcode_quality_mode()

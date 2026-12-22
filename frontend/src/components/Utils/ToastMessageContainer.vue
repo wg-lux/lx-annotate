@@ -17,13 +17,13 @@ function theme(status: ToastStatus) {
 
 <template>
   <div
-    class="toast-wrapper position-fixed top-0 end-0 p-3"
+    class="toast-wrapper position-fixed top-0 end-0 p-3 pe-none"
     style="z-index: 1080"
   >
     <div
       v-for="toast in toastStore.toasts"
       :key="toast.id"
-      :class="['toast align-items-center text-white show', theme(toast.status)]"
+      :class="['toast align-items-center text-white show pe-none', theme(toast.status)]"
       role="alert"
     >
       <div class="d-flex">

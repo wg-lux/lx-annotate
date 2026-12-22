@@ -36,6 +36,14 @@ patients. **Bilder auswählen** contains video and frame selection.
 **Berichtsverwaltung** at `/berichtsverwaltung` handles terminology and report
 imports and catalog tags.
 
+Open **Technische Details** and check **Entwurfsdiagnose** for the current
+draft state, local revision, conflicting server revision, active terminology
+package, read-only status, superseded requests and missing finding labels.
+Only the diagnostic JSON omits case identifiers and clinical text. Keep the
+surrounding panel private. If a finding shows only a canonical code, verify it
+against the terminology package before signing. An unavailable catalog blocks
+initialization and requires a separate retry.
+
 ## Reviewing suggestions
 
 **Vorgeschlagen** in the findings list shows candidates from saved section
@@ -50,6 +58,8 @@ requires a separate **Vorschlag übernehmen** action. Review changes in the
 draft before signing. **Regelhinweise** are template guidance. A review
 decision never completes template, anonymization or segment validation.
 Manual documentation remains available if extraction fails.
+
+Use **KI-Modelle laden** in the editor to list available models. The worklist and manual draft workflow do not contact the model service.
 
 **KI-Bericht erstellen** is available in the writing stage. Check the model
 label and review the draft against the findings. Generated report text is

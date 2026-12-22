@@ -202,6 +202,38 @@ def test_release_install_smoke_targets_supported_linux_runtime() -> None:
     assert '"pip", "install", "--upgrade", "pip"' not in workflow
 
 
+@pytest.mark.parametrize(
+    ("workflow", "backend", "frontend"),
+    [
+        (CI_WORKFLOW_PATH, "backend-tests", "frontend-tests"),
+        (WORKFLOW_PATH, "build-distribution", "build-distribution"),
+    ],
+)
+def test_full_suites_run_in_ci(workflow: Path, backend: str, frontend: str) -> None:
+    jobs = yaml.safe_load(workflow.read_text(encoding="utf-8"))["jobs"]
+
+    def commands(job: str) -> set[str]:
+        assert "if" not in jobs[job] and not jobs[job].get("continue-on-error")
+        return {
+            " ".join(
+                arg
+                for arg in line.split()
+                if arg not in {"-q", "-s"} and not arg.startswith("--cov-report=")
+            )
+            for step in jobs[job]["steps"]
+            if "if" not in step and not step.get("continue-on-error")
+            for line in step.get("run", "").splitlines()
+        }
+
+    recovery = "tests/system/test_production_celery_redis_recovery.py"
+    assert {
+        f"uv run --no-sync pytest --ignore={recovery} "
+        "--cov=lx_annotate --cov-fail-under=75",
+        f"uv run --no-sync pytest {recovery}",
+    } <= commands(backend)
+    assert "npm --prefix frontend run test:unit -- --run" in commands(frontend)
+
+
 def test_clean_checkout_installs_dependencies_before_generated_staticfiles() -> None:
     release_workflow = _workflow_text()
     ci_workflow = CI_WORKFLOW_PATH.read_text(encoding="utf-8")

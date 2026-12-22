@@ -6,6 +6,8 @@ import importlib.util
 import io
 import json
 import re
+import subprocess
+import sys
 import tarfile
 import tomllib
 from pathlib import Path
@@ -18,6 +20,14 @@ spec = importlib.util.spec_from_file_location(
 )
 release = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(release)
+
+
+def test_preflight_keeps_failure_diagnostics_on_stderr(capfd):
+    with pytest.raises(subprocess.CalledProcessError):
+        release.output(
+            sys.executable, "-c", "import sys; sys.exit('rootless runtime unavailable')"
+        )
+    assert "rootless runtime unavailable" in capfd.readouterr().err
 
 
 @pytest.mark.parametrize("arch", ["x86_64", "aarch64"])

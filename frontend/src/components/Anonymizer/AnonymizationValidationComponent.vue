@@ -2409,6 +2409,12 @@ function persistApprovedReportFileId(responseData: unknown): void {
 
 function applyApprovalErrorDetails(error: unknown): void {
   const payload = getApiErrorPayload(error)
+  if (payload?.errorCode === 'examiner_identity_review_required') {
+    toast.error({
+      text: 'Die untersuchende Person konnte nicht eindeutig zugeordnet werden. Die Freigabe wurde nicht gespeichert. Bitte lassen Sie die Zuordnung durch die Administration prüfen.'
+    })
+    return
+  }
   if (payload?.errorCode === 'identity_review_required') {
     toast.error({
       text: 'Die Patientenidentität konnte nicht eindeutig zugeordnet werden. Die Freigabe wurde nicht gespeichert. Bitte lassen Sie die Zuordnung durch die Administration prüfen.'
