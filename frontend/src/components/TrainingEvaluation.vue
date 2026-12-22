@@ -5,13 +5,15 @@ import { computed, ref } from 'vue'
 
 const props = defineProps<{
   textMode?: boolean
+  fixedSplit?: 'validation' | 'test'
   dataset: string
   epochs?: number
   runId: string
   result: ModelTrainingRunRecord['result']
 }>()
 const splits = { validation: 'Validierung', test: 'Test' }
-const split = ref<keyof typeof splits>('validation')
+const localSplit = ref<keyof typeof splits>('validation')
+const split = computed(() => props.fixedSplit ?? localSplit.value)
 const metrics = computed(() => props.result?.trainingResult?.metrics)
 const scores = computed(() => metrics.value?.[split.value])
 const rows = computed(() => {
@@ -70,6 +72,7 @@ const curve = computed(() => {
       <strong>{{ dataset }}</strong> · Lauf {{ runId }}
     </p>
     <div
+      v-if="!fixedSplit"
       class="btn-group mb-3"
       role="group"
       aria-label="Datenteil"
@@ -81,7 +84,7 @@ const curve = computed(() => {
         class="btn btn-sm"
         :class="split === key ? 'btn-primary' : 'btn-outline-primary'"
         :aria-pressed="split === key"
-        @click="split = key"
+        @click="localSplit = key"
       >
         {{ name }}
       </button>

@@ -12,7 +12,8 @@ import {
 } from '@/trainingRounds'
 import TrainingEvaluation from './TrainingEvaluation.vue'
 
-const props = defineProps<{ runs: ModelTrainingRunRecord[] }>()
+const props = defineProps<{ runs: ModelTrainingRunRecord[]; currentId?: string }>()
+const emit = defineEmits<{ inspect: [run: ModelTrainingRunRecord] }>()
 const mode = ref<'image' | 'text'>('image')
 const dataset = ref('')
 const model = ref('')
@@ -51,10 +52,20 @@ watch([mode, selectedDataset], () => {
   model.value = ''
   label.value = ''
   reference.value = ''
+  opened.value = ''
   split.value = 'validation'
 })
+watch(
+  () => props.currentId,
+  (id) => {
+    if (mode.value === 'image' && id !== opened.value) opened.value = ''
+  }
+)
 watch(models, (values) => {
   if (!values.includes(model.value)) model.value = ''
+})
+watch(cohort, (runs) => {
+  if (!runs.some((run) => run.id === reference.value)) reference.value = ''
 })
 watch(labels, (values) => {
   if (!values.includes(label.value)) label.value = ''
@@ -78,6 +89,14 @@ const rows = computed(() => {
       return { run, ...stats, metrics: run.result.trainingResult?.metrics, change }
     })
 })
+const inspected = computed(() => rows.value.find((row) => row.run.id === opened.value))
+function inspect(id: string) {
+  opened.value = opened.value === id ? '' : id
+  if (mode.value === 'image' && opened.value) {
+    const run = props.runs.find((item) => item.runId === id)
+    if (run) emit('inspect', run)
+  }
+}
 const curve = computed(() => {
   if (!model.value && models.value.length !== 1) return null
   const samples = rows.value
@@ -131,6 +150,7 @@ async function readFiles(event: Event) {
       files.map(async (file) => textRound(JSON.parse(await file.text()) as unknown))
     )
     if (new Set(parsed.map((run) => run.id)).size !== parsed.length) throw new Error()
+    opened.value = ''
     textRuns.value = parsed.sort((a, b) => Number(b.round) - Number(a.round))
     dataset.value = ''
     model.value = ''
@@ -397,7 +417,14 @@ async function readFiles(event: Event) {
               :class="{ 'table-primary': baseline === row.run && split === 'test' }"
             >
               <th scope="row">
-                {{ row.run.model }} · {{ row.run.round }}<small>{{ row.run.id }}</small>
+                <button
+                  type="button"
+                  class="btn btn-link p-0 text-start"
+                  :aria-expanded="opened === row.run.id"
+                  @click="inspect(row.run.id)"
+                >
+                  {{ row.run.model }} · {{ row.run.round }}<small>{{ row.run.id }}</small>
+                </button>
               </th>
               <td>{{ count(row.metrics?.trainingCount) }}</td>
               <td>
@@ -432,53 +459,60 @@ async function readFiles(event: Event) {
         </table>
       </div>
       <p class="mt-2">
-        Makro-F1 mittelt alle auswertbaren Labels mit positiven Beispielen. Positive zählen
-        Labelzuweisungen. Unterschiedliche Testbestände sind nicht direkt vergleichbar.
+        Lauf für Details auswählen. Makro-F1 mittelt alle auswertbaren Labels mit positiven
+        Beispielen. Positive zählen Labelzuweisungen. Unterschiedliche Testbestände sind nicht
+        direkt vergleichbar.
       </p>
-      <details
-        v-for="row in rows"
-        :key="row.run.id"
+      <section
+        v-if="inspected"
         class="border-top py-2"
-        name="round-inspection"
-        @toggle="($event.target as HTMLDetailsElement).open && (opened = row.run.id)"
+        aria-label="Details des ausgewählten Laufs"
       >
-        <summary>
-          {{ row.run.model }} · {{ row.run.round }} · {{ row.run.id }} · Fehler und Stichprobe
-        </summary>
+        <h3 class="fs-6">
+          {{ inspected.run.model }} · {{ inspected.run.round }} · Fehler und Stichprobe
+        </h3>
         <div class="stats my-3">
           <span
             v-for="key in ['tp', 'fp', 'fn', 'tn'] as const"
             :key="key"
-            >{{ key.toUpperCase() }} <strong>{{ count(row.counts?.[key]) }}</strong></span
+            >{{ key.toUpperCase() }} <strong>{{ count(inspected.counts?.[key]) }}</strong></span
           >
           <span v-if="mode === 'image'"
-            >Personen <strong>{{ count(row.metrics?.patientCount) }}</strong></span
+            >Personen <strong>{{ count(inspected.metrics?.patientCount) }}</strong></span
           >
           <span v-else
-            >Zur Prüfung ausgewählt <strong>{{ count(row.run.selected) }}</strong></span
+            >Zur Prüfung ausgewählt <strong>{{ count(inspected.run.selected) }}</strong></span
           >
-          <template v-if="row.run.active">
+          <template v-if="inspected.run.active">
             <span
               >Geprüfte Segmente
-              <strong>{{ count(row.run.active.reviewedSegmentCount) }}</strong></span
+              <strong>{{ count(inspected.run.active.reviewedSegmentCount) }}</strong></span
             >
             <span
-              >Geplante Frames <strong>{{ count(row.run.active.plannedFrameCount) }}</strong></span
+              >Geplante Frames
+              <strong>{{ count(inspected.run.active.plannedFrameCount) }}</strong></span
             >
             <span
-              >Kandidaten <strong>{{ count(row.run.active.candidateFrameCount) }}</strong></span
+              >Kandidaten
+              <strong>{{ count(inspected.run.active.candidateFrameCount) }}</strong></span
             >
           </template>
         </div>
         <p>Fehlerzahlen über alle bekannten Labelentscheidungen im gewählten Datenteil.</p>
         <TrainingEvaluation
-          v-if="mode === 'text' && opened === row.run.id"
+          v-if="mode === 'text'"
           text-mode
-          :result="row.run.result"
-          :dataset="row.run.dataset"
-          :run-id="row.run.id"
+          :fixed-split="split"
+          :result="inspected.run.result"
+          :dataset="inspected.run.dataset"
+          :run-id="inspected.run.id"
         />
-      </details>
+        <a
+          v-else
+          href="#evaluation-title"
+          >Zur vollständigen Bildauswertung</a
+        >
+      </section>
     </template>
   </section>
 </template>
@@ -525,8 +559,7 @@ h2 {
   grid-template-columns: repeat(auto-fit, minmax(min(100%, 12rem), 1fr));
   gap: 0.75rem;
 }
-.filters label,
-summary {
+.filters label {
   font-weight: 600;
   min-width: 0;
 }

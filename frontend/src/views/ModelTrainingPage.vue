@@ -18,12 +18,15 @@
       </div>
     </section>
 
-    <TrainingRounds
-      class="training-card mb-4"
-      :runs="recentRuns"
-    />
-
     <div class="row g-4 align-items-start">
+      <div class="col-12">
+        <TrainingRounds
+          class="training-card"
+          :runs="recentRuns"
+          :current-id="currentRun?.runId"
+          @inspect="selectRun"
+        />
+      </div>
       <div class="col-12 col-xl-7">
         <section class="training-card">
           <div class="card-header-row">

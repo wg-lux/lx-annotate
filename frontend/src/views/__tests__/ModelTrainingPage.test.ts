@@ -197,8 +197,11 @@ describe('ModelTrainingPage', () => {
     const rows = panel.findAll('tbody tr')
     expect(rows[0].text()).toContain('+100')
     expect(rows[1].text()).not.toContain('+100')
+    await rows[1].get('button').trigger('click')
+    expect(wrapper.get('.evaluation .identity').text()).toContain('Lauf other')
     await panel.get('[data-test="round-model"]').setValue('best')
     expect(panel.findAll('tbody tr')).toHaveLength(1)
+    await panel.get('tbody button').trigger('click')
     expect(panel.text()).toContain('Geplante Frames 15')
     await panel.get('[data-test="round-model"]').setValue('')
     await panel.get('input[type="checkbox"]').setValue(true)
@@ -257,6 +260,8 @@ describe('ModelTrainingPage', () => {
     expect(panel.get('meter').attributes('value')).toBe('0')
     await panel.get('[data-test="round-label"]').setValue('beta')
     expect(panel.find('meter').exists()).toBe(false)
+    await panel.get('tbody button').trigger('click')
+    expect(panel.get('.evaluation').text()).toContain('Positive Texte')
     expect(panel.text()).toContain('Zur Prüfung ausgewählt 2')
     for (const invalid of [
       { ...report, rawText: 'forbidden' },
