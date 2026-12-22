@@ -1528,7 +1528,7 @@ const goBack = () => {
 const refreshCurrentVideo = async () => {
   isRefreshing.value = true
   try {
-    await loadCurrentItemDetails(props.fileId, !currentVideo.value)
+    await loadCurrentItemDetails(props.fileId, true)
   } finally {
     isRefreshing.value = false
   }

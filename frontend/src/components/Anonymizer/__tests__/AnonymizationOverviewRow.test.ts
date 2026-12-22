@@ -173,6 +173,11 @@ describe('AnonymizationOverviewRow', () => {
     expect(wrapper.text()).toContain('Import unvollständig')
   })
 
+  it.each(['processing_anonymization', 'extracting_frames'] as const)('shows pending validation during %s', (anonymizationStatus) => {
+    const wrapper = renderRow({ ...video, anonymizationPhase: 'in_progress', anonymizationStatus }, false)
+    expect(wrapper.get('.validation-action-column').text()).toBe('Bitte abwarten')
+  })
+
   it.each(['started', 'anonymized'] as const)('offers a way out of legacy %s processing', (anonymizationStatus) => {
     const wrapper = renderRow({ ...video, anonymizationPhase: 'in_progress', anonymizationStatus }, false)
     expect(wrapper.text()).toContain('Aktualisieren')

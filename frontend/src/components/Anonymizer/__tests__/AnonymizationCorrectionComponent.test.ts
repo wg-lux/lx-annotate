@@ -217,6 +217,17 @@ describe('AnonymizationCorrectionComponent PDF rendering', () => {
     expect(wrapper.text()).not.toContain('PDF-Seite wird gerendert...')
     expect(wrapper.find('[data-test="validated-video-recovery"]').exists()).toBe(false)
 
+    hoisted.fetchOverview.mockImplementationOnce(() => {
+      overview.length = 0
+      return Promise.resolve(overview)
+    })
+    hoisted.axiosGet.mockClear()
+    await wrapper.get('.card-header button.btn-outline-primary').trigger('click')
+    await flushPromises()
+    expect(hoisted.fetchOverview).toHaveBeenCalledOnce()
+    expect(wrapper.get('[role="alert"]').text()).toContain('Importstatus')
+    expect(hoisted.axiosGet).not.toHaveBeenCalled()
+
     wrapper.unmount()
   })
 

@@ -53,9 +53,9 @@ describe('typed anonymization polling and retry', () => {
     expect(store.current).toBeNull()
   })
 
-  it('loads a unique video by file ID and preserves its distinct metadata ID', async () => {
+  it('ignores unmanaged ID collisions and preserves the distinct video metadata ID', async () => {
     const store = useAnonymizationStore()
-    store.overview = [row('video')]
+    store.overview = [{ ...row('pdf'), quarantined: true }, { ...row('video'), importOnly: true }, row('video')]
     get.mockResolvedValueOnce({ data: { id: 21 } })
     expect(await store.fetchNext(15)).toEqual({ id: 21 })
     expect(get).toHaveBeenCalledWith('/api/media/videos/15/sensitive-metadata/')

@@ -152,7 +152,11 @@
           </button>
         </template>
 
-        <!-- State 4: Default / Pending -->
+        <span
+          v-else-if="isManagedMedia(file) && !isImportInterrupted(file) &&
+            (file.anonymizationStatus === 'processing_anonymization' || file.anonymizationStatus === 'extracting_frames')"
+          class="text-muted small"
+        >Bitte abwarten</span>
         <template v-else>
           <span class="text-muted small">Validierung nicht verfügbar</span>
         </template>

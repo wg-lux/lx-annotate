@@ -938,6 +938,10 @@ const props = defineProps<{
 }>()
 
 // The sidebar supplies both values when resuming. Never fill a partial link from session storage.
+const noReviewTarget = computed(() =>
+  Number.isNaN(props.fileId) && props.mediaType === undefined &&
+  !('fileId' in route.query) && !('mediaType' in route.query)
+)
 const sourceFileId = computed(() => {
   const raw = route.query.fileId
   if ('fileId' in route.query && (typeof raw !== 'string' || !/^\d+$/.test(raw))) return null
@@ -1501,16 +1505,34 @@ async function reviewTargetAvailable(id: number, kind: string, refresh: boolean)
   return !anonymizationStore.error
 }
 
+async function openNextReview(request: number) {
+  if (!noReviewTarget.value) return
+  await anonymizationStore.fetchOverview()
+  if (request !== reviewRequest || anonymizationStore.error) return
+  const next = anonymizationStore.overview.filter(isManagedMedia).find(file =>
+    file.anonymizationPhase === 'awaiting_validation' &&
+    file.anonymizationStatus === 'done_processing_anonymization'
+  )
+  if (next) {
+    await router.replace({
+      name: 'AnonymisierungValidierung',
+      query: { ...route.query, ...validationFileQuery(next.id, next.mediaType) }
+    })
+  }
+}
+
 async function loadReview(refresh = false): Promise<void> {
   const request = ++reviewRequest
   const id = sourceFileId.value
   const kind = sourceMediaScope.value
-  reviewState.value = 'unavailable'
   rejecting.value = false
-  if (!id || !kind) return
   reviewState.value = 'loading'
   let outcome: 'ready' | 'unavailable' = 'unavailable'
   try {
+    if (!id || !kind) {
+      await openNextReview(request)
+      return
+    }
     if (!await reviewTargetAvailable(id, kind, refresh) || request !== reviewRequest) return
     const loaded = await anonymizationStore.setCurrentForValidation(id, kind)
     if (!loaded || request !== reviewRequest) return
@@ -1537,20 +1559,15 @@ const anonymizedVideoSrc = computed(() =>
     : undefined
 )
 
-const rawPdfSrc = computed(() =>
-  isPdf.value && currentItem.value ? buildPdfStreamUrl(props.fileId, 'raw') : undefined
-)
-const anonymizedPdfSrc = computed(() =>
-  isPdf.value && currentItem.value ? buildPdfStreamUrl(props.fileId, 'processed') : undefined
-)
-const rawPdfDownloadSrc = computed(() =>
-  isPdf.value && currentItem.value ? buildPdfStreamUrl(props.fileId, 'raw', { download: 1 }) : undefined
-)
-const anonymizedPdfDownloadSrc = computed(() =>
-  isPdf.value && currentItem.value
-    ? buildPdfStreamUrl(props.fileId, 'processed', { download: 1 })
-    : undefined
-)
+function pdfUrl(type: 'raw' | 'processed', download = false) {
+  const id = sourceFileId.value
+  if (!isPdf.value || !currentItem.value || id === null) return undefined
+  return buildPdfStreamUrl(id, type, download ? { download: 1 } : undefined)
+}
+const rawPdfSrc = computed(() => pdfUrl('raw'))
+const anonymizedPdfSrc = computed(() => pdfUrl('processed'))
+const rawPdfDownloadSrc = computed(() => pdfUrl('raw', true))
+const anonymizedPdfDownloadSrc = computed(() => pdfUrl('processed', true))
 
 // ✅ NEW: Refs for dual video elements
 const rawVideoElement = ref<HTMLVideoElement | null>(null)
@@ -2591,7 +2608,7 @@ const navigateToCorrection = async () => {
 }
 
 onMounted(() => { void vocabulary.load() })
-watch([sourceFileId, sourceMediaScope], () => loadReview(), { immediate: true })
+watch([sourceFileId, sourceMediaScope, noReviewTarget], () => loadReview(), { immediate: true })
 
 const mediaTypeLabel = computed(() =>
   isPdf.value ? 'PDF-Dokument' : isVideo.value ? 'Video-Datei' : 'Unbekanntes Format'

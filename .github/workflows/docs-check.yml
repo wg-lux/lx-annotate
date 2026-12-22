@@ -1,6 +1,4 @@
-# Canonical copy: wg-lux/lx-ecosystem/standards/workflows/docs-check.yml
-# Identical in every component; the logic lives in the hub's reusable workflow.
-# Named docs-check.yml, not docs.yml: lx-data-models already has a docs.yml (Sphinx build, reused by publish.yml).
+# Pin the checker directly because the hub's reusable workflow fetches it from main.
 name: Docs check
 
 on:
@@ -19,6 +17,21 @@ concurrency:
 
 jobs:
   docs:
-    uses: wg-lux/lx-ecosystem/.github/workflows/reusable-docs.yml@main
+    name: Links, forbidden content and host details
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
     permissions:
       contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: wg-lux/lx-ecosystem
+          ref: aa954a82ab570a2e0e1118ad669afec5f6761e70
+          path: .lx-ecosystem
+          sparse-checkout: scripts/docs_check.py
+          sparse-checkout-cone-mode: false
+          persist-credentials: false
+      - run: python3 -I .lx-ecosystem/scripts/docs_check.py --exclude '.lx-ecosystem/*'

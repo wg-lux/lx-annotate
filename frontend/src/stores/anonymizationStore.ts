@@ -374,9 +374,10 @@ export function isManagedMedia(file: FileItem): file is FileItem & { mediaType: 
 
 // Old correction links omit the type. The ID must then be unique across both media tables.
 export function resolveManagedMedia(files: FileItem[], id: number, kind?: string) {
-  const matches = files.filter(file => file.id === id && (kind === undefined || file.mediaType === kind))
-  const [file] = matches
-  return matches.length === 1 && isManagedMedia(file) ? file : null
+  const matches = files.filter(isManagedMedia).filter(
+    file => file.id === id && (kind === undefined || file.mediaType === kind)
+  )
+  return matches.length === 1 ? matches[0] : null
 }
 
 export function canReimport(file: FileItem) {
@@ -486,12 +487,11 @@ export const useAnonymizationStore = defineStore('anonymization', {
     /** Gets the next anonymization file + its metadata */
     async fetchNext(lastId?: number): Promise<SensitiveMeta | null | undefined> {
       if (lastId === undefined) return this.current ? undefined : null
-      const matches = this.overview.filter((file) => file.id === lastId)
       this.loading = true
       try {
         return await this.setCurrentForValidation(
           lastId,
-          matches.length === 1 ? matches[0].mediaType : 'unknown'
+          resolveManagedMedia(this.overview, lastId)?.mediaType ?? 'unknown'
         )
       } finally {
         this.loading = false
