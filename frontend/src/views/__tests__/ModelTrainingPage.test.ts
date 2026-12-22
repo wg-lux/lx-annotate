@@ -2,7 +2,7 @@ import { enableAutoUnmount, flushPromises, mount } from '@vue/test-utils'
 import { createPinia, setActivePinia } from 'pinia'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
-import { convertIncomingResponseData } from '@/api/axiosInstance'
+import axiosInstance, { convertIncomingResponseData, r } from '@/api/axiosInstance'
 import ModelTrainingPage from '../ModelTrainingPage.vue'
 
 const hoisted = vi.hoisted(() => ({
@@ -15,7 +15,8 @@ const hoisted = vi.hoisted(() => ({
   toastError: vi.fn()
 }))
 
-vi.mock('@/api/modelTrainingApi', () => ({
+vi.mock('@/api/modelTrainingApi', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/api/modelTrainingApi')>()),
   fetchModelTrainingOptions: hoisted.fetchModelTrainingOptions,
   fetchModelTrainingRuns: hoisted.fetchModelTrainingRuns,
   createModelTrainingRun: hoisted.createModelTrainingRun,
@@ -36,6 +37,47 @@ vi.mock('@/stores/toastStore', () => ({
 enableAutoUnmount(afterEach)
 
 describe('ModelTrainingPage', () => {
+  it('deploys only the checked approval and requires a fresh status after uncertainty', async () => {
+    const jobId = 'cbed4396-b77c-42d7-ad6f-8148d0600b2b'
+    const request = vi.spyOn(axiosInstance, 'request')
+    const wrapper = mount(ModelTrainingPage, { attachTo: document.body })
+    await flushPromises()
+    const deploy = wrapper.get('[data-test="job-deploy"]')
+    const status = wrapper.get('[data-test="job-status"]')
+    const center = wrapper.get('[data-test="job-center"]')
+    await center.setValue('9')
+    await wrapper.get('[data-test="job-id"]').setValue(jobId)
+    expect(deploy.attributes('disabled')).toBeDefined()
+    const url = r(`settings/application/model_training/lx-ai/9/${jobId}/`)
+    const check = async (centerId: number) => {
+      request.mockResolvedValueOnce({ data: { jobId, centerId, state: 'ready' } })
+      await status.trigger('click')
+      await flushPromises()
+    }
+    await check(8)
+    expect(deploy.attributes('disabled')).toBeDefined()
+    await check(9)
+    expect(request).toHaveBeenLastCalledWith({ method: 'GET', url, timeout: 30000 })
+    expect(deploy.attributes('disabled')).toBeUndefined()
+    await center.setValue('10')
+    expect(deploy.attributes('disabled')).toBeDefined()
+    await center.setValue('9')
+    await check(9)
+    request.mockRejectedValueOnce(new Error('timeout'))
+    await deploy.trigger('click')
+    await flushPromises()
+    expect(request).toHaveBeenLastCalledWith({ method: 'POST', url, timeout: 30000 })
+    expect(deploy.attributes('disabled')).toBeDefined()
+    expect(wrapper.get('[data-test="job-result"]').text()).toContain('Status unbekannt')
+    await check(9)
+    request.mockResolvedValueOnce({ data: { jobId, centerId: 9, state: 'pending' } })
+    await deploy.trigger('click')
+    await flushPromises()
+    expect(wrapper.get('[data-test="job-result"]').text()).toContain('eingeplant')
+    expect(deploy.attributes('disabled')).toBeDefined()
+    request.mockRestore()
+  })
+
   afterEach(() => {
     vi.useRealTimers()
   })
@@ -660,7 +702,7 @@ describe('ModelTrainingPage', () => {
       )
     const wrapper = mount(ModelTrainingPage, { attachTo: document.body })
     await flushPromises()
-    const form = wrapper.get('form')
+    const form = wrapper.get('[data-test="training-form"]')
     await Promise.all([form.trigger('submit'), form.trigger('submit')])
     await flushPromises()
     expect(hoisted.createModelTrainingRun).toHaveBeenCalledTimes(1)
