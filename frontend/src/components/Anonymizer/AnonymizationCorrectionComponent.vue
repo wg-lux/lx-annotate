@@ -1014,9 +1014,13 @@
 import VideoMaskEditor from './VideoMaskEditor.vue'
 import { build_pdf_correction, type PdfCorrectionArtifact } from '@/utils/pdfCorrection'
 import { createVideoMask, fetchVideoMasks, type VideoMaskProfile } from '@/api/videoMasks'
-import { ref, computed, nextTick, onMounted, onUnmounted, watch } from 'vue'
+import { ref, computed, nextTick, onUnmounted, watch } from 'vue'
 import { useRouter, useRoute } from 'vue-router'
-import { useAnonymizationStore, type VideoStateRepairResponse } from '@/stores/anonymizationStore'
+import {
+  resolveManagedMedia,
+  useAnonymizationStore,
+  type VideoStateRepairResponse
+} from '@/stores/anonymizationStore'
 import { useMediaTypeStore } from '@/stores/mediaTypeStore'
 import { useAuthKcStore } from '@/stores/auth_kc'
 import axiosInstance, { r } from '@/api/axiosInstance'
@@ -1284,24 +1288,6 @@ const drawCurrent = ref<{ x: number; y: number } | null>(null)
 let pdfJsLib: typeof import('pdfjs-dist/legacy/build/pdf.mjs') | null = null
 let pdfDocument: PDFDocumentProxy | null = null
 
-const correctionMediaTypeFromValue = (value: unknown): CorrectionMediaType | null => {
-  const normalized = Array.isArray(value)
-    ? value.map((part) => (typeof part === 'string' ? part : '')).join(',')
-    : typeof value === 'string'
-      ? value
-      : ''
-  const lowercaseValue = normalized.toLowerCase()
-  return lowercaseValue === 'pdf' || lowercaseValue === 'video' ? lowercaseValue : null
-}
-
-const correctionMediaTypeFromOverview = (fileId: number): CorrectionMediaType | null => {
-  const overviewItem = anonymizationStore.overview.find((item) => item.id === fileId)
-  return correctionMediaTypeFromValue(overviewItem?.mediaType)
-}
-
-const correctionMediaTypeFromFilename = (filename: string | undefined): CorrectionMediaType =>
-  filename?.toLowerCase().endsWith('.pdf') === true ? 'pdf' : 'video'
-
 // Computed properties
 const canApplyMask = computed(() => {
   return (
@@ -1366,16 +1352,11 @@ interface Props {
 
 const props = defineProps<Props>()
 
-const resolvedMediaType = computed<CorrectionMediaType>(() => {
-  const explicitMediaType = props.mediaType || route.query.mediaType
-  return (
-    correctionMediaTypeFromValue(explicitMediaType) ??
-    correctionMediaTypeFromOverview(props.fileId) ??
-    correctionMediaTypeFromFilename(currentVideo.value?.filename)
-  )
-})
+const explicitMediaType = computed(() =>
+  props.mediaType ?? ('mediaType' in route.query ? route.query.mediaType : undefined)
+)
 
-const isPdfCorrection = computed(() => resolvedMediaType.value === 'pdf')
+const isPdfCorrection = computed(() => currentVideo.value?.mediaType === 'pdf')
 const isValidatedVideoCorrection = computed(
   () => !isPdfCorrection.value && currentVideo.value?.anonymizationStatus === 'validated'
 )
@@ -1545,38 +1526,50 @@ const goBack = () => {
 }
 
 const refreshCurrentVideo = async () => {
-  if (!currentVideo.value) {
-    currentVideo.value = {
-      id: props.fileId,
-      filename: '',
-      mediaType: 'unknown',
-      anonymizationStatus: 'not_started',
-      fileSize: null,
-      createdAt: null
-    }
-  } else {
-    currentVideo.value.id = props.fileId
-  }
-
   isRefreshing.value = true
   try {
-    await loadCurrentItemDetails(props.fileId)
+    await loadCurrentItemDetails(props.fileId, true)
   } finally {
     isRefreshing.value = false
   }
 }
 
-const loadCurrentItemDetails = async (fileId: number) => {
-  selection_generation += 1
+function correctionMediaType(fileId: number): CorrectionMediaType | null {
+  const value = explicitMediaType.value
+  if (value === null || Array.isArray(value)) return null
+  return resolveManagedMedia(anonymizationStore.overview, fileId, value?.toLowerCase())?.mediaType ?? null
+}
+
+const loadCurrentItemDetails = async (fileId: number, refreshOverview = false) => {
+  const generation = ++selection_generation
   operation_generation += 1
   isProcessing.value = false
   currentVideo.value = null
   anonymizationStatus.value = null
   processingHistory.value = []
-  if (isPdfCorrection.value) {
+  if (refreshOverview || !anonymizationStore.overview.length) {
+    loading.value = true
+    await anonymizationStore.fetchOverview()
+    if (!isCurrentSelection(generation)) return
+    if (anonymizationStore.error) {
+      loading.value = false
+      error.value = 'Importstatus nicht verfügbar. Bitte aktualisieren oder zur Übersicht zurückkehren.'
+      return
+    }
+  }
+  const mediaType = correctionMediaType(fileId)
+  if (!mediaType) {
+    loading.value = false
+    error.value =
+      'Datei für die Korrektur nicht eindeutig verfügbar. Bitte den Importstatus in der Übersicht prüfen und dort die Datei erneut auswählen.'
+    return
+  }
+  mediaStore.setCurrentByKey(mediaType, fileId)
+  if (mediaType === 'pdf') {
     await loadPdfDetails(fileId)
     return
   }
+  if (!maskProfiles.value.length) void loadMasks()
   await loadVideoDetails(fileId)
 }
 
@@ -1609,7 +1602,6 @@ const updatePdfDetails = (pdfId: number, details: PdfDetailsResponse) => {
     fileSize: details.fileSize ?? null,
     createdAt: details.uploadedAt || null
   }
-  mediaStore.setCurrentByKey('pdf', pdfId)
 }
 
 const loadPdfDetails = async (pdfId: number) => {
@@ -2577,28 +2569,11 @@ const getOperationBadgeClass = (operation: string) => {
   return classes[operation] || 'bg-secondary'
 }
 
-// Lifecycle hooks
-onMounted(async () => {
-  void loadMasks()
-  if (!isNaN(props.fileId)) {
-    mediaStore.setCurrentByKey(resolvedMediaType.value, props.fileId)
-  }
-  if (!isNaN(props.fileId)) {
-    await loadCurrentItemDetails(props.fileId)
-  } else {
-    error.value = 'Ungültige Datei-ID'
-  }
-})
-
 // Watchers
 watch(
-  () => [props.fileId, resolvedMediaType.value] as const,
-  async ([newId]) => {
-    if (newId && !isNaN(newId)) {
-      mediaStore.setCurrentByKey(resolvedMediaType.value, newId)
-      await loadCurrentItemDetails(newId)
-    }
-  }
+  [() => props.fileId, explicitMediaType],
+  ([fileId]) => loadCurrentItemDetails(fileId),
+  { immediate: true }
 )
 
 watch(

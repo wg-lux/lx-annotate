@@ -1,3 +1,4 @@
+import { reactive } from 'vue'
 import { useStudyVocabularyStore } from '@/stores/studyVocabularyStore'
 import { mount } from '@vue/test-utils'
 import { describe, expect, it } from 'vitest'
@@ -37,7 +38,7 @@ describe('categorical study evaluation', () => {
       }
     ]
     const model = definition()
-    const wrapper = mount(StudyCategoricalEditor, { props: { modelValue: model } })
+    const wrapper = mount(StudyCategoricalEditor, { props: { modelValue: reactive(model) } })
     await wrapper.get('[data-test="add-categorical"]').trigger('click')
     await wrapper.get('[data-test="categorical-endpoint"]').setValue('test')
     const config = model.categorical?.[0]

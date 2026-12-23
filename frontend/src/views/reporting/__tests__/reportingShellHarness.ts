@@ -1,5 +1,5 @@
 import { mount } from '@vue/test-utils'
-import { afterEach, beforeEach, vi } from 'vitest'
+import { afterEach, beforeEach, vi, type Mock } from 'vitest'
 import { computed, reactive, ref, type Component } from 'vue'
 import ReportingShell from '../ReportingShell.vue'
 import type { TerminologyBundleVersion } from '@/api/terminologyApi'
@@ -16,6 +16,8 @@ export function requireDefined<T>(value: T | undefined, description: string): T 
   if (value === undefined) throw new Error(`Expected ${description}.`)
   return value
 }
+
+const mockFunction = vi.hoisted(() => (): Mock => vi.fn())
 
 const hoisted = vi.hoisted(() => {
   let flowFixture: ReturnType<typeof buildFlowStore> | undefined
@@ -39,7 +41,7 @@ const hoisted = vi.hoisted(() => {
     },
     routerRef: {
       current: {
-        push: vi.fn()
+        push: mockFunction()
       }
     },
     axiosApi: {
@@ -48,23 +50,23 @@ const hoisted = vi.hoisted(() => {
       post: vi.fn<(url: string, payload: unknown) => unknown>()
     },
     findingsApi: {
-      assignTag: vi.fn(),
-      getExaminationFindings: vi.fn()
+      assignTag: mockFunction(),
+      getExaminationFindings: mockFunction()
     },
     reportTemplatesApi: {
-      fetchReportTemplatesByExamination: vi.fn(),
-      fetchReportTemplateByName: vi.fn(),
-      buildReportTemplateRuntimePayload: vi.fn()
+      fetchReportTemplatesByExamination: mockFunction(),
+      fetchReportTemplateByName: mockFunction(),
+      buildReportTemplateRuntimePayload: mockFunction()
     },
     knowledgeBaseGraphApi: {
-      fetchExaminationReportingContext: vi.fn(),
-      fetchKnowledgeBaseGraphSnapshot: vi.fn()
+      fetchExaminationReportingContext: mockFunction(),
+      fetchKnowledgeBaseGraphSnapshot: mockFunction()
     },
     reportDraftApi: {
-      fetchPatientExaminationDraft: vi.fn()
+      fetchPatientExaminationDraft: mockFunction()
     },
     reportingLanguagesApi: {
-      fetchReportingLanguages: vi.fn()
+      fetchReportingLanguages: mockFunction()
     },
     terminologyStore: {
       bundles: [] as TerminologyBundleVersion[],
@@ -85,19 +87,19 @@ const hoisted = vi.hoisted(() => {
         (bundle: Pick<TerminologyBundleVersion, 'moduleName' | 'version'>) =>
           `${bundle.moduleName}@@${bundle.version}`
       ),
-      findBundleByKey: vi.fn(),
-      importBundle: vi.fn(),
-      importBundles: vi.fn(),
-      importBundleFolder: vi.fn(),
-      importBundleFolders: vi.fn(),
-      loadBundles: vi.fn(),
-      selectBundle: vi.fn(),
-      selectReportingBundle: vi.fn(),
-      setMedicalField: vi.fn()
+      findBundleByKey: mockFunction(),
+      importBundle: mockFunction(),
+      importBundles: mockFunction(),
+      importBundleFolder: mockFunction(),
+      importBundleFolders: mockFunction(),
+      loadBundles: mockFunction(),
+      selectBundle: mockFunction(),
+      selectReportingBundle: mockFunction(),
+      setMedicalField: mockFunction()
     },
     timelineApi: {
-      fetchPatientTimelineLatest: vi.fn(),
-      fetchPatientTimeline: vi.fn(),
+      fetchPatientTimelineLatest: mockFunction(),
+      fetchPatientTimeline: mockFunction(),
       pickPreferredStream: vi.fn((options: Array<{ type: string; url: string }>) => {
         return options.find((option) => option.type === 'processed')?.url ?? null
       })
@@ -254,7 +256,7 @@ export function buildFlowStore() {
     currentRuntimeDraft: null as ReportingRuntimeDraft | null,
     runtimeDraftsByPatientExaminationId: initialDrafts,
     addFinding: vi.fn((_params: { findingName: string }): string | null => 'finding_local_new'),
-    noteFindingAdded: vi.fn(),
+    noteFindingAdded: mockFunction(),
     mediaPreload: null as TimelineLatestPayload | null,
     mediaPreloadStatus: 'idle',
     mediaPreloadError: null as string | null,
@@ -309,16 +311,16 @@ export function buildFlowStore() {
         flow.indications = rows
       }
     ),
-    setActiveReportId: vi.fn(),
-    applyBackendDraftDocument: vi.fn(),
+    setActiveReportId: mockFunction(),
+    applyBackendDraftDocument: mockFunction(),
     clearRuntimeDraft: vi.fn(() => {
       flow.currentRuntimeDraft = null
       delete flow.runtimeDraftsByPatientExaminationId['314']
     }),
-    clearTemplateSectionDrafts: vi.fn(),
-    setRenderedReportText: vi.fn(),
-    flushDraftAutosave: vi.fn().mockResolvedValue(undefined),
-    setLastTemplateValidation: vi.fn(),
+    clearTemplateSectionDrafts: mockFunction(),
+    setRenderedReportText: mockFunction(),
+    flushDraftAutosave: mockFunction().mockResolvedValue(undefined),
+    setLastTemplateValidation: mockFunction(),
     setRuntimeDraft: vi.fn((payload: ReportingRuntimeDraft) => {
       flow.currentRuntimeDraft = payload
       flow.runtimeDraftsByPatientExaminationId[String(payload.patientExaminationId)] = payload
@@ -418,7 +420,7 @@ export function useReportingShellHarness() {
       configurable: true,
       value: vi.fn(() => 'blob:preview')
     })
-    Object.defineProperty(URL, 'revokeObjectURL', { configurable: true, value: vi.fn() })
+    Object.defineProperty(URL, 'revokeObjectURL', { configurable: true, value: mockFunction() })
     hoisted.knowledgeBaseGraphApi.fetchExaminationReportingContext.mockImplementation(
       async (moduleName: string, version: string, examinationName: string) => ({
         reportTemplates: (await hoisted.reportTemplatesApi.fetchReportTemplatesByExamination(

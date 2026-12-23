@@ -109,10 +109,10 @@
     <td class="validation-action-column">
       <div class="d-flex flex-column gap-1">
         <!-- State 1: Ready for Validation / Annotation -->
-        <template v-if="file.anonymizationStatus === 'done_processing_anonymization'">
+        <template v-if="isManagedMedia(file) && file.anonymizationStatus === 'done_processing_anonymization'">
           <button
             class="btn btn-success btn-sm"
-            :disabled="!readyForValidation"
+            :disabled="!readyForValidation || retryProcessing"
             @click="emit('validate', file)"
           >
             <i class="ni ni-user-run me-1"></i>
@@ -122,7 +122,7 @@
           <button
             v-if="file.mediaType.toUpperCase() === 'VIDEO'"
             class="btn btn-outline-primary btn-sm"
-            :disabled="!readyForValidation"
+            :disabled="!readyForValidation || retryProcessing"
             @click="emit('annotate', file)"
           >
             <i class="ni ni-tag me-1"></i>
@@ -131,7 +131,7 @@
         </template>
 
         <!-- State 2: Already Validated -->
-        <template v-else-if="file.anonymizationStatus === 'validated'">
+        <template v-else-if="isManagedMedia(file) && file.anonymizationStatus === 'validated'">
           <span class="badge bg-success">
             <i class="ni ni-check-bold me-1"></i>
             Anonymisierung validiert
@@ -140,12 +140,7 @@
 
         <!-- State 3: Processing Failed -->
         <template
-          v-else-if="
-            file.anonymizationStatus === 'failed' &&
-            !file.importCheckpoint &&
-            !file.importOnly &&
-            !file.quarantined
-          "
+          v-else-if="isManagedMedia(file) && file.anonymizationStatus === 'failed'"
         >
           <button
             class="btn btn-outline-danger btn-sm"
@@ -157,9 +152,13 @@
           </button>
         </template>
 
-        <!-- State 4: Default / Pending -->
+        <span
+          v-else-if="isManagedMedia(file) && !isImportInterrupted(file) &&
+            (file.anonymizationStatus === 'processing_anonymization' || file.anonymizationStatus === 'extracting_frames')"
+          class="text-muted small"
+        >Bitte abwarten</span>
         <template v-else>
-          <span class="text-muted small">Bitte abwarten</span>
+          <span class="text-muted small">Validierung nicht verfügbar</span>
         </template>
       </div>
     </td>
@@ -371,7 +370,7 @@
 
 <script setup lang="ts">
 import { computed } from 'vue'
-import type { FileItem } from '@/stores/anonymizationStore'
+import { isManagedMedia, type FileItem } from '@/stores/anonymizationStore'
 import {
   isImportInterrupted,
   getOverviewActions,

@@ -60,7 +60,7 @@ function snippets(value: unknown): string[] {
   if (!Array.isArray(value) || !value.every((item: unknown) => typeof item === 'string')) {
     throw new Error('Ungültige Textbelege.')
   }
-  return value as string[]
+  return value
 }
 
 function presence(value: unknown): StudyFindingSuggestion['presence'] {

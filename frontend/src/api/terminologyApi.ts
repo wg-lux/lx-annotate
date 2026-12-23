@@ -199,7 +199,7 @@ export async function createTerminologyBundleArchives(files: File[]): Promise<Fi
       if (!(archive instanceof Uint8Array)) {
         throw new TypeError('Terminology archive creation returned invalid binary data')
       }
-      return new File([archive.buffer], archiveNameForRoot(root, index, roots), {
+      return new File([archive.slice()], archiveNameForRoot(root, index, roots), {
         type: 'application/zip'
       })
     })
