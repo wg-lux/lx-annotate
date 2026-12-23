@@ -5,6 +5,7 @@ import vueJsx from '@vitejs/plugin-vue-jsx'
 import vueDevTools from 'vite-plugin-vue-devtools'
 import { fileURLToPath } from 'node:url'
 import { dirname, resolve } from 'node:path'
+import { dashboardTheme } from './src/assets/dashboardTheme'
 import { rustWasm } from './vite.config.wasm'
 
 const __filename = fileURLToPath(import.meta.url)
@@ -119,11 +120,6 @@ export default defineConfig(({ mode }) => ({
   },
 
   css: {
-    postcss: { plugins: [nightPalette] },
-    preprocessorOptions: {
-      scss: {
-        additionalData: `@import "@/public/assets/scss/material-dashboard/_variables.scss";`
-      }
-    }
+    postcss: { plugins: [dashboardTheme, nightPalette] }
   }
 }))

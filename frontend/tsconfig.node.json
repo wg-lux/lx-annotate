@@ -6,7 +6,8 @@
     "cypress.config.*",
     "nightwatch.conf.*",
     "playwright.config.*",
-    "src/api/mediaWorkflowTokens.ts"
+    "src/api/mediaWorkflowTokens.ts",
+    "src/assets/dashboardTheme.ts"
   ],
   "compilerOptions": {
     "composite": true,

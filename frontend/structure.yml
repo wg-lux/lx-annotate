@@ -30,6 +30,9 @@ entrypoints:
   - name: "Study vocabulary"
     file: "src/stores/studyVocabularyStore.ts"
     purpose: "Load localized choices from lx_dtypes through the authorized cohort API and discard stale selections."
+  - name: "dashboard theme"
+    file: "src/assets/dashboardTheme.ts"
+    purpose: "Apply LX customizations to the installed Material Dashboard CSS before generating the night palette."
   - name: "application"
     file: "src/main.ts"
     purpose: "Vue application setup"
@@ -182,6 +185,8 @@ files:
   - src/utils/segment_timeline.rs
   - src/utils/instantiateRustWasm.ts
   - vite.config.wasm.ts
+  - vite.config.ts
+  - tests/utils/dashboardTheme.test.ts
   - src/utils/__tests__/segmentTimeline.test.ts
   - src/stores/videoStore.ts
   - src/utils/timeUtils.ts

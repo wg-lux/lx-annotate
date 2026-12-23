@@ -17,7 +17,7 @@ if (!hasCallableProperty(globalThis, 'ResizeObserver')) {
   globalThis.ResizeObserver = ResizeObserverMock
 }
 
-if (!hasCallableProperty(window, 'matchMedia')) {
+if (typeof window !== 'undefined' && !hasCallableProperty(window, 'matchMedia')) {
   Object.defineProperty(window, 'matchMedia', {
     writable: true,
     value: vi.fn().mockImplementation((query: string) => ({
@@ -33,7 +33,7 @@ if (!hasCallableProperty(window, 'matchMedia')) {
   })
 }
 
-if (!hasCallableProperty(window, 'scrollTo')) {
+if (typeof window !== 'undefined' && !hasCallableProperty(window, 'scrollTo')) {
   Object.defineProperty(window, 'scrollTo', {
     writable: true,
     value: vi.fn()

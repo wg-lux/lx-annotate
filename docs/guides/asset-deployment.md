@@ -17,8 +17,11 @@ collected from their installed packages, while the generated top-level
 `staticfiles/` tree is force-included in release artifacts.
 
 Vite's dependency cache under `frontend/.vite/` is local and ignored. Legacy
-dashboard bundles under `static/assets/` must not be restored; the maintained
-dashboard source is imported from `frontend/src/assets/` and emitted by Vite.
+dashboard bundles under `static/assets/` must not be restored. Vite imports the
+stylesheet from the locked `material-dashboard` npm package.
+`frontend/src/assets/dashboardTheme.ts` applies LX colors and rule changes before
+Vite generates the night palette. When upgrading the package, run the dashboard
+theme tests and review both palettes.
 
 ## Contract Summary
 
