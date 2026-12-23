@@ -3,14 +3,15 @@ name: Wheel Artifact And TestPyPI Smoke
 on:
   pull_request:
   push:
-    # prototype and release tags only; other branches are covered by their PRs.
-    branches:
-      - prototype
-    tags:
-      - "v*"
-  release:
-    types:
-      - published
+    branches: [prototype]
+  workflow_call:
+    outputs:
+      package-version:
+        description: Version of the verified wheel
+        value: ${{ jobs.build-distribution.outputs.package-version }}
+      artifact-id:
+        description: Immutable distribution artifact tested in this run
+        value: ${{ jobs.build-distribution.outputs.artifact-id }}
   workflow_dispatch:
     inputs:
       publish_to_testpypi:
@@ -43,25 +44,26 @@ jobs:
 
     steps:
       - name: Check out repository
-        uses: actions/checkout@v7
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
+          persist-credentials: false
           fetch-depth: 0
           submodules: recursive
 
       - name: Set up Python
-        uses: actions/setup-python@v7
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7
         with:
           python-version: ${{ env.PYTHON_VERSION }}
 
       - name: Set up Node.js
-        uses: actions/setup-node@v7
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
         with:
           node-version: ${{ env.NODE_VERSION }}
           cache: npm
           cache-dependency-path: frontend/package-lock.json
 
       - name: Set up uv
-        uses: astral-sh/setup-uv@v10.4.2
+        uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
 
       - name: Install runtime system dependencies
         run: |
@@ -220,7 +222,7 @@ jobs:
 
       - name: Upload distribution artifacts
         id: upload
-        uses: actions/upload-artifact@v7
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: python-package-distributions
           path: dist/*
@@ -244,7 +246,7 @@ jobs:
 
     steps:
       - name: Set up Python
-        uses: actions/setup-python@v7
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7
         with:
           python-version: ${{ env.PYTHON_VERSION }}
 
@@ -256,7 +258,7 @@ jobs:
 
       - &download-distributions
         name: Download distribution artifacts
-        uses: actions/download-artifact@v8
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
         with:
           artifact-ids: ${{ needs.build-distribution.outputs.artifact-id }}
           merge-multiple: true
@@ -396,8 +398,9 @@ jobs:
                   raise SystemExit(f"unstable packaged terminology registry entry: {entry}")
 
       - name: Check out hub acceptance tests
-        uses: actions/checkout@v7
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
+          persist-credentials: false
           path: hub-acceptance
           sparse-checkout-cone-mode: false
           sparse-checkout: /tests/
@@ -439,186 +442,10 @@ jobs:
           cp dist/lx_annotate-*.whl dist/lx_annotate-*.tar.gz publish-dist/
 
       - name: Publish to TestPyPI
-        uses: pypa/gh-action-pypi-publish@v1.14.3
+        uses: pypa/gh-action-pypi-publish@7245906fb61fa33a13554f9d5fb856fe61758086 # v1.14.3
         with:
           repository-url: https://test.pypi.org/legacy/
           packages-dir: publish-dist/
-
-  github-release:
-    name: Publish Tested Tag To GitHub Releases
-    runs-on: ubuntu-latest
-    timeout-minutes: 5
-    needs:
-      - build-distribution
-      - test-artifact-install
-    if: ${{ vars.LX_UNANIMOUS_GO_SHA == github.sha && (github.event_name == 'release' || (github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v'))) }}
-    permissions:
-      contents: write
-
-    steps:
-      - name: Create or verify the published release
-        uses: actions/github-script@v9
-        env:
-          PACKAGE_VERSION: ${{ needs.build-distribution.outputs.package-version }}
-        with:
-          script: |
-            const tag = `v${process.env.PACKAGE_VERSION}`;
-            const { data: ref } = await github.rest.git.getRef({
-              ...context.repo, ref: `tags/${tag}`
-            });
-            let object = ref.object;
-            // Peel annotated tags before comparing with the commit tested by CI.
-            for (let depth = 0; object.type === 'tag' && depth < 16; depth++) {
-              const { data } = await github.rest.git.getTag({
-                ...context.repo, tag_sha: object.sha
-              });
-              object = data.object;
-            }
-            if (object.type !== 'commit' || object.sha !== context.sha) {
-              throw new Error(`Tag ${tag} no longer points to the tested commit ${context.sha}`);
-            }
-
-            let release;
-            try {
-              ({ data: release } = await github.rest.repos.getReleaseByTag({
-                ...context.repo, tag
-              }));
-            } catch (error) {
-              if (error.status !== 404 || context.eventName !== 'push') throw error;
-              ({ data: release } = await github.rest.repos.createRelease({
-                ...context.repo,
-                tag_name: tag,
-                target_commitish: context.sha,
-                name: tag,
-                draft: false,
-                prerelease: false,
-                generate_release_notes: true,
-                make_latest: 'legacy'
-              }));
-            }
-            if (release.draft || release.prerelease) {
-              throw new Error(`Release ${tag} exists but is not a published stable release`);
-            }
-            core.info(`Published GitHub Release: ${release.html_url}`);
-            await core.summary
-              .addHeading('Published lx-annotate release')
-              .addLink(release.tag_name, release.html_url)
-              .addBreak()
-              .addRaw(`Tested commit: ${context.sha}`, true)
-              .write();
-
-  publish-pypi:
-    name: Publish Verified Release To PyPI
-    runs-on: ubuntu-latest
-    needs:
-      - build-distribution
-      - test-artifact-install
-      - github-release
-    # GITHUB_TOKEN-created releases do not dispatch another release workflow.
-    # Publish the already verified artifacts in this same tag-triggered run.
-    if: ${{ vars.LX_UNANIMOUS_GO_SHA == github.sha && (github.event_name == 'release' || (github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v'))) }}
-    environment: pypi
-    permissions:
-      contents: read
-      id-token: write
-
-    steps:
-      - *download-distributions
-
-      - name: Select application distributions for publication
-        run: |
-          mkdir publish-dist
-          cp dist/lx_annotate-*.whl dist/lx_annotate-*.tar.gz publish-dist/
-
-      - name: Publish verified artifacts to PyPI
-        uses: pypa/gh-action-pypi-publish@v1.14.3
-        with:
-          packages-dir: publish-dist/
-
-  propose-luxnix:
-    name: Propose the published wheel to LuxNix
-    needs: [build-distribution, publish-pypi]
-    if: ${{ github.repository == 'wg-lux/lx-annotate' && vars.LX_UNANIMOUS_GO_SHA == github.sha }}
-    runs-on: ubuntu-latest
-    environment: luxnix-promotion
-    timeout-minutes: 10
-    permissions:
-      contents: read
-    env:
-      PACKAGE_VERSION: ${{ needs.build-distribution.outputs.package-version }}
-      PIN: modules/nixos/services/lx-annotate-local/options/runtime.nix
-    steps:
-      - *download-distributions
-      - uses: actions/checkout@v7
-        with:
-          repository: wg-lux/luxnix
-          ref: main
-          path: luxnix
-          token: ${{ secrets.LUXNIX_PROMOTION_TOKEN }}
-          persist-credentials: false
-
-      - name: Match the published wheel to tested bytes
-        run: |
-          curl --fail --silent --show-error --retry 8 --retry-all-errors --retry-delay 10 \
-            "https://pypi.org/pypi/lx-annotate/$PACKAGE_VERSION/json" -o published.json
-
-      - name: Update only the verified wheel pin
-        shell: python
-        run: |
-          import base64, hashlib, json, os, re
-          from pathlib import Path
-
-          version = os.environ["PACKAGE_VERSION"]
-          if not re.fullmatch(r"[0-9]+\.[0-9]+\.[0-9]+", version):
-              raise SystemExit("Expected a stable version")
-          name = f"lx_annotate-{version}-py3-none-any.whl"
-          proof = json.loads(Path("dist/RELEASE_EVIDENCE.json").read_text())
-          if proof["commit_sha"] != os.environ["GITHUB_SHA"] or proof["package_versions"]["lx-annotate"] != version:
-              raise SystemExit("Release identity mismatch")
-          digest = hashlib.sha256((Path("dist") / name).read_bytes()).digest()
-          artifact, = [a for a in proof["artifacts"] if a["filename"] == name]
-          wheel, = [w for w in json.loads(Path("published.json").read_text())["urls"] if w["filename"] == name]
-          if wheel["yanked"] or not (artifact["sha256"] == digest.hex() == wheel["digests"]["sha256"]):
-              raise SystemExit("Yanked wheel or digest mismatch")
-          prefix = r"https://files\.pythonhosted\.org/packages/[a-f0-9/]+/lx_annotate-"
-          suffix = r"-py3-none-any\.whl"
-          if not re.fullmatch(prefix + re.escape(version) + suffix, wheel["url"]):
-              raise SystemExit("Unexpected wheel URL")
-          pin = Path("luxnix") / os.environ["PIN"]
-          source = pin.read_text()
-          pattern = rf'url = "{prefix}([0-9]+\.[0-9]+\.[0-9]+){suffix}";(\s+)hash = "sha256-[A-Za-z0-9+/]{{43}}=";'
-          match, = re.finditer(pattern, source)
-          sri = base64.b64encode(digest).decode()
-          replacement = f'url = "{wheel["url"]}";{match[2]}hash = "sha256-{sri}";'
-          if replacement != match[0]:
-              if tuple(map(int, version.split("."))) <= tuple(map(int, match[1].split("."))):
-                  raise SystemExit("Refusing downgrade or changed release bytes")
-              pin.write_text(source[:match.start()] + replacement + source[match.end():])
-
-      - name: Open a release pull request
-        working-directory: luxnix
-        env:
-          GH_TOKEN: ${{ secrets.LUXNIX_PROMOTION_TOKEN }}
-        run: |
-          set -euo pipefail
-          if git diff --quiet -- "$PIN"; then exit 0; fi
-          branch="release/lx-annotate-$PACKAGE_VERSION"
-          title="Pin LX-Annotate $PACKAGE_VERSION"
-          gh auth setup-git
-          git switch -c "$branch"
-          git add -- "$PIN"
-          git -c 'user.name=github-actions[bot]' -c 'user.email=41898282+github-actions[bot]@users.noreply.github.com' commit -m "$title"
-          remote=$(git ls-remote --heads origin "refs/heads/$branch")
-          if [[ -n "$remote" ]]; then
-            git fetch --no-tags origin "refs/heads/$branch"
-            git diff --exit-code --quiet HEAD FETCH_HEAD
-            existing=$(gh pr list --repo wg-lux/luxnix --base main --head "$branch" --state open --json url --jq '.[].url')
-            if [[ -n "$existing" ]]; then echo "$existing"; exit 0; fi
-          else
-            git push origin "HEAD:refs/heads/$branch"
-          fi
-          gh pr create --repo wg-lux/luxnix --base main --head "$branch" --title "$title" \
-            --body "Approved source $GITHUB_SHA from $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
 
   test-testpypi-install:
     name: Install TestPyPI Build On ${{ matrix.os }}
@@ -635,7 +462,7 @@ jobs:
 
     steps:
       - name: Set up Python
-        uses: actions/setup-python@v7
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7
         with:
           python-version: ${{ env.PYTHON_VERSION }}
 
