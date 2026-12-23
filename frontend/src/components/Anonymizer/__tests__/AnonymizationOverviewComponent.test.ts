@@ -679,6 +679,35 @@ describe('AnonymizationOverviewComponent', () => {
     )
   })
 
+  it.each(['pdf', 'video'])('offers a recovery path when %s validation cannot open', async (kind) => {
+    const store = hoisted.anonymizationStoreRef.current
+    store.overview = [buildVideoFile(), buildPdfFile({
+      id: VIDEO_FILE_ID, anonymizationStatus: 'done_processing_anonymization', metadataImported: false
+    })]
+    if (kind === 'pdf') store.setCurrentForValidation.mockResolvedValueOnce(null)
+    else hoisted.routerPush.mockRejectedValueOnce(new Error('Navigation failed'))
+    const wrapper = mount(AnonymizationOverviewComponent)
+    await flushPromises()
+    const rows = wrapper.findAll('tbody tr')
+    const target = kind === 'pdf' ? 1 : 0
+    await rows[target].get('.validation-action-column button').trigger('click')
+    await flushPromises()
+    expect(rows[target].get('[role="status"]').text()).toContain(
+      kind === 'pdf' ? 'Erneut importieren' : 'Technische Details'
+    )
+    expect(rows[1 - target].text()).not.toContain('Validierung nicht geöffnet')
+  })
+
+  it('shows an unconfirmed start next to the file', async () => {
+    hoisted.anonymizationStoreRef.current.overview = [buildVideoFile({ anonymizationStatus: 'not_started' })]
+    hoisted.pollingProtectionRef.current.startAnonymizationSafeWithProtection.mockResolvedValueOnce(null)
+    const wrapper = mount(AnonymizationOverviewComponent)
+    await flushPromises()
+    await wrapper.get('tbody button.btn-outline-primary').trigger('click')
+    await flushPromises()
+    expect(wrapper.get('tbody [role="status"]').text()).toContain('Start nicht bestätigt')
+  })
+
   it('keeps PDF validation and local processing independent from a video with the same id', async () => {
     const store = hoisted.anonymizationStoreRef.current
     store.overview = [

@@ -1,4 +1,4 @@
-import { canReimport, canUseImportAction } from '@/stores/anonymizationStore'
+import { canReimport, canUseImportAction, isManagedMedia, isUploadJobActive } from '@/stores/anonymizationStore'
 import type { Patient } from '@/types/patient'
 import { media_file_name, patient_display_name } from '@/utils/patientIdentity'
 import type {
@@ -110,7 +110,13 @@ export interface ClinicalStatus {
   hint: string
 }
 
-const ESCALATE_HINT = 'Bitte die Technik informieren.'
+export const ESCALATE_HINT = '„Aktualisieren“ wählen. Bleibt das Problem bestehen, die Technik informieren.'
+
+export function validationRecovery(file: FileItem): string {
+  if (showReimportPdf(file)) return 'Metadaten prüfen und bei Bedarf „Erneut importieren“ wählen.'
+  if (canCheckPlayback(file)) return 'Unter „Technische Details“ die Videoprüfung öffnen.'
+  return ESCALATE_HINT
+}
 
 const clinicalPhaseStatus = (file: FileItem): ClinicalStatus => {
   const phase = file.anonymizationPhase
@@ -118,12 +124,18 @@ const clinicalPhaseStatus = (file: FileItem): ClinicalStatus => {
     case 'not_started':
       return { label: 'Bereit zum Start', tone: 'action', hint: 'Mit „Starten“ beginnen.' }
     case 'in_progress':
-      return { label: 'Wird verarbeitet', tone: 'progress', hint: 'Bitte abwarten.' }
+      return {
+        label: 'Wird verarbeitet',
+        tone: 'progress',
+        hint: file.anonymizationStatus === 'anonymized'
+          ? `Metadaten stehen noch aus. ${ESCALATE_HINT}`
+          : ESCALATE_HINT
+      }
     case 'awaiting_validation':
       return {
         label: 'Bitte validieren',
         tone: 'action',
-        hint: 'Anonymisierung prüfen und freigeben.'
+        hint: file.metadataImported === false ? validationRecovery(file) : 'Anonymisierung prüfen und freigeben.'
       }
     case 'validated':
       return { label: 'Validiert', tone: 'done', hint: '' }
@@ -140,27 +152,37 @@ const clinicalPhaseStatus = (file: FileItem): ClinicalStatus => {
   }
 }
 
+function importOnlyStatus(file: FileItem, status: UploadJobOverview['status']): ClinicalStatus {
+  if (isDuplicateKeyImportError(file)) {
+    return { label: 'Duplikat erkannt', tone: 'neutral', hint: 'Vorhandene Datei in der Übersicht prüfen.' }
+  }
+  return {
+    label: status === 'error' ? 'Import fehlgeschlagen' : getUploadJobStatusText(status),
+    tone: status === 'cancelled' ? 'neutral' : isUploadJobActive(file) ? 'progress' : 'problem',
+    hint: showRetryImport(file) ? '„Jetzt erneut versuchen“ wählen.' : ESCALATE_HINT
+  }
+}
+
 // Plain-language status for clinical staff; raw tokens stay in the technical view.
 export const getClinicalStatus = (file: FileItem): ClinicalStatus => {
   if (file.quarantined) {
-    return { label: 'Import angehalten', tone: 'problem', hint: ESCALATE_HINT }
+    return { label: 'Import angehalten', tone: 'problem', hint: 'Quarantäne durch die Administration prüfen lassen.' }
+  }
+  if (file.importCheckpoint) {
+    const hint = showRetryImport(file) && !file.importCheckpoint.prioritized
+      ? 'Bei Bedarf „Priorisieren“ wählen.'
+      : ESCALATE_HINT
+    return { label: 'Import unvollständig', tone: 'neutral', hint }
   }
   if (file.importOnly && file.uploadJob) {
-    const status = file.uploadJob.status
-    if (status === 'error' || status === 'lost') {
-      return { label: 'Import fehlgeschlagen', tone: 'problem', hint: ESCALATE_HINT }
-    }
-    if (status === 'cancelled') return { label: 'Import abgebrochen', tone: 'neutral', hint: '' }
-    if (status === 'cancel_requested') {
-      return { label: 'Abbruch läuft', tone: 'progress', hint: 'Bitte abwarten.' }
-    }
-    return { label: 'Wird importiert', tone: 'progress', hint: 'Bitte abwarten.' }
+    return importOnlyStatus(file, file.uploadJob.status)
   }
+  if (!isManagedMedia(file)) return { label: 'Datei nicht verfügbar', tone: 'problem', hint: ESCALATE_HINT }
   if (isImportInterrupted(file)) {
     return {
       label: 'Verarbeitung unterbrochen',
       tone: 'neutral',
-      hint: 'Import wurde abgebrochen.'
+      hint: ESCALATE_HINT
     }
   }
   return clinicalPhaseStatus(file)
@@ -491,7 +513,7 @@ export const canCancelImport = (file: FileItem): boolean =>
   Boolean(
     !file.quarantined &&
     file.mediaType === 'video' &&
-    file.uploadJob?.allowedActions.includes('cancel') &&
+    file.uploadJob?.allowedActions?.includes('cancel') &&
     ['pending', 'processing', 'retrying'].includes(file.uploadJob.status)
   )
 
@@ -512,16 +534,15 @@ const canRetryFile = (file: FileItem) => file.anonymizationStatus === 'failed' &
 const showRetryImport = (file: FileItem) =>
   Boolean(
     file.uploadJob &&
-    (file.importCheckpoint?.canPrioritize ||
-      file.importCheckpoint?.prioritized ||
-      (file.importOnly && (file.uploadJob.retryable || canUseImportAction(file, 'safe_reimport'))))
+    (file.importCheckpoint
+      ? file.importCheckpoint.canPrioritize || file.importCheckpoint.prioritized
+      : file.importOnly && !isDuplicateKeyImportError(file) &&
+        (file.uploadJob.retryable || canUseImportAction(file, 'safe_reimport')))
   )
 
 export const canCheckPlayback = (file: FileItem) =>
   file.mediaType === 'video' &&
-  !file.importOnly &&
-  !file.quarantined &&
-  !file.importCheckpoint &&
+  isManagedMedia(file) &&
   ['validated', 'done_processing_anonymization'].includes(file.anonymizationStatus)
 
 export const canRepairVideoState = (file: FileItem) =>
@@ -534,10 +555,10 @@ const showReimportPdf = (file: FileItem) =>
   canReimport(file)
 
 const showStart = (file: FileItem) =>
-  !file.importOnly && !file.importCheckpoint && file.anonymizationStatus === 'not_started'
+  isManagedMedia(file) && file.anonymizationStatus === 'not_started'
 
 const showCorrection = (file: FileItem) =>
-  (file.mediaType === 'video' || file.mediaType === 'pdf') &&
+  isManagedMedia(file) &&
   (file.anonymizationStatus === 'done_processing_anonymization' ||
     file.anonymizationStatus === 'validated')
 
@@ -618,7 +639,7 @@ export const getOverviewActions = (file: FileItem): OverviewAction[] => {
     },
     {
       intent: 'delete',
-      visible: !file.importOnly && canUseImportAction(file, 'delete'),
+      visible: isManagedMedia(file) && canUseImportAction(file, 'delete'),
       label: 'Löschen',
       buttonClass: 'btn btn-outline-danger',
       testSelector: 'delete-file-button',

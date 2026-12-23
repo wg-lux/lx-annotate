@@ -1,5 +1,5 @@
 # Multi-stage build for production
-FROM node:18-alpine as build
+FROM node:25-alpine as build
 
 WORKDIR /app
 

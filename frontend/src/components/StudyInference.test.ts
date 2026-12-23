@@ -1,3 +1,4 @@
+import { reactive } from 'vue'
 import { useStudyVocabularyStore } from '@/stores/studyVocabularyStore'
 import { mount } from '@vue/test-utils'
 import { describe, expect, it } from 'vitest'
@@ -30,7 +31,7 @@ describe('configured inference', () => {
       }
     ]
     const model = definition()
-    const wrapper = mount(StudyInferenceEditor, { props: { modelValue: model } })
+    const wrapper = mount(StudyInferenceEditor, { props: { modelValue: reactive(model) } })
     await wrapper.get('[data-test="add-variable"]').trigger('click')
     const inputs = wrapper.get('[data-test="numeric-variable"]').findAll('input')
     await inputs[0].setValue('size')
@@ -66,7 +67,7 @@ describe('configured inference', () => {
         { role: 'index', classification: 'margin', descriptor: 'old', operator: 'eq', value: 'r0' }
       ]
     }
-    const wrapper = mount(StudyRuleEditor, { props: { modelValue: rule, label: 'Rule' } })
+    const wrapper = mount(StudyRuleEditor, { props: { modelValue: reactive(rule), label: 'Rule' } })
     await wrapper.findAll('input')[1].setValue('')
     expect(rule.predicates[0].descriptor).toBeNull()
   })

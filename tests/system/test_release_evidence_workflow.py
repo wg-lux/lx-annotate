@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import re
 import subprocess
 from pathlib import Path
 from unittest.mock import patch
@@ -16,6 +17,21 @@ CI_WORKFLOW_PATH = REPO_ROOT / ".github" / "workflows" / "ci-cd.yml"
 
 def _workflow_text() -> str:
     return WORKFLOW_PATH.read_text(encoding="utf-8")
+
+
+def test_docs_checker_is_pinned() -> None:
+    path = CI_WORKFLOW_PATH.with_name("docs-check.yml")
+    steps = yaml.safe_load(path.read_text(encoding="utf-8"))["jobs"]["docs"]["steps"]
+    hub = next(
+        step["with"]
+        for step in steps
+        if step.get("with", {}).get("repository") == "wg-lux/lx-ecosystem"
+    )
+    assert re.fullmatch(r"[0-9a-f]{40}", hub["ref"])
+    assert any(
+        "python3 -I .lx-ecosystem/scripts/docs_check.py" in step.get("run", "")
+        for step in steps
+    )
 
 
 def test_package_migration_gate_is_read_only() -> None:

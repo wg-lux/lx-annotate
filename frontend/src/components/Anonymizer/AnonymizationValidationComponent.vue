@@ -12,7 +12,7 @@
       <div class="card-body">
         <!-- Loading / Error States -->
         <div
-          v-if="anonymizationStore.loading"
+          v-if="reviewState === 'loading'"
           class="text-center py-5"
         >
           <div
@@ -25,25 +25,27 @@
         </div>
 
         <div
-          v-else-if="anonymizationStore.error"
-          class="alert alert-danger"
-          role="alert"
-        >
-          <strong>Fehler:</strong> {{ anonymizationStore.error }}
-        </div>
-
-        <div
           v-else-if="!currentItem"
           class="alert alert-info"
           role="alert"
-          @loadstart="anonymizationStore.fetchNext()"
         >
-          Alle Anonymisierungen wurden bearbeitet.
+          <p v-if="reviewState === 'approved'">Freigabe gespeichert. Bitte in der Übersicht fortfahren.</p>
+          <p v-else-if="!sourceFileId || !sourceMediaScope">
+            Datei nicht eindeutig ausgewählt. Bitte Video oder PDF in der Übersicht auswählen.
+          </p>
+          <p v-else>
+            {{ currentFileIdLabel }} – Validierung nicht verfügbar. Importstatus in der Übersicht prüfen.
+            Bleibt das Problem bestehen, die Technik informieren.
+          </p>
+          <button
+            v-if="reviewState === 'unavailable' && sourceFileId && sourceMediaScope"
+            class="btn btn-primary me-2" @click="loadReview(true)">Erneut laden</button>
+          <button class="btn btn-outline-primary" @click="returnToOverview">Zur Übersicht</button>
         </div>
 
         <!-- Processing Status Alert -->
         <div
-          v-if="anonymizationStore.isAnyFileProcessing"
+          v-if="currentItem && anonymizationStore.isAnyFileProcessing"
           class="alert alert-warning mt-3"
         >
           <i class="ni ni-user-run me-2"></i>
@@ -123,9 +125,9 @@
         </div>
 
         <FindingSuggestionReview
-          v-if="review_file_id !== null && (isPdf || isVideo)"
-          :id="review_file_id"
-          :key="`${isPdf ? 'pdf' : 'video'}:${review_file_id}`"
+          v-if="sourceFileId !== null && (isPdf || isVideo)"
+          :id="sourceFileId"
+          :key="`${isPdf ? 'pdf' : 'video'}:${sourceFileId}`"
           :media="isPdf ? 'pdf' : 'video'"
         />
 
@@ -623,7 +625,7 @@
                           class="alert alert-danger py-2 mt-2 mb-0"
                           role="alert"
                         >
-                          {{ rawVideoPlaybackError.message }}
+                          {{ rawVideoPlaybackError.message }} Bitte die Wiedergabe in der Übersicht unter „Technische Details“ prüfen.
                         </div>
                         <div class="mt-2 text-center">
                           <small class="text-muted"> URL: {{ rawVideoSourceLabel }} </small>
@@ -662,7 +664,7 @@
                           class="alert alert-danger py-2 mt-2 mb-0"
                           role="alert"
                         >
-                          {{ anonymizedVideoPlaybackError.message }}
+                          {{ anonymizedVideoPlaybackError.message }} Bitte die Wiedergabe in der Übersicht unter „Technische Details“ prüfen.
                         </div>
                         <div class="mt-2 text-center">
                           <small class="text-muted"> URL: {{ anonymizedVideoSourceLabel }} </small>
@@ -791,19 +793,6 @@
                 {{ approvalButtonLabel }}
               </button>
               <div
-                v-if="mediaUnknown"
-                class="alert alert-warning mt-2 mb-0"
-              >
-                <strong>
-                  Bitte hier den Medientyp eingeben - Der mediaStore hat einen Fehler
-                </strong>
-                <select v-model="mediaInferral" :disabled="isApproving">
-                  <StudyVocabularyOptions :options="vocabulary.options('media_type')" />
-                </select>
-              </div>
-
-              <!-- Phase 3.1: Show warning if approval blocked due to unvalidated segments -->
-              <div
                 v-if="!canApprove && approvalBlockReason"
                 class="alert alert-warning mt-2 mb-0"
               >
@@ -891,9 +880,9 @@ import AnonymizationPdfPreview from './AnonymizationPdfPreview.vue'
 import FindingSuggestionReview from './FindingSuggestionReview.vue'
 import { ref, computed, watch, onMounted, onBeforeUnmount } from 'vue'
 import { useRouter } from 'vue-router'
-import { canUseImportAction, isUploadJobActive, useAnonymizationStore, type FileItem, type SensitiveMeta } from '@/stores/anonymizationStore'
+import { canUseImportAction, isManagedMedia, isUploadJobActive, useAnonymizationStore, type FileItem, type SensitiveMeta } from '@/stores/anonymizationStore'
 import { useToastStore } from '@/stores/toastStore'
-import { useMediaTypeStore, type MediaScope } from '@/stores/mediaTypeStore'
+import { useMediaTypeStore } from '@/stores/mediaTypeStore'
 import { useAuthKcStore } from '@/stores/auth_kc'
 import { DateConverter, DateValidator } from '@/utils/dateHelpers'
 import { useAuthenticatedVideoStream } from '@/composables/useAuthenticatedVideoStream'
@@ -942,28 +931,28 @@ const validation_drafts = useAnonymizationValidationDraftStore()
 const mediaStore = useMediaTypeStore()
 
 const route = useRoute()
-const isPdf = computed(() => mediaStore.isPdf)
-const isVideo = computed(() => mediaStore.isVideo)
 const canViewRawVideo = computed(() => authStore.isAuthenticated)
-
-function restoreLast(): { fileId?: number; scope?: MediaScope } {
-  const storedFileId = Number(sessionStorage.getItem('last:fileId') || '')
-  const storedScope = sessionStorage.getItem('last:scope') as MediaScope | null
-
-  return {
-    fileId: Number.isFinite(storedFileId) ? storedFileId : undefined,
-    scope: storedScope || undefined
-  }
-}
 const props = defineProps<{
   fileId: number
-  mediaType: string
+  mediaType?: string
 }>()
 
-let fileId = Number(props.fileId || route.query.fileId)
-let scope = (props.mediaType || route.query.mediaType) as MediaScope | undefined
-const sourceFileId = ref<number | null>(Number.isFinite(fileId) ? fileId : null)
-const sourceMediaScope = ref<MediaScope | null>(scope === 'video' || scope === 'pdf' ? scope : null)
+// The sidebar supplies both values when resuming. Never fill a partial link from session storage.
+const noReviewTarget = computed(() =>
+  Number.isNaN(props.fileId) && props.mediaType === undefined &&
+  !('fileId' in route.query) && !('mediaType' in route.query)
+)
+const sourceFileId = computed(() => {
+  const raw = route.query.fileId
+  if ('fileId' in route.query && (typeof raw !== 'string' || !/^\d+$/.test(raw))) return null
+  return Number.isSafeInteger(props.fileId) && props.fileId > 0 ? props.fileId : null
+})
+const sourceMediaScope = computed(() =>
+  props.mediaType === 'video' || props.mediaType === 'pdf' ? props.mediaType : null
+)
+const isPdf = computed(() => sourceMediaScope.value === 'pdf')
+const isVideo = computed(() => sourceMediaScope.value === 'video')
+const reviewState = ref<'loading' | 'ready' | 'unavailable' | 'approved'>('loading')
 const videoAnonymizationStatus = ref<VideoAnonymizationStatus | null>(null)
 const isLoadingVideoAnonymization = ref(false)
 const videoAnonymizationError = ref('')
@@ -998,32 +987,6 @@ const videoModelDisplay = computed(() =>
   formatAnonymizationModel(videoAnonymizationStatus.value?.model)
 )
 
-logger.debug('route-context-resolved')
-if (!Number.isFinite(fileId) || !scope) {
-  const restored = restoreLast()
-  if (restored.fileId !== undefined) {
-    fileId = restored.fileId
-  }
-  if (restored.scope) {
-    scope = restored.scope
-  }
-  if (restored.scope === 'video' || restored.scope === 'pdf') {
-    sourceMediaScope.value = restored.scope
-  }
-}
-
-if (!Number.isFinite(fileId) || !scope) {
-  logger.error('route-context-invalid')
-} else {
-  mediaStore.setCurrentByKey(scope, fileId)
-  sourceFileId.value = fileId
-  sourceMediaScope.value = scope
-}
-
-const mediaInferral = ref<'video' | 'pdf' | ''>('')
-
-const mediaUnknown = computed(() => !isPdf.value && !isVideo.value)
-
 function detectCurrentItemMediaType(): string {
   const item = currentItem.value
   if (!item) {
@@ -1038,17 +1001,6 @@ function detectCurrentItemMediaType(): string {
         : undefined
   })
 }
-
-watch(mediaInferral, (val) => {
-  if (!val || !currentItem.value) {
-    return
-  }
-
-  // Remember this type for the current file, both as type and scope
-  mediaStore.rememberType(currentItem.value.id, val, val)
-  mediaStore.setCurrentByKey(val, currentItem.value.id)
-  sourceMediaScope.value = val
-})
 
 type CaseResolutionMatch = {
   id: number
@@ -1341,9 +1293,8 @@ const selectedPatientExaminationIdForRouting = computed(() =>
     : null
 )
 
-const review_file_id = computed(() => resolveFileIdFromContext())
 const previouslyRejected = computed(() => anonymizationStore.overview.some(
-  file => file.id === review_file_id.value && file.mediaType === sourceMediaScope.value &&
+  file => file.id === sourceFileId.value && file.mediaType === sourceMediaScope.value &&
     file.previouslyRejected === true
 ))
 
@@ -1401,9 +1352,9 @@ const approvalBlockReason = computed(() => {
 })
 
 // Computed
-const currentItem = computed(() => anonymizationStore.current)
+const currentItem = computed(() => reviewState.value === 'ready' ? anonymizationStore.current : null)
 const currentFileIdLabel = computed(() =>
-  formatValidationFileId(resolveFileIdFromContext(), sourceMediaScope.value)
+  formatValidationFileId(sourceFileId.value, sourceMediaScope.value)
 )
 
 const pseudoPatientId = computed(() => {
@@ -1461,12 +1412,12 @@ const patientExaminationDisplay = computed(() =>
   )
 )
 const validationReturnPath = computed(() =>
-  buildValidationReturnPath(resolveFileIdFromContext(), sourceMediaScope.value)
+  buildValidationReturnPath(sourceFileId.value, sourceMediaScope.value)
 )
 const caseResolutionRoute = computed(() => ({
   path: '/reporting/case-resolution',
   query: {
-    ...validationFileQuery(resolveFileIdFromContext(), sourceMediaScope.value),
+    ...validationFileQuery(sourceFileId.value, sourceMediaScope.value),
     ...(currentItem.value?.patientId ? { patient_id: String(currentItem.value.patientId) } : {}),
     ...(confirmedPatientExaminationId.value
       ? { patient_examination_id: String(confirmedPatientExaminationId.value) }
@@ -1484,7 +1435,7 @@ const phiRegionFrameAnnotationRoute = computed(() => ({
     targetLabel: PHI_REGION_LABEL_NAME,
     informationSource: ANONYMIZER_INFORMATION_SOURCE,
     returnTo: validationReturnPath.value,
-    ...validationFileQuery(resolveFileIdFromContext(), sourceMediaScope.value)
+    ...validationFileQuery(sourceFileId.value, sourceMediaScope.value)
   }
 }))
 
@@ -1494,7 +1445,7 @@ async function fetchCaseResolution(): Promise<void> {
   caseRequest?.abort()
   const request = new AbortController()
   caseRequest = request
-  const targetFileId = resolveFileIdFromContext()
+  const targetFileId = sourceFileId.value
   const targetScope = sourceMediaScope.value
 
   caseResolution.value = null
@@ -1522,7 +1473,7 @@ async function fetchVideoAnonymizationStatus(signal: AbortSignal): Promise<void>
     return
   }
 
-  const targetFileId = resolveFileIdFromContext()
+  const targetFileId = sourceFileId.value
   if (targetFileId === null) {
     videoAnonymizationError.value = 'Video-ID konnte nicht bestimmt werden.'
     return
@@ -1545,21 +1496,54 @@ async function fetchVideoAnonymizationStatus(signal: AbortSignal): Promise<void>
   }
 }
 
-async function initializeCurrentItemFromRouteContext(): Promise<boolean> {
-  const targetFileId = resolveFileIdFromContext()
-  const targetScope = sourceMediaScope.value
-
-  if (targetFileId === null || !targetScope) {
-    return false
+let reviewRequest = 0
+async function reviewTargetAvailable(id: number, kind: string, refresh: boolean) {
+  if (!refresh && anonymizationStore.overview.some(file => file.id === id && file.mediaType === kind)) {
+    return true
   }
+  await anonymizationStore.fetchOverview()
+  return !anonymizationStore.error
+}
 
-  if (!anonymizationStore.overview.length) {
-    await anonymizationStore.fetchOverview()
+async function openNextReview(request: number) {
+  if (!noReviewTarget.value) return
+  await anonymizationStore.fetchOverview()
+  if (request !== reviewRequest || anonymizationStore.error) return
+  const next = anonymizationStore.overview.filter(isManagedMedia).find(file =>
+    file.anonymizationPhase === 'awaiting_validation' &&
+    file.anonymizationStatus === 'done_processing_anonymization'
+  )
+  if (next) {
+    await router.replace({
+      name: 'AnonymisierungValidierung',
+      query: { ...route.query, ...validationFileQuery(next.id, next.mediaType) }
+    })
   }
+}
 
-  const loaded = await anonymizationStore.setCurrentForValidation(targetFileId, targetScope)
-
-  return !!loaded
+async function loadReview(refresh = false): Promise<void> {
+  const request = ++reviewRequest
+  const id = sourceFileId.value
+  const kind = sourceMediaScope.value
+  rejecting.value = false
+  reviewState.value = 'loading'
+  let outcome: 'ready' | 'unavailable' = 'unavailable'
+  try {
+    if (!id || !kind) {
+      await openNextReview(request)
+      return
+    }
+    if (!await reviewTargetAvailable(id, kind, refresh) || request !== reviewRequest) return
+    const loaded = await anonymizationStore.setCurrentForValidation(id, kind)
+    if (!loaded || request !== reviewRequest) return
+    mediaStore.rememberType(id, kind, kind)
+    mediaStore.setCurrentByKey(kind, id)
+    outcome = 'ready'
+  } catch (error) {
+    logger.error('validation-load-failed', error)
+  } finally {
+    if (request === reviewRequest) reviewState.value = outcome
+  }
 }
 
 // ✅ NEW: Raw video URL (original unprocessed video)
@@ -1575,25 +1559,20 @@ const anonymizedVideoSrc = computed(() =>
     : undefined
 )
 
-const rawPdfSrc = computed(() =>
-  isPdf.value && currentItem.value ? buildPdfStreamUrl(fileId, 'raw') : undefined
-)
-const anonymizedPdfSrc = computed(() =>
-  isPdf.value && currentItem.value ? buildPdfStreamUrl(fileId, 'processed') : undefined
-)
-const rawPdfDownloadSrc = computed(() =>
-  isPdf.value && currentItem.value ? buildPdfStreamUrl(fileId, 'raw', { download: 1 }) : undefined
-)
-const anonymizedPdfDownloadSrc = computed(() =>
-  isPdf.value && currentItem.value
-    ? buildPdfStreamUrl(fileId, 'processed', { download: 1 })
-    : undefined
-)
+function pdfUrl(type: 'raw' | 'processed', download = false) {
+  const id = sourceFileId.value
+  if (!isPdf.value || !currentItem.value || id === null) return undefined
+  return buildPdfStreamUrl(id, type, download ? { download: 1 } : undefined)
+}
+const rawPdfSrc = computed(() => pdfUrl('raw'))
+const anonymizedPdfSrc = computed(() => pdfUrl('processed'))
+const rawPdfDownloadSrc = computed(() => pdfUrl('raw', true))
+const anonymizedPdfDownloadSrc = computed(() => pdfUrl('processed', true))
 
 // ✅ NEW: Refs for dual video elements
 const rawVideoElement = ref<HTMLVideoElement | null>(null)
 const anonymizedVideoElement = ref<HTMLVideoElement | null>(null)
-const validationVideoId = computed(() => (isVideo.value ? sourceFileId.value : null))
+const validationVideoId = computed(() => (isVideo.value && currentItem.value ? sourceFileId.value : null))
 // Video whose processed player has buffered enough to play; the raw player
 // waits for it so both streams do not compete for the same video on load.
 const processedPlayableVideoId = ref<number | null>(null)
@@ -1845,7 +1824,7 @@ function snapshotOriginalItemState(): void {
 }
 
 function persistCurrentFileId(): void {
-  const persistedFileId = resolveFileIdFromContext()
+  const persistedFileId = sourceFileId.value
   const media_type = sourceMediaScope.value
   if (persistedFileId !== null && (media_type === 'pdf' || media_type === 'video')) {
     validation_drafts.remember(media_type, persistedFileId)
@@ -1853,7 +1832,7 @@ function persistCurrentFileId(): void {
 }
 
 function rememberValidationDraft(
-  file_id = resolveFileIdFromContext(),
+  file_id = sourceFileId.value,
   media_type = sourceMediaScope.value
 ): void {
   if (file_id === null || (media_type !== 'pdf' && media_type !== 'video')) return
@@ -1877,7 +1856,7 @@ function restore_validation_draft(): void {
   const draft = validation_drafts.draft
   if (
     draft &&
-    draft.file_id === resolveFileIdFromContext() &&
+    draft.file_id === sourceFileId.value &&
     draft.media_type === sourceMediaScope.value
   ) {
     editedPatient.value = { ...draft.patient }
@@ -1934,8 +1913,8 @@ watch(currentItem, (item) => {
 }, { immediate: true })
 
 watch(
-  [currentItem, sourceFileId, sourceMediaScope, isPdf, isVideo],
-  ([item], _, onCleanup) => {
+  currentItem,
+  (item, _, onCleanup) => {
     const controller = new AbortController()
     onCleanup(() => {
       controller.abort()
@@ -1957,14 +1936,6 @@ watch(
   { immediate: true }
 )
 
-const fetchNextItem = async () => {
-  try {
-    await anonymizationStore.fetchNext()
-  } catch (error) {
-    logger.error('next-item-load-failed', error)
-  }
-}
-
 const dirty = computed(
   () =>
     editedAnonymizedText.value !== original.value.anonymizedText ||
@@ -1981,11 +1952,12 @@ const isDeleting = ref(false)
 const recordingCorrection = ref(false)
 const actionPending = computed(() => isApproving.value || isDeleting.value || recordingCorrection.value)
 let approvalViewActive = true
-function isCurrentApproval(fileId: number): boolean {
-  return approvalViewActive && resolveFileIdFromContext() === fileId
+function isCurrentApproval(request: number): boolean {
+  return approvalViewActive && reviewRequest === request
 }
 
 onBeforeUnmount(() => {
+  reviewRequest++
   approvalViewActive = false
 })
 
@@ -2142,14 +2114,6 @@ function toPositiveInteger(value: unknown): number | null {
   return normalized > 0 ? normalized : null
 }
 
-function resolveFileIdFromContext(): number | null {
-  const fromSource = toPositiveInteger(sourceFileId.value)
-  if (fromSource !== null) {
-    return fromSource
-  }
-  return toPositiveInteger(sessionStorage.getItem('last:fileId'))
-}
-
 function firstDefinedProperty(payload: Record<string, unknown>, propertyNames: string[]): unknown {
   return firstDefined(propertyNames.map((propertyName) => payload[propertyName]))
 }
@@ -2289,6 +2253,7 @@ async function resolvePatientExaminationIdForPdf(
 }
 
 const navigateAfterApproval = async (
+  request: number,
   mediaKind: 'pdf' | 'video',
   approvedFileId: number,
   explicitPatientExaminationId: number | null,
@@ -2308,7 +2273,7 @@ const navigateAfterApproval = async (
 
   if (explicitPatientExaminationId !== null) {
     sessionStorage.setItem('last:patientExaminationId', String(explicitPatientExaminationId))
-    await router.push(`/reporting/${String(explicitPatientExaminationId)}/report-editor`)
+    if (await router.push(`/reporting/${String(explicitPatientExaminationId)}/report-editor`)) return
     toast.info({
       text: `PDF validiert. Gewählte Untersuchung ${String(explicitPatientExaminationId)} im Berichtseditor geöffnet.`
     })
@@ -2321,11 +2286,11 @@ const navigateAfterApproval = async (
     approvedItem
   )
 
-  if (!isCurrentApproval(approvedFileId)) return
+  if (!isCurrentApproval(request)) return
 
   if (resolvedPatientExaminationId !== null) {
     sessionStorage.setItem('last:patientExaminationId', String(resolvedPatientExaminationId))
-    await router.push(`/reporting/${String(resolvedPatientExaminationId)}/report-editor`)
+    if (await router.push(`/reporting/${String(resolvedPatientExaminationId)}/report-editor`)) return
     toast.info({
       text: `PDF validiert. Patientenfall ${String(resolvedPatientExaminationId)} wurde automatisch zugeordnet und im Berichtseditor geöffnet.`
     })
@@ -2333,27 +2298,14 @@ const navigateAfterApproval = async (
   }
 
   await fetchCaseResolution()
-  if (!isCurrentApproval(approvedFileId)) return
-  await router.push(caseResolutionRoute.value)
+  if (!isCurrentApproval(request)) return
+  if (await router.push(caseResolutionRoute.value)) return
   toast.warning({
     text: 'Die automatische Fallzuordnung war nicht eindeutig. Bitte pruefen Sie den Ausnahmefall.'
   })
 }
 
-type ApprovalMediaKind = 'pdf' | 'video' | 'unknown'
-
-function resolveApprovalMediaKind(): ApprovalMediaKind {
-  if (sourceMediaScope.value === 'pdf' || sourceMediaScope.value === 'video') {
-    return sourceMediaScope.value
-  }
-  if (isPdf.value) {
-    return 'pdf'
-  }
-  if (isVideo.value) {
-    return 'video'
-  }
-  return 'unknown'
-}
+type ApprovalMediaKind = 'pdf' | 'video'
 
 function optionalNonEmpty(value: string | undefined): string | undefined {
   return value || undefined
@@ -2364,7 +2316,7 @@ function approvalDate(value: string | null): string {
 }
 
 function buildApprovalValidationPayload(
-  mediaKind: Exclude<ApprovalMediaKind, 'unknown'>
+  mediaKind: ApprovalMediaKind
 ): AnonymizationValidationPayload {
   const payload: AnonymizationValidationPayload = {
     patient_first_name: editedPatient.value.patientFirstName,
@@ -2427,16 +2379,15 @@ function applyApprovalErrorDetails(error: unknown): void {
     })
     return
   }
-  const backendMessage = payload?.error
   toast.error({
-    text: backendMessage
-      ? `Fehler beim Bestätigen: ${backendMessage}`
-      : 'Fehler beim Bestätigen des Elements'
+    text: payload?.error === 'document_type is required'
+      ? 'Bitte den Dokumenttyp prüfen und erneut bestätigen.'
+      : 'Freigabe nicht bestätigt. Bitte vor einem erneuten Versuch den Status in der Übersicht prüfen. Bei anhaltenden Problemen die Technik informieren.'
   })
 }
 
 interface ApprovalContext {
-  mediaKind: Exclude<ApprovalMediaKind, 'unknown'>
+  mediaKind: ApprovalMediaKind
   validationFileId: number
   approvedItem: SensitiveMeta
   approvedExaminationId: number | null
@@ -2461,14 +2412,9 @@ function approvalContext(): ApprovalContext | null {
     return null
   }
 
-  const mediaKind = resolveApprovalMediaKind()
-  if (mediaKind === 'unknown') {
-    toast.error({ text: 'Bitte Medientyp auswählen, bevor bestätigt wird.' })
-    return null
-  }
-
-  const validationFileId = resolveFileIdFromContext()
-  if (validationFileId === null) {
+  const mediaKind = sourceMediaScope.value
+  const validationFileId = sourceFileId.value
+  if (!mediaKind || validationFileId === null) {
     toast.error({
       text: 'Datei-ID konnte nicht bestimmt werden. Bitte Datei aus der Übersicht erneut öffnen.'
     })
@@ -2499,17 +2445,29 @@ const approveItem = async () => {
     return
   }
   const validationPayload = buildApprovalValidationPayload(context.mediaKind)
+  const request = reviewRequest
   isApproving.value = true
   try {
     logger.info('approval-started')
-    const response = await axiosInstance.post(
+    const response = await axiosInstance.post<unknown>(
       r(endpoints.anonymization.validate(context.validationFileId)) +
         (vocabulary.cohortId === null ? '' : '?cohort_id=' + String(vocabulary.cohortId)),
       validationPayload
     )
+    await finishApproval(request, context, response.data)
+  } catch (error) {
+    logger.error('approval-failed', error)
+    if (isCurrentApproval(request)) applyApprovalErrorDetails(error)
+  } finally {
+    isApproving.value = false
+  }
+}
+
+async function finishApproval(request: number, context: ApprovalContext, data: unknown) {
+  try {
     validation_drafts.clear(context.mediaKind, context.validationFileId)
-    if (!isCurrentApproval(context.validationFileId)) return
-    persistApprovedReportFileId(response.data)
+    if (!isCurrentApproval(request)) return
+    persistApprovedReportFileId(data)
 
     logger.info('approval-complete')
     toast.success({
@@ -2520,17 +2478,17 @@ const approveItem = async () => {
     })
 
     await navigateAfterApproval(
+      request,
       context.mediaKind,
       context.validationFileId,
       context.approvedExaminationId,
       context.approvedItem,
-      response.data
+      data
     )
   } catch (error: unknown) {
-    logger.error('approval-failed', error)
-    applyApprovalErrorDetails(error)
+    logger.error('approval-navigation-failed', error)
   } finally {
-    isApproving.value = false
+    if (isCurrentApproval(request)) reviewState.value = 'approved'
   }
 }
 
@@ -2547,7 +2505,7 @@ function reviewedFileIdentity(): ReviewTarget | null {
 }
 
 function allowsDeletion(file: FileItem): boolean {
-  return !file.importOnly && !file.quarantined && !isAnonymizationProcessing(file) &&
+  return isManagedMedia(file) && !isAnonymizationProcessing(file) &&
     !isUploadJobActive(file) && canUseImportAction(file, 'delete') &&
     !(file.mediaType === 'video' && anonymizationStore.isVideoReimportQueued(file.id)) &&
     !isHlsMaterializationActive(file)
@@ -2626,7 +2584,7 @@ const navigateToCorrection = async () => {
   }
 
   try {
-    const correctionFileId = resolveFileIdFromContext()
+    const correctionFileId = sourceFileId.value
     if (correctionFileId === null) {
       toast.error({ text: 'Datei-ID für Korrektur konnte nicht bestimmt werden.' })
       return
@@ -2649,19 +2607,8 @@ const navigateToCorrection = async () => {
   }
 }
 
-onMounted(async () => {
-  void vocabulary.load()
-
-  if (Number.isFinite(fileId) && scope) {
-    mediaStore.setCurrentByKey(scope, fileId)
-  }
-
-  const initializedFromRoute = await initializeCurrentItemFromRouteContext()
-
-  if (!initializedFromRoute && !anonymizationStore.current) {
-    await fetchNextItem()
-  }
-})
+onMounted(() => { void vocabulary.load() })
+watch([sourceFileId, sourceMediaScope, noReviewTarget], () => loadReview(), { immediate: true })
 
 const mediaTypeLabel = computed(() =>
   isPdf.value ? 'PDF-Dokument' : isVideo.value ? 'Video-Datei' : 'Unbekanntes Format'
