@@ -12,6 +12,7 @@ import yaml
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 WORKFLOW_PATH = REPO_ROOT / ".github" / "workflows" / "wheel-testpypi.yml"
+PUBLISH_PATH = WORKFLOW_PATH.with_name("publish.yml")
 CI_WORKFLOW_PATH = REPO_ROOT / ".github" / "workflows" / "ci-cd.yml"
 
 
@@ -158,39 +159,70 @@ def test_install_and_publication_download_the_same_immutable_artifact() -> None:
     upload = next(step for step in build["steps"] if step.get("id") == "upload")
     assert upload["uses"].startswith("actions/upload-artifact@")
     assert build["outputs"]["artifact-id"] == "${{ steps.upload.outputs.artifact-id }}"
-    for name in (
-        "test-artifact-install",
-        "test-testpypi-install",
-        "publish-testpypi",
-        "publish-pypi",
+    production = yaml.safe_load(PUBLISH_PATH.read_text())["jobs"]
+    for name, source in (
+        ("test-artifact-install", "build-distribution"),
+        ("test-testpypi-install", "build-distribution"),
+        ("publish-testpypi", "build-distribution"),
+        ("publish-pypi", "verify-wheel"),
     ):
-        assert "build-distribution" in jobs[name]["needs"]
+        job = (production if name == "publish-pypi" else jobs)[name]
+        assert source in job["needs"]
         (download,) = (
             step
-            for step in jobs[name]["steps"]
+            for step in job["steps"]
             if step.get("uses", "").startswith("actions/download-artifact@")
         )
         assert download["with"] == {
-            "artifact-ids": "${{ needs.build-distribution.outputs.artifact-id }}",
+            "artifact-ids": "${{ needs." + source + ".outputs.artifact-id }}",
             "merge-multiple": True,
             "digest-mismatch": "error",
             "path": "dist",
         }
 
 
-def test_publication_requires_commit_specific_unanimous_approval() -> None:
-    jobs = yaml.safe_load(_workflow_text())["jobs"]
-    for name in ("publish-testpypi", "github-release", "publish-pypi"):
-        assert jobs[name]["if"].startswith(
-            "${{ vars.LX_UNANIMOUS_GO_SHA == github.sha && ("
+def test_production_and_test_indexes_have_separate_triggers_and_publishers() -> None:
+    smoke = yaml.safe_load(_workflow_text())
+    production = yaml.safe_load(PUBLISH_PATH.read_text())
+    assert production[True] == {
+        "push": {"tags": ["v*"]},
+        "release": {"types": ["published"]},
+    }
+    assert "release" not in smoke[True] and "tags" not in smoke[True]["push"]
+    assert "publish-pypi" not in smoke["jobs"]
+    assert "publish-testpypi" not in production["jobs"]
+    verify = production["jobs"]["verify-wheel"]
+    assert verify["uses"] == "./.github/workflows/wheel-testpypi.yml"
+    assert "if" not in verify and "continue-on-error" not in verify
+    outputs = smoke[True]["workflow_call"]["outputs"]
+    for key in ("artifact-id", "package-version"):
+        assert (
+            outputs[key]["value"]
+            == "${{ jobs.build-distribution.outputs." + key + " }}"
         )
-        assert "test-artifact-install" in jobs[name]["needs"]
+    install = smoke["jobs"]["test-artifact-install"]
+    assert "if" not in install and "continue-on-error" not in install
+    test = smoke["jobs"]["publish-testpypi"]
+    assert test["environment"] == "testpypi"
+    assert (
+        "github.event_name == 'workflow_dispatch' && inputs.publish_to_testpypi"
+        in test["if"]
+    )
+    assert "test-artifact-install" in test["needs"]
+    for job in (
+        test,
+        production["jobs"]["github-release"],
+        production["jobs"]["publish-pypi"],
+    ):
+        assert job["if"].startswith("${{ vars.LX_UNANIMOUS_GO_SHA == github.sha && (")
 
 
 def test_release_metadata_is_not_uploaded_to_package_indexes() -> None:
-    workflow = yaml.safe_load(_workflow_text())
-    for job_name in ("publish-testpypi", "publish-pypi"):
-        steps = workflow["jobs"][job_name]["steps"]
+    for path, job_name in (
+        (WORKFLOW_PATH, "publish-testpypi"),
+        (PUBLISH_PATH, "publish-pypi"),
+    ):
+        steps = yaml.safe_load(path.read_text())["jobs"][job_name]["steps"]
         selection = next(
             step
             for step in steps
@@ -206,6 +238,10 @@ def test_release_metadata_is_not_uploaded_to_package_indexes() -> None:
             if step.get("uses", "").startswith("pypa/gh-action-pypi-publish@")
         )
         assert publish["with"]["packages-dir"] == "publish-dist/"
+        if path == PUBLISH_PATH:
+            assert "repository-url" not in publish["with"]
+        else:
+            assert publish["with"]["repository-url"] == "https://test.pypi.org/legacy/"
         assert steps.index(selection) < steps.index(publish)
 
 
@@ -284,12 +320,12 @@ def test_clean_checkout_installs_dependencies_before_generated_staticfiles() -> 
 
 
 def test_tag_release_requires_successful_build_and_artifact_install() -> None:
-    workflow = yaml.safe_load(_workflow_text())
+    workflow = yaml.safe_load(PUBLISH_PATH.read_text())
     # PyYAML's YAML 1.1 loader reads the GitHub Actions "on" key as True.
     assert workflow[True]["push"]["tags"] == ["v*"]
     jobs = workflow["jobs"]
     release = jobs["github-release"]
-    assert set(release["needs"]) == {"build-distribution", "test-artifact-install"}
+    assert set(release["needs"]) == {"verify-wheel"}
     assert "always()" not in release["if"]
     assert "github.event_name == 'push'" in release["if"]
     assert "startsWith(github.ref, 'refs/tags/v')" in release["if"]
@@ -311,7 +347,9 @@ def test_release_validation_and_publication_preserve_tested_tag() -> None:
     assert "github.ref_type == 'tag'" in version_step["env"]["RELEASE_TAG"]
     assert 'release_tag != f"v{base_version}"' in version_step["run"]
     assert "re.fullmatch" in version_step["run"]
-    script = jobs["github-release"]["steps"][0]["with"]["script"]
+    script = yaml.safe_load(PUBLISH_PATH.read_text())["jobs"]["github-release"][
+        "steps"
+    ][0]["with"]["script"]
     assert "object.sha !== context.sha" in script
     assert "github.rest.git.getTag" in script
     assert script.index("github.rest.repos.getReleaseByTag") < script.index(
@@ -328,9 +366,9 @@ def test_release_validation_and_publication_preserve_tested_tag() -> None:
 def test_luxnix_proposal_is_bound_to_the_approved_pypi_wheel(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    jobs = yaml.safe_load(_workflow_text())["jobs"]
+    jobs = yaml.safe_load(PUBLISH_PATH.read_text())["jobs"]
     job = jobs["propose-luxnix"]
-    assert set(job["needs"]) == {"build-distribution", "publish-pypi"}
+    assert set(job["needs"]) == {"verify-wheel", "publish-pypi"}
     assert "vars.LX_UNANIMOUS_GO_SHA == github.sha" in job["if"]
     assert job["environment"] == "luxnix-promotion"
     download, checkout, _, verify, propose = job["steps"]

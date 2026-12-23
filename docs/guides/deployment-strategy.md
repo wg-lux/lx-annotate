@@ -120,7 +120,7 @@ Runtime services:
 The image job in `.github/workflows/ci-cd.yml` runs the same Nix release
 command as local verification. It builds the frontend and application together,
 loads and tests the exact image ID, and uploads the archive with its release
-record and JUnit evidence. `.github/workflows/wheel-testpypi.yml` retains wheel
+record and JUnit evidence. `.github/workflows/publish.yml` retains wheel
 publication for existing hosts; it is not an alternative image build path.
 
 ## Runtime Strategy
