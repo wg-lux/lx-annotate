@@ -1,8 +1,10 @@
 schema_version: '1.0'
 id: hub_release_0_9_56
-name: Hub Release 0.9.56
-description: Restore and release the complete LX-Annotate site-to-hub transfer path as 0.9.56, then activate
-  it through LuxNix without weakening the clinical-network Vault, mTLS, media, or encrypted-storage boundaries.
+name: Hub Transfer Release Readiness
+description: Release the complete LX-Annotate site-to-hub transfer path in a selected published release, then
+  activate it through LuxNix without weakening the clinical-network Vault, mTLS, media, or encrypted-storage
+  boundaries. The selected release is 1.9.8. The feature was created for the 0.9.56 repair; assessments
+  dated before December 2026 describe that historical target and must be repeated against the selected release.
 owners:
 - lx-annotate maintainers
 - endoreg-db maintainers
@@ -51,17 +53,17 @@ definition_of_done:
     assessed_at: '2026-10-19T13:44:29.033847Z'
 - id: bounded_cross_repository_scope
   category: requirements
-  title: The 0.9.56 repair has an attributable cross-repository scope
+  title: The selected release has an attributable cross-repository Hub scope
   acceptance:
-  - The reviewed LX-Annotate Hub implementation is present on the published 0.9.55 source through an attributable
+  - The reviewed LX-Annotate Hub implementation is present in the selected release source through an attributable
     semantic integration, without importing generated artifacts or unrelated historical worktree changes.
   - The exact LX-Annotate source commit, endoreg-db receiver commit and package version, LuxNix source
     commit, target hosts, route set, and immutable artifacts are recorded.
   - Receiver changes are made only for a demonstrated endoreg-db contract failure; Vault reachability,
     certificate provisioning, reverse-proxy activation, and systemd activation remain LuxNix or operator
     responsibilities.
-  - The work is released as 0.9.56; immutable 0.9.55 PyPI artifacts are never overwritten or treated as
-    containing unpublished Hub commits.
+  - The work is released under the selected release version; immutable published PyPI artifacts are never
+    overwritten or treated as containing unpublished Hub commits.
   required: true
   verification:
     kind: manual
@@ -84,7 +86,8 @@ definition_of_done:
     note: No Hub HTTP request reached the receiver during the failed 0.9.55 rollout. The Hub application
       implementation was already included in the published artifact; the demonstrated blocker was before
       the application boundary, so neither a duplicate sender patch nor a receiver code change is currently
-      justified.
+      justified. This evidence describes the historical 0.9.55 and 0.9.56 target; repeat the review for the
+      selected release 1.9.8.
     assessed_by: codex-hub-deploy-coordinator-20260804
     assessed_at: '2026-08-04T10:55:00+02:00'
 - id: sender_receiver_contract
@@ -227,10 +230,10 @@ definition_of_done:
     assessed_at: '2026-08-17T09:12:47.014749Z'
 - id: coherent_release_artifact
   category: testing
-  title: LX-Annotate 0.9.56 is a coherent immutable release artifact
+  title: The selected LX-Annotate release is a coherent immutable artifact
   acceptance:
   - Project metadata, frontend metadata, lock data, installed package metadata, and release evidence all
-    identify 0.9.56 and the exact reviewed dependency versions.
+    identify the selected release version and the exact reviewed dependency versions.
   - Backend tests, Hub tests, migrations, Python static checks, frontend checks and production build,
     package checks, and clean Python 3.12 wheel installation pass from one clean release commit.
   - The wheel contains the production frontend manifest, Hub modules, management commands, migrations,
@@ -240,7 +243,7 @@ definition_of_done:
   required: true
   verification:
     kind: manual
-    instructions: Execute the protected 0.9.56 release workflow from a clean identified commit, inspect
+    instructions: Execute the protected release workflow for the selected version from a clean identified commit, inspect
       and install both distributions, run the installed-artifact Hub smoke suite, and verify PyPI digests.
     timeout_seconds: 3600
   assessment:
@@ -248,9 +251,9 @@ definition_of_done:
     evidence: []
 - id: luxnix_hub_activation
   category: operations
-  title: LuxNix activates the pinned 0.9.56 Hub runtime on site and hub nodes
+  title: LuxNix activates the pinned Hub runtime of the selected release on site and hub nodes
   acceptance:
-  - LuxNix pins the published 0.9.56 wheel URL and digest and the matching LX-Annotate Flake commit from
+  - LuxNix pins the published wheel URL and digest of the selected release and the matching LX-Annotate Flake commit from
     one reviewed source tree without unrelated fleet changes.
   - The gs-02 Vault service is deployed, initialized and unsealed under the approved operator process;
     VPN DNS and reachability, AppRole files, CA material, and site client certificates are provisioned.
@@ -303,7 +306,7 @@ definition_of_done:
   verification:
     kind: manual
     instructions: Have application, LuxNix, security, and deployment owners execute the documented workflow
-      against the deployed 0.9.56 system and record corrections and approval.
+      against the deployed selected release and record corrections and approval.
     timeout_seconds: 1200
   assessment:
     status: not_assessed

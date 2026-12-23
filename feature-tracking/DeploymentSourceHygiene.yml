@@ -78,9 +78,9 @@ definition_of_done:
         files matched. Published lx-annotate wheel SHA256 a6c57e174d812b5eb72e6263fcfc077cc5b9f65d61621f84ebbf34e2f8326f49;
         the local 1.8.6 dist wheel (eee37a0c55a400a10f9bda6bc69677ad3e90fc683098fda94051a336726f6453)
         differs and is not evidence of the deployed artifact.'
-    note: Candidate 1.8.7 targets endoreg-db 1.9.2 and lx-dtypes 0.7.5. Both development trees contain
-      pending changes. A clean reviewed promotion identity, the official wheel digest and a matching deployment
-      record are still required.
+    note: When assessed, candidate 1.8.7 targeted endoreg-db 1.9.2 and lx-dtypes 0.7.5. The selected release
+      is now 1.9.8 with endoreg-db 2.0.2 and lx-dtypes 0.9.4. A clean reviewed promotion identity, the official
+      wheel digest and a matching deployment record for 1.9.8 are still required.
     assessed_by: codex-hub-transfer-7a41
     assessed_at: '2026-11-26T11:12:14.976098Z'
 - id: immutable_runtime_source
@@ -108,7 +108,8 @@ definition_of_done:
         readlink -f /nix/var/nix/profiles/system and /run/booted-system -> /nix/store/4qj9vgb03q0hgq45php2jsbss4aaq2kb-nixos-system-gc-02-26.05.20261102.7dcdd87.
         nix-store -q --roots on the running closure listed /run/current-system only.'
     note: The gc-02 running system and persistent system profile select different closures. Repeat runtime,
-      profile-root and entrypoint checks on the nominated 1.8.7 disposable release target after activation.
+      profile-root and entrypoint checks on a disposable target running the selected release 1.9.8 after
+      activation. 1.8.7 was the nominated candidate when this was assessed.
     assessed_by: codex-hub-transfer-7a41
     assessed_at: '2026-11-26T11:10:30.039331Z'
 - id: reproducible_pre_deploy_gate
@@ -225,8 +226,8 @@ definition_of_done:
       reference: '2026-11-26 gc-02: runtime and compatibility .env.systemd copies matched byte for byte
         (0640 root:endoreg-service). The service account authenticated with the managed database password
         file. Master-key and envelope preflights succeeded. No secret values retained.'
-    note: Protected secret handles verified on gc-02 for 1.8.6. The 1.8.7 staging inventory, retained
-      audit logs and post-cleanup mount and trust-anchor checks on a disposable deployment remain outstanding.
+    note: Protected secret handles verified on gc-02 for 1.8.6. The staging inventory for the selected release
+      1.9.8, retained audit logs and post-cleanup mount and trust-anchor checks on a disposable deployment remain outstanding.
     assessed_by: codex-hub-transfer-7a41
     assessed_at: '2026-11-26T11:10:33.486261Z'
 - id: accepted_cleanup_and_recovery
@@ -255,7 +256,8 @@ definition_of_done:
         and failed for lx-annotate-load-base-data; systemctl show lx-annotate-acceptance had an empty
         ExecMainExitTimestamp. These observations predate 1.8.7.'
     note: Requires successful release acceptance and a recoverable cleanup and restore demonstration on
-      the disposable target. The operator will activate 1.8.7.
+      the disposable target. The operator activates the selected release 1.9.8; 1.8.7 was the candidate
+      when this was assessed.
     assessed_by: codex-hub-transfer-7a41
     assessed_at: '2026-11-26T11:10:31.960259Z'
 - id: documented_operator_and_agent_workflow
