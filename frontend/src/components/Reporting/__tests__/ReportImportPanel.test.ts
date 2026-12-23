@@ -1,5 +1,6 @@
 import { flushPromises, mount } from '@vue/test-utils'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
+import type { UploadPollingOptions } from '@/api/upload'
 
 const hoisted = vi.hoisted(() => ({
   uploadFiles: vi.fn(),
@@ -37,6 +38,16 @@ async function selectFiles(wrapper: ReturnType<typeof mountPanel>, files: File[]
   })
   await input.trigger('change')
   await flushPromises()
+}
+
+function expectOverviewRecovery(wrapper: ReturnType<typeof mountPanel>) {
+  expect(wrapper.emitted('completed')).toBeUndefined()
+  expect(wrapper.find('[data-test="report-validation-link"]').exists()).toBe(false)
+  expect(wrapper.get('[data-test="report-import-overview"]').attributes('data-to')).toBe(
+    '/anonymisierung/uebersicht'
+  )
+  expect(wrapper.get('[data-test="report-import-button"]').attributes('disabled')).toBeUndefined()
+  expect(wrapper.text()).not.toContain('private detail')
 }
 
 describe('ReportImportPanel', () => {
@@ -83,6 +94,7 @@ describe('ReportImportPanel', () => {
     expect(wrapper.get('[data-test="report-validation-link"]').attributes('data-to')).toBe(
       '/anonymisierung/validierung?fileId=73&mediaType=pdf'
     )
+    expect(wrapper.find('[data-test="report-import-overview"]').exists()).toBe(false)
   })
 
   it('rejects non-PDF files without starting an upload', async () => {
@@ -100,10 +112,58 @@ describe('ReportImportPanel', () => {
 
     await selectFiles(wrapper, [new File(['%PDF'], 'report.pdf', { type: 'application/pdf' })])
 
-    expect(wrapper.emitted('completed')).toBeUndefined()
+    expectOverviewRecovery(wrapper)
     expect(wrapper.get('[data-test="report-import-status"]').text()).toContain(
       'keine stabile Report-ID'
     )
     expect(wrapper.find('[data-test="report-import-completed"]').exists()).toBe(false)
+  })
+
+  it.each([
+    ['retrying', 'automatisch erneut versucht'],
+    ['cancel_requested', 'Abbruch angefordert']
+  ] as const)('keeps the import locked while %s', async (status, message) => {
+    let timeout: (() => void) | undefined
+    hoisted.pollUploadStatus.mockImplementationOnce((_url: string, options: UploadPollingOptions) => {
+      options.onProgress?.({ status })
+      return new Promise<never>((_, reject) => {
+        timeout = () => { reject(new Error('private detail')) }
+      })
+    })
+    const wrapper = mountPanel()
+    const pdf = new File(['%PDF'], 'report.pdf')
+    await selectFiles(wrapper, [pdf])
+    expect(wrapper.text()).toContain(message)
+    expect(wrapper.get('[data-test="report-import-button"]').attributes('disabled')).toBeDefined()
+    await selectFiles(wrapper, [pdf])
+    expect(hoisted.uploadFiles).toHaveBeenCalledTimes(1)
+    timeout?.()
+    await flushPromises()
+    expect(wrapper.text()).toContain('vor einem erneuten Upload')
+    expectOverviewRecovery(wrapper)
+  })
+
+  it.each([
+    ['cancelled', 'Import abgebrochen'],
+    ['lost', 'Technik informieren'],
+    ['error', 'erneuter Versuch']
+  ] as const)('offers safe recovery for %s', async (status, message) => {
+    hoisted.pollUploadStatus.mockImplementationOnce((_url: string, options: UploadPollingOptions) => {
+      options.onProgress?.({ status })
+      throw new Error('private detail')
+    })
+    const wrapper = mountPanel()
+    await selectFiles(wrapper, [new File(['%PDF'], 'report.pdf')])
+    expect(wrapper.text()).toContain(message)
+    expectOverviewRecovery(wrapper)
+  })
+
+  it('directs uncertain uploads to the overview before resubmission', async () => {
+    hoisted.uploadFiles.mockRejectedValueOnce({ response: { data: { detail: 'private detail' } } })
+    const wrapper = mountPanel()
+    await selectFiles(wrapper, [new File(['%PDF'], 'report.pdf')])
+    expect(hoisted.pollUploadStatus).not.toHaveBeenCalled()
+    expect(wrapper.text()).toContain('vor einem erneuten Upload')
+    expectOverviewRecovery(wrapper)
   })
 })

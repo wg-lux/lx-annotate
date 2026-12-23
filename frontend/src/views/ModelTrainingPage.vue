@@ -18,6 +18,73 @@
       </div>
     </section>
 
+    <details class="training-card cluster-job mb-4">
+      <summary>Freigegebenes Clustertraining mit LX-AI</summary>
+      <p class="status-intro">
+        Geben Sie die Freigabe für Ihren Standort ein. LuxNix bestimmt den lokalen oder entfernten
+        Server, die Trainingsdaten und die Rechenleistung.
+      </p>
+      <form
+        class="cluster-job-form"
+        @submit.prevent="requestJob('status')"
+      >
+        <label>
+          Zentrums-ID
+          <input
+            v-model="jobCenter"
+            class="form-control"
+            inputmode="numeric"
+            pattern="[1-9][0-9]*"
+            required
+            :disabled="jobBusy"
+            data-test="job-center"
+          />
+        </label>
+        <label>
+          Freigabe-UUID
+          <input
+            v-model.trim="jobId"
+            class="form-control font-monospace"
+            autocomplete="off"
+            spellcheck="false"
+            required
+            minlength="36"
+            maxlength="36"
+            :disabled="jobBusy"
+            data-test="job-id"
+          />
+        </label>
+        <button
+          type="submit"
+          class="btn btn-outline-secondary"
+          :disabled="jobBusy"
+          data-test="job-status"
+        >
+          Status prüfen
+        </button>
+        <button
+          type="button"
+          class="btn btn-primary"
+          :disabled="jobState !== 'ready'"
+          data-test="job-deploy"
+          @click="requestJob('deploy')"
+        >
+          Auftrag starten
+        </button>
+      </form>
+      <p
+        class="cluster-job-result"
+        :class="{
+          'text-danger': jobState === 'failed' || jobState === 'unavailable',
+          'text-success': jobState === 'succeeded' || jobState === 'ready'
+        }"
+        role="status"
+        data-test="job-result"
+      >
+        {{ jobLabels[jobState] }}
+      </p>
+    </details>
+
     <div class="row g-4 align-items-start">
       <div class="col-12 col-xl-7">
         <section class="training-card">
@@ -48,6 +115,7 @@
           <form
             v-else
             class="training-form"
+            data-test="training-form"
             @submit.prevent="startTraining"
           >
             <div
@@ -726,6 +794,9 @@ import {
 } from '@/api/aiDatasetApi'
 import {
   createModelTrainingRun,
+  requestTrainingJob,
+  type JobAction,
+  type JobState,
   fetchModelTrainingOptions,
   fetchModelTrainingRun,
   fetchModelTrainingRuns,
@@ -742,6 +813,44 @@ import TrainingEvaluation from '@/components/TrainingEvaluation.vue'
 import { usePolling } from '@/composables/usePolling'
 import { computed, onBeforeUnmount, reactive, ref, watch } from 'vue'
 import { createRuntimeLogger } from '@/utils/runtimeLogger'
+
+type JobDisplayState = JobState | 'idle' | 'checking' | 'submitting' | 'unavailable'
+const jobLabels: Record<JobDisplayState, string> = {
+  idle: 'Prüfen Sie vor dem Start die Freigabe.',
+  checking: 'Freigabe wird geprüft …',
+  submitting: 'Auftrag wird übermittelt …',
+  unavailable: 'Status unbekannt. Prüfen Sie die Freigabe und den Status vor einem erneuten Start.',
+  ready: 'Freigabe bestätigt. Sie können das Training starten.',
+  pending: 'Auftrag eingeplant. Die Ressourcen werden bereitgestellt.',
+  running: 'Training läuft.',
+  succeeded: 'Training abgeschlossen.',
+  failed: 'Training fehlgeschlagen. Bitte wenden Sie sich an den Betrieb.'
+}
+const jobCenter = ref('')
+const jobId = ref('')
+const jobState = ref<JobDisplayState>('idle')
+const jobBusy = computed(() => jobState.value === 'checking' || jobState.value === 'submitting')
+
+watch(
+  [jobCenter, jobId],
+  () => {
+    jobState.value = 'idle'
+  },
+  { flush: 'sync' }
+)
+
+async function requestJob(action: JobAction) {
+  if (jobBusy.value || (action === 'deploy' && jobState.value !== 'ready')) return
+  const center = jobCenter.value
+  const id = jobId.value
+  jobState.value = action === 'deploy' ? 'submitting' : 'checking'
+  try {
+    const state = await requestTrainingJob(Number(center), id, action)
+    if (center === jobCenter.value && id === jobId.value) jobState.value = state
+  } catch {
+    if (center === jobCenter.value && id === jobId.value) jobState.value = 'unavailable'
+  }
+}
 
 const toast = useToastStore()
 const logger = createRuntimeLogger('model-training')
@@ -1306,6 +1415,39 @@ onBeforeUnmount(() => {
   padding: 1.5rem;
   box-shadow: 0 20px 55px rgba(16, 38, 58, 0.08);
   border: 1px solid rgba(47, 111, 148, 0.12);
+}
+
+.cluster-job summary {
+  color: #17324d;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.cluster-job-form {
+  display: grid;
+  grid-template-columns: 9rem minmax(0, 1fr) auto auto;
+  align-items: end;
+  gap: 1rem;
+  margin-top: 1rem;
+}
+
+.cluster-job-form :is(label, button) {
+  margin: 0;
+}
+
+.cluster-job-result {
+  margin: 0.75rem 0 0;
+  font-size: 0.9rem;
+}
+
+@media (max-width: 62rem) {
+  .cluster-job-form {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .cluster-job-form label {
+    grid-column: 1 / -1;
+  }
 }
 
 .training-card-contrast {

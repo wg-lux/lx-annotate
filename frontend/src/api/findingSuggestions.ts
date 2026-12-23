@@ -63,7 +63,7 @@ export async function load_finding_suggestions(
     return {
       id: positive_id(row.id), name: text(row.name), title: text(row.title),
       source: choice(row.source, ['report', 'prediction'] as const),
-      presence: choice(row.presence, ['present', 'absent', 'uncertain'] as const), evidence: row.evidence as string[],
+      presence: choice(row.presence, ['present', 'absent', 'uncertain'] as const), evidence: row.evidence,
       instance: row.instance, approved: row.approved
     }
   })

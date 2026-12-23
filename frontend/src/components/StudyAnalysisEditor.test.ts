@@ -1,3 +1,4 @@
+import { reactive } from 'vue'
 import { useStudyVocabularyStore } from '@/stores/studyVocabularyStore'
 import { createPinia, setActivePinia } from 'pinia'
 import { useTerminologyStore } from '@/stores/terminologyStore'
@@ -50,7 +51,7 @@ describe('study analysis authoring', () => {
   })
   it('lets each study prefer a German-labelled self-declared profession', async () => {
     const metadata = emptyStudyMetadata()
-    const wrapper = mount(StudyMetadataEditor, { props: { modelValue: metadata } })
+    const wrapper = mount(StudyMetadataEditor, { props: { modelValue: reactive(metadata) } })
     const select = wrapper.get('[data-test="preferred-report-profession"]')
     expect(select.findAll('option').map((option) => option.text())).toEqual([
       'Gespeicherte Untersuchungsdaten',
@@ -72,7 +73,7 @@ describe('study analysis authoring', () => {
       edges: []
     })
     const metadata = emptyStudyMetadata()
-    const wrapper = mount(StudyMetadataEditor, { props: { modelValue: metadata } })
+    const wrapper = mount(StudyMetadataEditor, { props: { modelValue: reactive(metadata) } })
     await wrapper.get('[data-test="add-analysis"]').trigger('click')
     await flushPromises()
     expect(metadata.analysisDefinitions).toEqual([
@@ -100,7 +101,7 @@ describe('study analysis authoring', () => {
         }
       ]
     }
-    const wrapper = mount(StudyRuleEditor, { props: { modelValue: rule, label: 'Equality' } })
+    const wrapper = mount(StudyRuleEditor, { props: { modelValue: reactive(rule), label: 'Equality' } })
     await wrapper.findAll('select')[3].setValue('boolean')
     expect(rule.predicates[0].value).toBe(false)
     await wrapper.findAll('select')[4].setValue('true')
@@ -116,7 +117,7 @@ describe('study analysis authoring', () => {
         { role: 'index', classification: 'size', descriptor: 'mm', operator: 'eq', value: '' }
       ]
     }
-    const wrapper = mount(StudyRuleEditor, { props: { modelValue: rule, label: 'Threshold' } })
+    const wrapper = mount(StudyRuleEditor, { props: { modelValue: reactive(rule), label: 'Threshold' } })
     await wrapper.findAll('select')[2].setValue('ge')
     await wrapper.get('input[type="number"]').setValue('20')
     expect(rule.predicates[0].value).toBe(20)
@@ -152,7 +153,7 @@ describe('study analysis authoring', () => {
       ]
     }
     const wrapper = mount(StudyRuleEditor, {
-      props: { modelValue: rule, label: 'Inclusion', vocabulary, unitFinding: 'polyp' }
+      props: { modelValue: reactive(rule), label: 'Inclusion', vocabulary, unitFinding: 'polyp' }
     })
     const classification = wrapper.get('[data-concept-kind="classification"] select')
     expect(classification.text()).toContain('Aussehen')
@@ -182,7 +183,7 @@ describe('study analysis authoring', () => {
       endpoints: [],
       variables: [{ name: 'Size', role: 'index', classification: 'appearance', descriptor: '' }]
     }
-    const inference = mount(StudyInferenceEditor, { props: { modelValue: definition, vocabulary } })
+    const inference = mount(StudyInferenceEditor, { props: { modelValue: reactive(definition), vocabulary } })
     const numericDescriptors = inference.get('select:has(option[value="size"])')
     expect(numericDescriptors.text()).not.toContain('location')
     await numericDescriptors.setValue('size')
