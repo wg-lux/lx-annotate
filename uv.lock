@@ -1,5 +1,5 @@
 version = 1
-revision = 3
+revision = 5
 requires-python = "==3.12.*"
 resolution-markers = [
     "platform_machine == 'x86_64' and sys_platform == 'linux'",
@@ -1922,14 +1922,14 @@ wheels = [
 
 [[package]]
 name = "mirakuru"
-version = "3.0.3"
+version = "4.0.0"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "psutil" },
 ]
-sdist = { url = "https://files.pythonhosted.org/packages/82/70/d15022d73ed8c18977a8dc4860b3e1f83259fd8dddd8eaea0bb35c25afb9/mirakuru-3.0.3.tar.gz", hash = "sha256:70ec0b03a474fd5c29ce2d2050e15546e91f4e7d5f709d209ad45d091deaa2f6", size = 28257, upload-time = "2026-09-03T12:23:03.529Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/56/5c/5b0085a3f912f60f88fa7e7d221474e057f77b230f5b28742bad0f737656/mirakuru-4.0.0.tar.gz", hash = "sha256:e15a2074ec81b4596bd083c12033d1add3617560156771f07ee82592db0fd5a3", size = 33023, upload-time = "2026-12-04T07:02:09.102Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/41/3e/4255fde6cd809861c677567513e767bda508a2d1264ec05d49258455ebb5/mirakuru-3.0.3-py3-none-any.whl", hash = "sha256:a506fa39a401873b12c31fe902a40249e67f54e32351e42a77fd3e94a789f6f2", size = 28433, upload-time = "2026-09-03T12:23:02.155Z" },
+    { url = "https://files.pythonhosted.org/packages/19/74/8f0127188f88a2d9588794a9921abdf57d2305a6c6412076e36bd11bdf27/mirakuru-4.0.0-py3-none-any.whl", hash = "sha256:d991af482bd66be64a72cdab72dafe0fcc1ad4467e64d366f376611015fee063", size = 31380, upload-time = "2026-12-04T07:02:07.967Z" },
 ]
 
 [[package]]
