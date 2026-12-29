@@ -16,7 +16,7 @@ buildNpmPackage rec {
 # specified: the SHA-AA... default
 # (fake) got (your real hash)
 # Replace lib.fakeHash with the returned hash in default.nix
-  npmDepsHash = "sha256-BlL4sDaKxBOeLqrtvSHKzwnFkag6C3njPVof55vqkt0=";
+  npmDepsHash = "sha256-u4dRImS4LiZCcw4dJqCEGXOS5u3T6Zwp5ZVs9a5ICZg=";
 
   # Keep Nix builds on the same Node/npm toolchain as the development shell.
   # The Nix default Node 20 toolchain rejects this lockfile's optional platform
