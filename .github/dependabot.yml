@@ -44,6 +44,9 @@ updates:
     groups:
       minor-and-patch:
         update-types: [minor, patch]
+    ignore:
+      # Must equal the torch release that endoreg-db pins; bump both together.
+      - dependency-name: "torchaudio"
   - package-ecosystem: npm
     directories: ["/", "/frontend"]
     target-branch: prototype
