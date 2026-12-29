@@ -9,6 +9,17 @@ application is built in CI as a Python wheel with frontend staticfiles included.
 - Production installs the wheel into a regular Python virtualenv.
 - Production still needs host-level binaries for media and OCR workloads.
 
+## Package indexes
+
+The production PyPI trusted publisher uses `wg-lux/lx-annotate`, workflow
+`publish.yml`, and environment `pypi`. A version tag or published release
+runs the shared wheel checks before publishing the verified artifact by ID.
+The tag must match the package version and the approved commit.
+
+For a development build, dispatch `wheel-testpypi.yml` manually and select
+`publish_to_testpypi`. This uses the separate `testpypi` environment and
+TestPyPI index. The default manual run only builds and verifies the wheel.
+
 ## Promote a CI wheel to LuxNix
 
 After approved stable PyPI publication, `propose-luxnix` downloads the tested
