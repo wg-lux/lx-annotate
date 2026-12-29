@@ -93,7 +93,7 @@ No assumption of broken standard cryptography, universal root access, simultaneo
 | Transfer | HTTPS or private handoff | Institution → hub | Proxy verification status and node secret are checked separately. Gateway path trusts typed handoff. | N/config.nix:120–133,165–185, E/views/media/hub/transfers.py:234–312,557–578, gateway_wsgi.py:98–138 |
 | AI | Report generation and chat | User → model | IsAuthenticated overrides DRF defaults. Generation filters examination scope. Chat accepts client history. No tool dispatch in reviewed generation payload. | lx_annotate/views/report_llm.py:100–133,158–177, services/report_llm.py:213–247,304–323,637–664 |
 | Repository tools | MCP | Agent → source | OAuth configuration, role-derived scopes and sensitive path exclusions. Path filters cannot recognize every embedded secret or instruction. | C/server.py:26–39, C/auth.py:40–85, C/repo.py:20–42,144–167 |
-| Release | CI, wheelhouse or image | Publisher → host | Offline wheel resolution and image digests address different risks. TestPyPI actions use tags. | N/scripts/offline-wheel.sh:12–15, scripts/image-release.py:38–45,115–158, .github/workflows/wheel-testpypi.yml:44–62,405–422 |
+| Release | CI, wheelhouse or image | Publisher → host | Offline wheel resolution and image digests address different risks. TestPyPI uploads require manual dispatch. | N/scripts/offline-wheel.sh:12–15, scripts/image-release.py:38–45,115–158, .github/workflows/publish.yml |
 
 ## Top abuse paths
 
@@ -142,7 +142,7 @@ No assumption of broken standard cryptography, universal root access, simultaneo
 | C/auth.py and lx_annotate/views/report_llm.py | Separate delegated audience, user, purpose and model rights | TM-002, TM-005 |
 | E/views/video/hls_stream.py, E/views/media/hub and M | Check each media variant, peer enrollment and match authorization | TM-003, TM-004, TM-007 |
 | H/hub_export_cleanup.py and E/services/hub/audit.py | Reconcile immutable decisions, derived copies and restore behavior | TM-006, TM-008 |
-| .github/workflows/wheel-testpypi.yml and scripts/image-release.py | Trace builder identity through promotion | TM-009 |
+| .github/workflows/publish.yml and scripts/image-release.py | Trace builder identity through promotion | TM-009 |
 
 ### Reproducible checks
 

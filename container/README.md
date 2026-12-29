@@ -202,7 +202,7 @@ use CPU decoding. GPU decoding and clinical annotation remain unverified.
 `release.json` is the tested **candidate** pin for the replacement artifact.
 The current LuxNix host module accepts wheel/repo runtime modes, not an image
 archive. Do not put an image hash into `wheelHash` or replace `wheelPath` with a
-tarball. Existing wheels and `.github/workflows/wheel-testpypi.yml` remain solely
+tarball. Existing wheels and `.github/workflows/publish.yml` remain solely
 for those active hosts until their runtime adapter is migrated.
 
 LuxNix now has a separately imported, disabled-by-default CPU staging target at
