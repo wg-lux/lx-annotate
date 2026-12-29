@@ -3,6 +3,11 @@
 title: LX-Annotate detailed changelog
 language: en
 unreleased_operator_notices:
+- date: '2026-12-23'
+  title: LX-Annotate 1.9.9 PyPI publishing fix
+  changes:
+  - Publish the verified distribution through publish.yml using the production PyPI environment.
+  - Keep TestPyPI uploads manual and separate from production releases.
 - date: '2026-12-21'
   title: LX-Annotate 1.9.8 report and video recovery
   changes:
