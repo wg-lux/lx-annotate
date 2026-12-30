@@ -3,6 +3,11 @@
 title: LX-Annotate detailed changelog
 language: en
 unreleased_operator_notices:
+- date: '2026-12-30'
+  title: EndoReg DB 2.0.3 security update
+  changes:
+  - Require EndoReg DB 2.0.3, which removes the unused python-jose package affected by GHSA-3qf3-8w2g-rqmx.
+  - Keep internal error details out of patient, examination and sign-in error responses.
 - date: '2026-12-23'
   title: LX-Annotate 1.9.9 PyPI publishing fix
   changes:
