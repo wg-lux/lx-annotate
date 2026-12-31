@@ -22,7 +22,7 @@ export function isCount(value: unknown): value is number {
   return typeof value === 'number' && Number.isSafeInteger(value) && value >= 0
 }
 
-function isLossSeries(values: unknown): values is number[] {
+export function isLossSeries(values: unknown): values is number[] {
   return (
     Array.isArray(values) &&
     values.length > 0 &&
